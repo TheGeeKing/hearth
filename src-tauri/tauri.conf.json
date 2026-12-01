@@ -24,6 +24,8 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "shortDescription": "A warm place to gather on Matrix.",
+    "longDescription": "Hearth is a fast, private desktop chat app for the open Matrix network, with a familiar Discord-style layout of servers, rooms and DMs, plus end-to-end encryption, GIFs, stickers and custom emoji.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

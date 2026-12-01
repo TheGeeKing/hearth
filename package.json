@@ -1,7 +1,7 @@
 {
   "name": "matrix-client",
   "version": "0.1.0",
-  "description": "",
+  "description": "Hearth: A warm place to gather on Matrix.",
   "type": "module",
   "scripts": {
     "start": "vite",

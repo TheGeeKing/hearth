@@ -1034,3 +1034,5 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 /* Profile pictures fill their avatar circle. */
 .avatar { overflow: hidden; }
 .avatar-fill { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+.tagline { margin: -0.5rem 0 1.5rem; }

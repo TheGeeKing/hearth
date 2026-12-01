@@ -54,7 +54,8 @@ export default function Login(props: { onSignedIn: (user: UserInfo) => void; not
 
   return (
     <main class="container">
-      <h1>Sign in</h1>
+      <h1>Hearth</h1>
+      <p class="muted tagline">A warm place to gather on Matrix.</p>
       <Show when={props.notice}>
         <p class="notice">{props.notice}</p>
       </Show>
