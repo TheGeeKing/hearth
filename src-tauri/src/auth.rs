@@ -69,15 +69,26 @@ impl UserInfo {
     }
 }
 
+/// Where the client should connect.
+enum Server<'a> {
+    /// What the user typed ("matrix.org", a URL...): resolved via .well-known.
+    UserInput(&'a str),
+    /// An already-resolved homeserver URL, e.g. from a stored session.
+    Resolved(&'a str),
+}
+
 /// Build a client backed by an encrypted SQLite store in the app data folder.
 async fn build_client(
     app: &AppHandle,
-    server: &str,
+    server: Server<'_>,
     passphrase: Option<&str>,
 ) -> anyhow::Result<Client> {
     let store = session::store_dir(app.path().app_data_dir()?);
-    Ok(Client::builder()
-        .server_name_or_homeserver_url(server.trim())
+    let builder = match server {
+        Server::UserInput(s) => Client::builder().server_name_or_homeserver_url(s.trim()),
+        Server::Resolved(url) => Client::builder().homeserver_url(url),
+    };
+    Ok(builder
         .sqlite_store(store, passphrase)
         .handle_refresh_tokens()
         .build()
@@ -93,7 +104,7 @@ async fn fresh_client(app: &AppHandle, server: &str) -> anyhow::Result<(Client, 
     }
     session::clear()?;
     let passphrase = session::new_passphrase();
-    let client = build_client(app, server, Some(&passphrase)).await?;
+    let client = build_client(app, Server::UserInput(server), Some(&passphrase)).await?;
     Ok((client, passphrase))
 }
 
@@ -270,9 +281,13 @@ pub async fn restore_session(
         return Ok(None);
     };
 
-    let client = build_client(&app, &stored.homeserver, Some(&stored.store_passphrase))
-        .await
-        .map_err(err)?;
+    let client = build_client(
+        &app,
+        Server::Resolved(&stored.homeserver),
+        Some(&stored.store_passphrase),
+    )
+    .await
+    .map_err(err)?;
     let auth: AuthSession = stored.auth.into_auth_session();
     client
         .restore_session(auth)
