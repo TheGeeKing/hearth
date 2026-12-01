@@ -127,7 +127,11 @@ impl RoomSummary {
             avatar: room
                 .avatar_url()
                 .and_then(|url| serde_json::to_string(&MediaSource::Plain(url)).ok()),
-            children: if room.is_space() { space_children(room).await } else { Vec::new() },
+            children: if room.is_space() {
+                space_children(room).await
+            } else {
+                Vec::new()
+            },
         }
     }
 }
@@ -143,10 +147,16 @@ fn dm_user(room: &Room) -> Option<String> {
 /// Child room IDs of a space. A child event with an empty `via` means the
 /// child was removed.
 async fn space_children(space: &Room) -> Vec<String> {
-    let events = match space.get_state_events_static::<SpaceChildEventContent>().await {
+    let events = match space
+        .get_state_events_static::<SpaceChildEventContent>()
+        .await
+    {
         Ok(events) => events,
         Err(e) => {
-            tracing::warn!("could not read the children of space {}: {e}", space.room_id());
+            tracing::warn!(
+                "could not read the children of space {}: {e}",
+                space.room_id()
+            );
             return Vec::new();
         }
     };
@@ -183,7 +193,9 @@ async fn summarize<R: std::ops::Deref<Target = Room> + Clone>(
         }
         _ => {}
     }
-    ListDiff::map(diff, |_| summaries.pop_front().expect("one summary per room"))
+    ListDiff::map(diff, |_| {
+        summaries.pop_front().expect("one summary per room")
+    })
 }
 
 #[derive(Serialize, Clone)]

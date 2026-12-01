@@ -13,42 +13,6 @@ mod stickers;
 mod timeline_view;
 mod webview_memory;
 
-#[cfg(test)]
-mod tests {
-    use crate::auth::check_homeserver;
-
-    /// Hits the real matrix.org server: run with `cargo test -- --ignored`.
-    #[tokio::test]
-    #[ignore = "needs network"]
-    async fn check_matrix_org() {
-        let info = check_homeserver("matrix.org".into()).await.unwrap();
-        println!("{}", serde_json::to_string_pretty(&info).unwrap());
-        assert!(info.homeserver.starts_with("https://"));
-    }
-
-    /// Registers the app with matrix.org's OAuth server and builds the sign-in
-    /// URL, without opening it. Run with `cargo test -- --ignored`.
-    #[tokio::test]
-    #[ignore = "needs network"]
-    async fn oauth_url_matrix_org() {
-        let client = matrix_sdk::Client::builder()
-            .server_name_or_homeserver_url("matrix.org")
-            .build()
-            .await
-            .unwrap();
-        let redirect = matrix_sdk::reqwest::Url::parse("http://127.0.0.1:12345/").unwrap();
-        let registration = crate::auth::client_metadata(redirect.clone()).unwrap();
-        let data = client
-            .oauth()
-            .login(redirect, None, Some(registration), None)
-            .build()
-            .await
-            .unwrap();
-        println!("sign-in URL host: {:?}", data.url.host_str());
-        assert!(data.url.as_str().starts_with("https://"));
-    }
-}
-
 /// Default log level `info`, minus the per-event "unable to decrypt" warnings
 /// that flood the terminal until key backup is set up. `RUST_LOG` overrides.
 fn init_logging() {
@@ -137,4 +101,40 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::auth::check_homeserver;
+
+    /// Hits the real matrix.org server: run with `cargo test -- --ignored`.
+    #[tokio::test]
+    #[ignore = "needs network"]
+    async fn check_matrix_org() {
+        let info = check_homeserver("matrix.org".into()).await.unwrap();
+        println!("{}", serde_json::to_string_pretty(&info).unwrap());
+        assert!(info.homeserver.starts_with("https://"));
+    }
+
+    /// Registers the app with matrix.org's OAuth server and builds the sign-in
+    /// URL, without opening it. Run with `cargo test -- --ignored`.
+    #[tokio::test]
+    #[ignore = "needs network"]
+    async fn oauth_url_matrix_org() {
+        let client = matrix_sdk::Client::builder()
+            .server_name_or_homeserver_url("matrix.org")
+            .build()
+            .await
+            .unwrap();
+        let redirect = matrix_sdk::reqwest::Url::parse("http://127.0.0.1:12345/").unwrap();
+        let registration = crate::auth::client_metadata(redirect.clone()).unwrap();
+        let data = client
+            .oauth()
+            .login(redirect, None, Some(registration), None)
+            .build()
+            .await
+            .unwrap();
+        println!("sign-in URL host: {:?}", data.url.host_str());
+        assert!(data.url.as_str().starts_with("https://"));
+    }
 }

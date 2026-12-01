@@ -203,10 +203,10 @@ async fn follow_request(app: AppHandle, request: VerificationRequest) {
                 emit_view(&app, view);
                 // We asked, so we drive it forward. When the other side asked,
                 // they usually pick the method (the UI also offers a button).
-                if request.we_started() {
-                    if let Err(e) = request.start_sas().await {
-                        tracing::warn!("could not start emoji verification: {e}");
-                    }
+                if request.we_started()
+                    && let Err(e) = request.start_sas().await
+                {
+                    tracing::warn!("could not start emoji verification: {e}");
                 }
             }
             VerificationRequestState::Transitioned { verification, .. } => {
@@ -242,16 +242,16 @@ async fn follow_sas(app: AppHandle, request: VerificationRequest, sas: SasVerifi
     {
         let crypto = app.state::<CryptoState>();
         let mut inner = crypto.inner.lock().await;
-        if let Some(active) = inner.active.as_mut() {
-            if active.request.flow_id() == request.flow_id() {
-                active.sas = Some(sas.clone());
-            }
+        if let Some(active) = inner.active.as_mut()
+            && active.request.flow_id() == request.flow_id()
+        {
+            active.sas = Some(sas.clone());
         }
     }
-    if !sas.we_started() {
-        if let Err(e) = sas.accept().await {
-            tracing::warn!("could not accept emoji verification: {e}");
-        }
+    if !sas.we_started()
+        && let Err(e) = sas.accept().await
+    {
+        tracing::warn!("could not accept emoji verification: {e}");
     }
 
     let changes = sas.changes();
@@ -448,10 +448,10 @@ pub async fn recover_with_key(
         .map_err(|e| format!("Could not unlock with this key: {e}"))?;
 
     // Make sure this device is signed with the imported self-signing key.
-    if let Ok(Some(device)) = client.encryption().get_own_device().await {
-        if !device.is_verified() {
-            device.verify().await.map_err(err)?;
-        }
+    if let Ok(Some(device)) = client.encryption().get_own_device().await
+        && !device.is_verified()
+    {
+        device.verify().await.map_err(err)?;
     }
     Ok(status(&client))
 }

@@ -162,6 +162,7 @@ fn event_view(id: String, ev: &EventTimelineItem, own_user_id: &UserId) -> Timel
             if let TimelineDetails::Ready(embedded) = &reply.event {
                 view.sender = Some(embedded.sender.to_string());
                 view.sender_name = profile_name(&embedded.sender_profile);
+#[allow(clippy::large_enum_variant)]
                 view.body = Some(content_view(&embedded.content).0.body);
             }
             view

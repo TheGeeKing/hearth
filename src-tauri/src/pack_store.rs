@@ -61,7 +61,11 @@ const MAX_HIERARCHY_PAGES: usize = 20;
 const PREVIEW_IMAGES: usize = 60;
 
 async fn current_client(auth: &AppState) -> CmdResult<Client> {
-    auth.client.lock().await.clone().ok_or_else(|| "Not signed in".to_owned())
+    auth.client
+        .lock()
+        .await
+        .clone()
+        .ok_or_else(|| "Not signed in".to_owned())
 }
 
 fn source_json(mxc: &str) -> Option<String> {
@@ -98,10 +102,10 @@ pub async fn server_state(
     state_key: &str,
 ) -> Option<Value> {
     let key = format!("{room_id}|{event_type}|{state_key}");
-    if let Some((at, value)) = cache().lock().unwrap().get(&key) {
-        if at.elapsed() < CACHE_TTL {
-            return value.clone();
-        }
+    if let Some((at, value)) = cache().lock().unwrap().get(&key)
+        && at.elapsed() < CACHE_TTL
+    {
+        return value.clone();
     }
     let request = get_state_event_for_key::v3::Request::new(
         room_id.to_owned(),
@@ -182,7 +186,11 @@ async fn update_enabled(
     if !content["rooms"].is_object() {
         content["rooms"] = json!({});
     }
-    change(content["rooms"].as_object_mut().expect("rooms is an object"));
+    change(
+        content["rooms"]
+            .as_object_mut()
+            .expect("rooms is an object"),
+    );
     let raw = Raw::new(&content).map_err(err)?.cast_unchecked();
     client
         .account()
@@ -226,15 +234,20 @@ pub struct StoreSection {
 
 async fn resolve(client: &Client, target: &str) -> CmdResult<(OwnedRoomId, Vec<OwnedServerName>)> {
     if target.starts_with('#') {
-        let alias = RoomAliasId::parse(target).map_err(|_| format!("“{target}” isn't a valid address"))?;
+        let alias =
+            RoomAliasId::parse(target).map_err(|_| format!("“{target}” isn't a valid address"))?;
         let response = client
             .resolve_room_alias(&alias)
             .await
             .map_err(|_| format!("Couldn't find {target}"))?;
         Ok((response.room_id, response.servers))
     } else {
-        let room_id = RoomId::parse(target).map_err(|_| format!("“{target}” isn't a valid room"))?;
-        let via = room_id.server_name().map(|s| vec![s.to_owned()]).unwrap_or_default();
+        let room_id =
+            RoomId::parse(target).map_err(|_| format!("“{target}” isn't a valid room"))?;
+        let via = room_id
+            .server_name()
+            .map(|s| vec![s.to_owned()])
+            .unwrap_or_default();
         Ok((room_id, via))
     }
 }
@@ -296,10 +309,7 @@ async fn browse_space(client: &Client, space: &str, enabled: &[String]) -> CmdRe
                     .is_some_and(|r| r.state() == matrix_sdk::RoomState::Joined),
                 enabled: enabled.contains(&room_id),
                 alias: summary.canonical_alias.map(|a| a.to_string()),
-                name: summary
-                    .name
-                    .clone()
-                    .unwrap_or_else(|| room_id.clone()),
+                name: summary.name.clone().unwrap_or_else(|| room_id.clone()),
                 topic: summary.topic,
                 avatar: summary.avatar_url.and_then(|u| source_json(u.as_str())),
                 members: u64::from(summary.num_joined_members),
@@ -377,14 +387,17 @@ pub async fn search_pack_directory(
     query: String,
 ) -> CmdResult<StoreSection> {
     use matrix_sdk::ruma::{
-        api::client::directory::get_public_rooms_filtered, directory::Filter,
-        room::JoinRuleKind,
+        api::client::directory::get_public_rooms_filtered, directory::Filter, room::JoinRuleKind,
     };
 
     let client = current_client(&auth).await?;
     let enabled = enabled_rooms(&client).await?;
     let query = query.trim();
-    let terms: Vec<&str> = if query.is_empty() { DIRECTORY_TERMS.to_vec() } else { vec![query] };
+    let terms: Vec<&str> = if query.is_empty() {
+        DIRECTORY_TERMS.to_vec()
+    } else {
+        vec![query]
+    };
 
     let own = client.user_id().map(|u| u.server_name().to_owned());
     let mut servers: Vec<Option<OwnedServerName>> = vec![None];
@@ -419,13 +432,16 @@ pub async fn search_pack_directory(
                     continue;
                 }
                 let room_id = chunk.room_id.to_string();
-                let mut via: Vec<String> =
-                    chunk.room_id.server_name().map(|s| vec![s.to_string()]).unwrap_or_default();
+                let mut via: Vec<String> = chunk
+                    .room_id
+                    .server_name()
+                    .map(|s| vec![s.to_string()])
+                    .unwrap_or_default();
                 let directory = server.as_ref().or(own.as_ref()).map(|s| s.to_string());
-                if let Some(s) = directory {
-                    if !via.contains(&s) {
-                        via.push(s);
-                    }
+                if let Some(s) = directory
+                    && !via.contains(&s)
+                {
+                    via.push(s);
                 }
                 packs.push(StorePack {
                     joined: client
@@ -551,7 +567,10 @@ pub async fn add_pack(
 ) -> CmdResult<()> {
     let client = current_client(&auth).await?;
     let room_id = RoomId::parse(&room_id).map_err(err)?;
-    let via: Vec<OwnedServerName> = via.iter().filter_map(|s| s.as_str().try_into().ok()).collect();
+    let via: Vec<OwnedServerName> = via
+        .iter()
+        .filter_map(|s| s.as_str().try_into().ok())
+        .collect();
 
     let already_joined = client
         .get_room(&room_id)
@@ -566,15 +585,14 @@ pub async fn add_pack(
 
     let packs = room_packs(&client, &room_id).await?;
     if packs.is_empty() {
-        if !already_joined {
-            if let Some(room) = client.get_room(&room_id) {
-                let _ = room.leave().await;
-            }
+        if !already_joined && let Some(room) = client.get_room(&room_id) {
+            let _ = room.leave().await;
         }
         return Err("This room has no sticker or emoji pack".into());
     }
 
-    for (event_type, enabled_type) in [(STABLE_PACK, STABLE_ENABLED), (LEGACY_PACK, LEGACY_ENABLED)] {
+    for (event_type, enabled_type) in [(STABLE_PACK, STABLE_ENABLED), (LEGACY_PACK, LEGACY_ENABLED)]
+    {
         let keys: Vec<&str> = packs
             .iter()
             .filter(|(kind, _, _)| kind == event_type)
@@ -584,7 +602,9 @@ pub async fn add_pack(
             continue;
         }
         update_enabled(&client, enabled_type, |rooms| {
-            let entry = rooms.entry(room_id.to_string()).or_insert_with(|| json!({}));
+            let entry = rooms
+                .entry(room_id.to_string())
+                .or_insert_with(|| json!({}));
             if !entry.is_object() {
                 *entry = json!({});
             }
@@ -601,11 +621,7 @@ pub async fn add_pack(
 
 /// Stop using a pack everywhere, and optionally leave its room.
 #[tauri::command]
-pub async fn remove_pack(
-    auth: State<'_, AppState>,
-    room_id: String,
-    leave: bool,
-) -> CmdResult<()> {
+pub async fn remove_pack(auth: State<'_, AppState>, room_id: String, leave: bool) -> CmdResult<()> {
     let client = current_client(&auth).await?;
     for enabled_type in [STABLE_ENABLED, LEGACY_ENABLED] {
         let content = enabled_content(&client, enabled_type).await?;

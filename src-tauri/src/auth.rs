@@ -97,7 +97,6 @@ async fn build_client(
             // can't be decrypted (needs the recovery key or a verified device).
             backup_download_strategy: BackupDownloadStrategy::AfterDecryptionFailure,
             auto_enable_backups: true,
-            ..Default::default()
         })
         // The SDK opens several SQLite stores (state, crypto, event cache,
         // media), each with a pool of 4 connections per CPU core and a 2 MiB

@@ -64,21 +64,22 @@ pub async fn get_user_profile(
 ) -> CmdResult<Profile> {
     let client = current_client(&auth).await?;
     let user_id = parse_user_id(&user_id)?;
-    let avatar_json =
-        |url| serde_json::to_string(&MediaSource::Plain(url)).ok();
+    let avatar_json = |url| serde_json::to_string(&MediaSource::Plain(url)).ok();
 
     if let Some(room) = room_id
         .as_deref()
         .and_then(|id| RoomId::parse(id).ok())
         .and_then(|id| client.get_room(&id))
+        && let Ok(Some(member)) = room.get_member_no_sync(user_id).await
     {
-        if let Ok(Some(member)) = room.get_member_no_sync(user_id).await {
-            return Ok(Profile {
-                user_id: user_id.to_string(),
-                display_name: member.display_name().map(str::to_owned),
-                avatar: member.avatar_url().map(|u| u.to_owned()).and_then(avatar_json),
-            });
-        }
+        return Ok(Profile {
+            user_id: user_id.to_string(),
+            display_name: member.display_name().map(str::to_owned),
+            avatar: member
+                .avatar_url()
+                .map(|u| u.to_owned())
+                .and_then(avatar_json),
+        });
     }
 
     let profile = client
@@ -145,7 +146,9 @@ fn notes_path(app: &AppHandle) -> Result<PathBuf> {
 
 fn load_notes(app: &AppHandle) -> NotesFile {
     let read = || -> Result<NotesFile> {
-        Ok(serde_json::from_str(&std::fs::read_to_string(notes_path(app)?)?)?)
+        Ok(serde_json::from_str(&std::fs::read_to_string(
+            notes_path(app)?,
+        )?)?)
     };
     read().unwrap_or_default()
 }

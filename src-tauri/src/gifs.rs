@@ -11,7 +11,9 @@ use matrix_sdk::{
     reqwest,
     ruma::{
         EventId,
-        events::room::message::{MessageType, RoomMessageEventContent, RoomMessageEventContentWithoutRelation},
+        events::room::message::{
+            MessageType, RoomMessageEventContent, RoomMessageEventContentWithoutRelation,
+        },
     },
 };
 use matrix_sdk_ui::timeline::AttachmentSource;
@@ -78,7 +80,11 @@ fn num(v: &Value) -> Option<u64> {
 
 fn rendition(v: &Value, url_field: &str) -> Option<Rendition> {
     let url = v.get(url_field)?.as_str().filter(|u| !u.is_empty())?;
-    let size_field = if url_field == "url" { "size" } else { "webp_size" };
+    let size_field = if url_field == "url" {
+        "size"
+    } else {
+        "webp_size"
+    };
     Some(Rendition {
         url: url.to_owned(),
         width: num(&v["width"]),
@@ -105,7 +111,10 @@ fn giphy_rating(rating: GifRating) -> &'static str {
 }
 
 fn parse_giphy(body: &Value) -> Vec<Gif> {
-    let items = body["data"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let items = body["data"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
     items
         .iter()
         .filter_map(|item| {
@@ -133,7 +142,11 @@ async fn giphy_search(
     settings: &Settings,
     limit: u32,
 ) -> CmdResult<(Vec<Gif>, Option<u32>)> {
-    let endpoint = if query.is_empty() { "trending" } else { "search" };
+    let endpoint = if query.is_empty() {
+        "trending"
+    } else {
+        "search"
+    };
     let mut params = vec![
         ("api_key", key.to_owned()),
         ("limit", limit.to_string()),
@@ -144,7 +157,11 @@ async fn giphy_search(
     if !query.is_empty() {
         params.push(("q", query.chars().take(50).collect()));
     }
-    let body = get_json(&format!("https://api.giphy.com/v1/gifs/{endpoint}"), &params).await?;
+    let body = get_json(
+        &format!("https://api.giphy.com/v1/gifs/{endpoint}"),
+        &params,
+    )
+    .await?;
     let gifs = parse_giphy(&body);
     let count = num(&body["pagination"]["count"]).unwrap_or(0) as u32;
     let total = num(&body["pagination"]["total_count"]);
@@ -169,7 +186,10 @@ fn klipy_filter(rating: GifRating) -> &'static str {
 }
 
 fn parse_klipy(body: &Value) -> Vec<Gif> {
-    let items = body["data"]["data"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let items = body["data"]["data"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
     items
         .iter()
         .filter_map(|item| {
@@ -198,18 +218,28 @@ async fn klipy_search(
     settings: &Settings,
     limit: u32,
 ) -> CmdResult<(Vec<Gif>, Option<u32>)> {
-    let endpoint = if query.is_empty() { "trending" } else { "search" };
+    let endpoint = if query.is_empty() {
+        "trending"
+    } else {
+        "search"
+    };
     let mut params = vec![
         ("page", page.max(1).to_string()),
         ("per_page", limit.to_string()),
         ("customer_id", settings.klipy_customer_id.clone()),
-        ("content_filter", klipy_filter(settings.gif_rating).to_owned()),
+        (
+            "content_filter",
+            klipy_filter(settings.gif_rating).to_owned(),
+        ),
         ("format_filter", "gif,webp".to_owned()),
     ];
     if !query.is_empty() {
         params.push(("q", query.to_owned()));
     }
-    let url = format!("https://api.klipy.com/api/v1/{}/gifs/{endpoint}", url_segment(key));
+    let url = format!(
+        "https://api.klipy.com/api/v1/{}/gifs/{endpoint}",
+        url_segment(key)
+    );
     let body = get_json(&url, &params).await?;
     if body["result"].as_bool() == Some(false) {
         return Err("KLIPY refused the request (check the API key)".into());
@@ -263,7 +293,10 @@ async fn get_json(url: &str, params: &[(&str, String)]) -> CmdResult<Value> {
     if !status.is_success() {
         return Err(format!("The GIF service answered {status}"));
     }
-    let bytes = response.bytes().await.map_err(|e| e.without_url().to_string())?;
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|e| e.without_url().to_string())?;
     serde_json::from_slice(&bytes).map_err(|_| "The GIF service sent an unexpected answer".into())
 }
 
@@ -298,8 +331,15 @@ pub async fn search_gifs(
     let settings = settings::load(&app);
     let provider = provider.unwrap_or(settings.gif_provider);
     let key = settings::api_key(provider).ok_or("No API key for this GIF service")?;
-    let (gifs, next) =
-        search(provider, &key, query.trim(), cursor.unwrap_or(0), &settings, PAGE_SIZE).await?;
+    let (gifs, next) = search(
+        provider,
+        &key,
+        query.trim(),
+        cursor.unwrap_or(0),
+        &settings,
+        PAGE_SIZE,
+    )
+    .await?;
     Ok(GifPage {
         provider,
         gifs,
@@ -331,10 +371,16 @@ async fn download(url: &str) -> CmdResult<(Vec<u8>, Option<String>)> {
         .get(reqwest::header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .map(str::to_owned);
-    if response.content_length().is_some_and(|n| n as usize > MAX_DOWNLOAD_BYTES) {
+    if response
+        .content_length()
+        .is_some_and(|n| n as usize > MAX_DOWNLOAD_BYTES)
+    {
         return Err("This GIF is too big to send".into());
     }
-    let bytes = response.bytes().await.map_err(|e| e.without_url().to_string())?;
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|e| e.without_url().to_string())?;
     if bytes.len() > MAX_DOWNLOAD_BYTES {
         return Err("This GIF is too big to send".into());
     }
@@ -345,15 +391,26 @@ async fn download(url: &str) -> CmdResult<(Vec<u8>, Option<String>)> {
 fn gif_filename(title: &str) -> String {
     let stem: String = title
         .chars()
-        .map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' })
+        .map(|c| {
+            if c.is_alphanumeric() || c == ' ' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
         .take(60)
         .collect();
     let stem = stem.trim();
-    if stem.is_empty() { "gif.gif".into() } else { format!("{stem}.gif") }
+    if stem.is_empty() {
+        "gif.gif".into()
+    } else {
+        format!("{stem}.gif")
+    }
 }
 
 /// Send a GIF from the picker, as an upload or as a link depending on the
 /// settings.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn send_gif(
     app: AppHandle,
@@ -399,7 +456,10 @@ pub async fn send_gif(
                 Some(event_id) => {
                     let event_id = EventId::parse(&event_id).map_err(|e| e.to_string())?;
                     let content = RoomMessageEventContentWithoutRelation::new(message);
-                    timeline.send_reply(content, event_id).await.map_err(|e| e.to_string())?;
+                    timeline
+                        .send_reply(content, event_id)
+                        .await
+                        .map_err(|e| e.to_string())?;
                 }
                 None => {
                     timeline
@@ -411,12 +471,12 @@ pub async fn send_gif(
         }
     }
 
-    if provider == GifProvider::Klipy {
-        if let Some(key) = settings::api_key(provider) {
-            tauri::async_runtime::spawn(async move {
-                klipy_share(&key, &id, &settings.klipy_customer_id).await;
-            });
-        }
+    if provider == GifProvider::Klipy
+        && let Some(key) = settings::api_key(provider)
+    {
+        tauri::async_runtime::spawn(async move {
+            klipy_share(&key, &id, &settings.klipy_customer_id).await;
+        });
     }
     Ok(())
 }
@@ -471,7 +531,9 @@ mod tests {
 
     #[test]
     fn only_provider_hosts_are_fetched() {
-        assert!(is_provider_media("https://media2.giphy.com/media/x/giphy.gif?cid=1"));
+        assert!(is_provider_media(
+            "https://media2.giphy.com/media/x/giphy.gif?cid=1"
+        ));
         assert!(is_provider_media("https://static.klipy.com/ii/a.gif"));
         assert!(!is_provider_media("http://media.giphy.com/x.gif"));
         assert!(!is_provider_media("https://evilgiphy.com/x.gif"));

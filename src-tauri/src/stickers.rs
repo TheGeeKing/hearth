@@ -17,7 +17,7 @@ use matrix_sdk::{
         events::{
             GlobalAccountDataEventType,
             room::{
-                ImageInfo, MediaSource,
+                MediaSource,
                 image_pack::{ImagePackImage, PackUsage, RoomImagePackEventContent},
             },
             sticker::StickerEventContent,
@@ -123,7 +123,11 @@ fn room_pack(room: &Room, state_key: &str, content: RoomImagePackEventContent) -
     Pack {
         id: format!("{}|{state_key}", room.room_id()),
         name,
-        avatar: content.pack.avatar_url.clone().or_else(|| room.avatar_url()),
+        avatar: content
+            .pack
+            .avatar_url
+            .clone()
+            .or_else(|| room.avatar_url()),
         content,
     }
 }
@@ -156,10 +160,17 @@ async fn all_packs(client: &Client, room: &Room) -> Vec<Pack> {
 
     // 1. The user's own pack.
     for (event_type, label) in [(USER_PACK, "user"), (LEGACY_USER_PACK, "user-legacy")] {
-        if let Some(content) = account_content(client, event_type).await.and_then(parse_content) {
+        if let Some(content) = account_content(client, event_type)
+            .await
+            .and_then(parse_content)
+        {
             packs.push(Pack {
                 id: label.into(),
-                name: content.pack.display_name.clone().unwrap_or_else(|| "My stickers".into()),
+                name: content
+                    .pack
+                    .display_name
+                    .clone()
+                    .unwrap_or_else(|| "My stickers".into()),
                 avatar: content.pack.avatar_url.clone(),
                 content,
             });
@@ -171,7 +182,12 @@ async fn all_packs(client: &Client, room: &Room) -> Vec<Pack> {
     let spaces = SpaceService::new(client.clone()).await;
     match image_packs(room, &spaces).await {
         Ok(found) => packs.extend(found.into_iter().map(|pack| {
-            let name = pack.content.pack.display_name.clone().unwrap_or_else(|| pack.state_key.clone());
+            let name = pack
+                .content
+                .pack
+                .display_name
+                .clone()
+                .unwrap_or_else(|| pack.state_key.clone());
             Pack {
                 id: format!("{}|{}", pack.room_id, pack.state_key),
                 name,
@@ -183,21 +199,23 @@ async fn all_packs(client: &Client, room: &Room) -> Vec<Pack> {
     }
 
     // 3. Older MSC2545 packs: enabled everywhere, then this room's.
-    if let Some(enabled) = account_content(client, LEGACY_ENABLED_ROOMS).await {
-        if let Some(rooms) = enabled["rooms"].as_object() {
-            for (room_id, keys) in rooms {
-                let Some(pack_room) = RoomId::parse(room_id)
-                    .ok()
-                    .and_then(|id| client.get_room(&id))
-                    .filter(|r| r.state() == RoomState::Joined)
-                else {
-                    continue;
-                };
-                let mut keys: Vec<String> =
-                    keys.as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
-                keys.sort();
-                packs.extend(legacy_room_packs(client, &pack_room, &keys).await);
-            }
+    if let Some(enabled) = account_content(client, LEGACY_ENABLED_ROOMS).await
+        && let Some(rooms) = enabled["rooms"].as_object()
+    {
+        for (room_id, keys) in rooms {
+            let Some(pack_room) = RoomId::parse(room_id)
+                .ok()
+                .and_then(|id| client.get_room(&id))
+                .filter(|r| r.state() == RoomState::Joined)
+            else {
+                continue;
+            };
+            let mut keys: Vec<String> = keys
+                .as_object()
+                .map(|o| o.keys().cloned().collect())
+                .unwrap_or_default();
+            keys.sort();
+            packs.extend(legacy_room_packs(client, &pack_room, &keys).await);
         }
     }
     // Only the usual empty state key: listing all of a big room's state would
@@ -221,7 +239,11 @@ async fn client_and_room(auth: &AppState, room_id: &str) -> CmdResult<(Client, R
 #[tauri::command]
 pub async fn sticker_packs(auth: State<'_, AppState>, room_id: String) -> CmdResult<Vec<PackView>> {
     let (client, room) = client_and_room(&auth, &room_id).await?;
-    Ok(all_packs(&client, &room).await.iter().map(pack_view).collect())
+    Ok(all_packs(&client, &room)
+        .await
+        .iter()
+        .map(pack_view)
+        .collect())
 }
 
 #[derive(Deserialize)]
@@ -247,8 +269,11 @@ pub async fn send_sticker(
         .and_then(|p| p.content.images.get(&sticker.shortcode))
         .ok_or("This sticker is no longer available")?;
 
-    let body = image.body.clone().unwrap_or_else(|| sticker.shortcode.clone());
-    let info = image.info.clone().unwrap_or_else(ImageInfo::new);
+    let body = image
+        .body
+        .clone()
+        .unwrap_or_else(|| sticker.shortcode.clone());
+    let info = image.info.clone().unwrap_or_default();
     let content = StickerEventContent::new(body, info, image.url.clone());
     let timeline = timeline_for(&chat, &room_id).await?;
     timeline.send(content.into()).await.map_err(err)?;
