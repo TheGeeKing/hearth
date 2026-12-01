@@ -13,6 +13,7 @@ use matrix_sdk::{
     ruma::{
         EventId, OwnedRoomId, RoomId,
         api::client::receipt::create_receipt::v3::ReceiptType,
+        events::{SyncStateEvent, room::MediaSource, space::child::SpaceChildEventContent},
         events::room::message::{
             MessageType, RoomMessageEventContent, RoomMessageEventContentWithoutRelation,
         },
@@ -43,6 +44,9 @@ fn err(e: impl std::fmt::Display) -> String {
 const ROOM_LIST_PAGE_SIZE: usize = 10_000;
 /// Events requested per back-pagination ("load older messages").
 const PAGINATION_BATCH: u16 = 40;
+/// Pause between dropping a room's timeline and reopening it, so the event
+/// cache can unload the older events first (see `open_room`).
+const EVENT_CACHE_SHRINK_DELAY: std::time::Duration = std::time::Duration::from_millis(100);
 
 struct SyncHandle {
     service: Arc<SyncService>,
@@ -84,17 +88,25 @@ pub struct RoomSummary {
     room_id: String,
     name: String,
     is_dm: bool,
+    /// For a DM with a single other person: their user ID.
+    dm_user: Option<String>,
     is_invite: bool,
+    /// Spaces aren't chat rooms: the room list hides them.
+    is_space: bool,
     unread_messages: u64,
     unread_notifications: u64,
     unread_mentions: u64,
     marked_unread: bool,
     /// Milliseconds since the Unix epoch.
     last_activity: Option<u64>,
+    /// JSON-encoded `MediaSource` of the room avatar, for `media://`.
+    avatar: Option<String>,
+    /// For spaces: the room IDs listed in its `m.space.child` state.
+    children: Vec<String>,
 }
 
 impl RoomSummary {
-    fn from_room(room: &Room) -> Self {
+    async fn from_room(room: &Room) -> Self {
         let name = room
             .cached_display_name()
             .map(|n| n.to_string())
@@ -104,14 +116,74 @@ impl RoomSummary {
             room_id: room.room_id().to_string(),
             name,
             is_dm: room.direct_targets_length() > 0,
+            dm_user: dm_user(room),
             is_invite: room.state() == RoomState::Invited,
+            is_space: room.is_space(),
             unread_messages: room.num_unread_messages(),
             unread_notifications: room.num_unread_notifications(),
             unread_mentions: room.num_unread_mentions(),
             marked_unread: room.is_marked_unread(),
             last_activity: room.latest_event_timestamp().map(|ts| u64::from(ts.0)),
+            avatar: room
+                .avatar_url()
+                .and_then(|url| serde_json::to_string(&MediaSource::Plain(url)).ok()),
+            children: if room.is_space() { space_children(room).await } else { Vec::new() },
         }
     }
+}
+
+fn dm_user(room: &Room) -> Option<String> {
+    let targets = room.direct_targets();
+    match targets.len() {
+        1 => targets.iter().next()?.as_user_id().map(|id| id.to_string()),
+        _ => None,
+    }
+}
+
+/// Child room IDs of a space. A child event with an empty `via` means the
+/// child was removed.
+async fn space_children(space: &Room) -> Vec<String> {
+    let events = match space.get_state_events_static::<SpaceChildEventContent>().await {
+        Ok(events) => events,
+        Err(e) => {
+            tracing::warn!("could not read the children of space {}: {e}", space.room_id());
+            return Vec::new();
+        }
+    };
+    events
+        .iter()
+        .filter_map(|raw| raw.deserialize().ok())
+        .filter_map(|ev| match ev.as_sync()? {
+            SyncStateEvent::Original(ev) if !ev.content.via.is_empty() => {
+                Some(ev.state_key.to_string())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Map a room-list diff to summaries. Summaries need async store reads (space
+/// children), so they're computed first and the diff is mapped over them.
+async fn summarize<R: std::ops::Deref<Target = Room> + Clone>(
+    diff: eyeball_im::VectorDiff<R>,
+) -> ListDiff<RoomSummary> {
+    use eyeball_im::VectorDiff;
+    let mut summaries = std::collections::VecDeque::new();
+    match &diff {
+        VectorDiff::Append { values } | VectorDiff::Reset { values } => {
+            for room in values {
+                summaries.push_back(RoomSummary::from_room(room).await);
+            }
+        }
+        VectorDiff::PushFront { value }
+        | VectorDiff::PushBack { value }
+        | VectorDiff::Insert { value, .. }
+        | VectorDiff::Set { value, .. } => {
+            summaries.push_back(RoomSummary::from_room(value).await);
+        }
+        _ => {}
+    }
+    ListDiff::map(diff, |_| summaries.pop_front().expect("one summary per room"))
 }
 
 #[derive(Serialize, Clone)]
@@ -137,10 +209,11 @@ async fn room_list_task(app: AppHandle, rooms: Arc<RoomListService>) {
     pin_mut!(stream);
 
     while let Some(diffs) = stream.next().await {
-        let diffs: Vec<_> = diffs
-            .into_iter()
-            .map(|d| ListDiff::map(d, |item| RoomSummary::from_room(&item)))
-            .collect();
+        let mut views = Vec::with_capacity(diffs.len());
+        for diff in diffs {
+            views.push(summarize(diff).await);
+        }
+        let diffs = views;
         let _ = app.emit("room-list", &diffs);
     }
 }
@@ -229,7 +302,9 @@ pub async fn start_sync(
     Ok(())
 }
 
-/// Show a room: subscribe to its timeline and load recent history.
+/// Show a room: subscribe to its timeline and load recent history. Opening the
+/// room that is already open starts it over from the latest messages, which
+/// frees the history loaded by scrolling back.
 #[tauri::command]
 pub async fn open_room(
     app: AppHandle,
@@ -249,12 +324,22 @@ pub async fn open_room(
             .await;
     }
 
-    let timeline = Arc::new(room.timeline().await.map_err(err)?);
-    {
+    let timeline = {
         let mut open = chat.open.lock().await;
+        // Drop the previous timeline before building the new one: the event
+        // cache only unloads a room's older events once nothing listens to it.
         if let Some(previous) = open.take() {
+            let reopening = previous.room_id == room_id;
             previous.task.abort();
+            let _ = previous.task.await;
+            drop(previous.timeline);
+            if reopening {
+                // The unload runs in an SDK background task: give it a moment
+                // before subscribing to the same room again.
+                tokio::time::sleep(EVENT_CACHE_SHRINK_DELAY).await;
+            }
         }
+        let timeline = Arc::new(room.timeline().await.map_err(err)?);
         let task =
             tauri::async_runtime::spawn(timeline_task(app, room_id.clone(), timeline.clone()));
         *open = Some(OpenRoom {
@@ -262,7 +347,8 @@ pub async fn open_room(
             timeline: timeline.clone(),
             task,
         });
-    }
+        timeline
+    };
 
     tauri::async_runtime::spawn(async move {
         if let Err(e) = timeline.paginate_backwards(PAGINATION_BATCH).await {

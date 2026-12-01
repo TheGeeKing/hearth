@@ -1,9 +1,59 @@
 import { For, Show } from "solid-js";
 import type { RoomSummary } from "./lib/api";
+import { mediaUrl } from "./lib/api";
 import { avatarColor, initials } from "./lib/format";
+import { HashIcon } from "./icons";
+import { roomName } from "./lib/people";
+
+/** "home" lists people, "rooms" lists group rooms, a space ID lists that space's rooms. */
+export type View = "home" | "rooms" | `!${string}`;
+
+export const isSpaceView = (view: View): view is `!${string}` => view.startsWith("!");
+
+/** IDs of the rooms in a space, including those of its sub-spaces. */
+export function spaceRoomIds(rooms: RoomSummary[], spaceId: string): Set<string> {
+  const byId = new Map(rooms.map((r) => [r.room_id, r]));
+  const found = new Set<string>();
+  const seen = new Set<string>();
+  const walk = (id: string) => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    for (const child of byId.get(id)?.children ?? []) {
+      if (byId.get(child)?.is_space) walk(child);
+      else found.add(child);
+    }
+  };
+  walk(spaceId);
+  return found;
+}
+
+/**
+ * Thumbnail size for room avatars: the largest place they're shown (the 48px
+ * space rail), so the 32px room list reuses the same cached image.
+ */
+const AVATAR_SIZE = 48;
+
+/** A room or space avatar: the image when there is one, initials otherwise. */
+export function RoomAvatar(props: { room: RoomSummary; class?: string }) {
+  return (
+    <Show
+      when={props.room.avatar}
+      fallback={
+        <span class={props.class ?? "avatar"} style={{ background: avatarColor(props.room.room_id) }}>
+          {initials(props.room.name)}
+        </span>
+      }
+    >
+      {(src) => (
+        <img class={`${props.class ?? "avatar"} avatar-img`} src={mediaUrl(src(), { thumb: AVATAR_SIZE })} alt="" />
+      )}
+    </Show>
+  );
+}
 
 type Props = {
   rooms: RoomSummary[];
+  view: View;
   selected: string | null;
   onSelect: (roomId: string) => void;
 };
@@ -16,21 +66,31 @@ function Section(props: Props & { title: string; filter: (r: RoomSummary) => boo
       <For each={rooms()}>
         {(room) => {
           const unread = () => room.unread_notifications || (room.marked_unread ? 1 : 0);
+          const usesAvatar = () => room.is_dm || room.is_invite;
           return (
             <button
               class="room-item"
-              classList={{ selected: props.selected === room.room_id, unread: unread() > 0 }}
+              classList={{
+                selected: props.selected === room.room_id,
+                unread: unread() > 0 || room.is_invite,
+                channel: !usesAvatar(),
+              }}
               onClick={() => props.onSelect(room.room_id)}
               title={room.room_id}
             >
-              <span class="avatar" style={{ background: avatarColor(room.room_id) }}>
-                {initials(room.name)}
-              </span>
-              <span class="room-name">{room.name}</span>
-              <Show when={unread() > 0}>
-                <span class="badge" classList={{ mention: room.unread_mentions > 0 }}>
-                  {room.unread_notifications || ""}
-                </span>
+              <Show
+                when={usesAvatar()}
+                fallback={
+                  <span class="channel-icon">
+                    <HashIcon size={20} />
+                  </span>
+                }
+              >
+                <RoomAvatar room={room} />
+              </Show>
+              <span class="room-name">{roomName(room)}</span>
+              <Show when={room.unread_mentions > 0 || (room.is_dm && room.unread_notifications > 0)}>
+                <span class="badge mention">{room.unread_mentions || room.unread_notifications}</span>
               </Show>
             </button>
           );
@@ -41,13 +101,45 @@ function Section(props: Props & { title: string; filter: (r: RoomSummary) => boo
 }
 
 export default function RoomList(props: Props) {
+  const inSpace = () => (isSpaceView(props.view) ? spaceRoomIds(props.rooms, props.view) : null);
+  const visible = () => {
+    const space = inSpace();
+    return props.rooms.filter((r) =>
+      space
+        ? space.has(r.room_id)
+        : !r.is_space && (r.is_invite || r.is_dm === (props.view === "home")),
+    );
+  };
   return (
     <nav class="room-list">
-      <Section {...props} title="Invites" filter={(r) => r.is_invite} />
-      <Section {...props} title="People" filter={(r) => !r.is_invite && r.is_dm} />
-      <Section {...props} title="Rooms" filter={(r) => !r.is_invite && !r.is_dm} />
+      <Show when={!isSpaceView(props.view)}>
+        <Section {...props} title="Invites" filter={(r) => r.is_invite} />
+      </Show>
+      <Show when={props.view === "home"}>
+        <Section {...props} title="Direct messages" filter={(r) => !r.is_invite && !r.is_space && r.is_dm} />
+      </Show>
+      <Show when={inSpace()}>
+        {(space) => (
+          <>
+            <Section {...props} title="Invites" filter={(r) => r.is_invite && space().has(r.room_id)} />
+            <Section {...props} title="Rooms" filter={(r) => !r.is_invite && !r.is_space && space().has(r.room_id)} />
+          </>
+        )}
+      </Show>
+      <Show when={props.view === "rooms"}>
+        <Section {...props} title="Text rooms" filter={(r) => !r.is_invite && !r.is_space && !r.is_dm} />
+      </Show>
       <Show when={props.rooms.length === 0}>
         <p class="muted pad">Loading rooms…</p>
+      </Show>
+      <Show when={props.rooms.length > 0 && visible().length === 0}>
+        <p class="muted pad small">
+          {props.view === "home"
+            ? "No direct messages yet."
+            : isSpaceView(props.view)
+              ? "You haven't joined any room of this space."
+              : "You're not in any rooms yet."}
+        </p>
       </Show>
     </nav>
   );
