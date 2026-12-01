@@ -1,0 +1,295 @@
+//! Sign-in, session restore and sign-out commands.
+
+use std::time::Duration;
+
+use matrix_sdk::{
+    Client,
+    authentication::oauth::{
+        ClientRegistrationData,
+        registration::{ApplicationType, ClientMetadata, Localized, OAuthGrantType},
+    },
+    reqwest::Url,
+    ruma::{api::client::session::get_login_types::v3::LoginType, serde::Raw},
+    utils::local_server::{LocalServerBuilder, LocalServerResponse},
+    {AuthSession, SessionChange},
+};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_opener::OpenerExt;
+use tokio::sync::Mutex;
+
+use crate::session::{self, StoredAuth, StoredSession};
+
+/// Name shown on the consent screen and in the user's device list.
+const CLIENT_NAME: &str = "Matrix Client (Tauri)";
+/// Home page advertised to the OAuth server during client registration.
+const CLIENT_URI: &str = "https://github.com/matrix-org/matrix-rust-sdk";
+/// How long we wait for the user to finish signing in in the browser.
+const OAUTH_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+
+/// The logged-in client, shared by every command.
+#[derive(Default)]
+pub struct AppState {
+    pub client: Mutex<Option<Client>>,
+}
+
+type CmdResult<T> = Result<T, String>;
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+/// What the sign-in screen needs to know about a homeserver.
+#[derive(Serialize)]
+pub struct HomeserverInfo {
+    /// Resolved homeserver URL (after .well-known discovery).
+    pub homeserver: String,
+    /// Legacy Matrix login flows the server accepts ("password", "sso", ...).
+    pub login_flows: Vec<String>,
+    /// Whether the server supports the next-gen OAuth 2.0 / OIDC login.
+    pub supports_oauth: bool,
+}
+
+/// The signed-in account, as shown to the frontend.
+#[derive(Serialize)]
+pub struct UserInfo {
+    pub user_id: String,
+    pub device_id: String,
+    pub homeserver: String,
+}
+
+impl UserInfo {
+    fn from_client(client: &Client) -> Option<Self> {
+        let meta = client.session_meta()?;
+        Some(Self {
+            user_id: meta.user_id.to_string(),
+            device_id: meta.device_id.to_string(),
+            homeserver: client.homeserver().to_string(),
+        })
+    }
+}
+
+/// Build a client backed by an encrypted SQLite store in the app data folder.
+async fn build_client(
+    app: &AppHandle,
+    server: &str,
+    passphrase: Option<&str>,
+) -> anyhow::Result<Client> {
+    let store = session::store_dir(app.path().app_data_dir()?);
+    Ok(Client::builder()
+        .server_name_or_homeserver_url(server.trim())
+        .sqlite_store(store, passphrase)
+        .handle_refresh_tokens()
+        .build()
+        .await?)
+}
+
+/// Start a fresh login: wipe any previous local store (it belongs to another
+/// device/session) and build a client with a new store passphrase.
+async fn fresh_client(app: &AppHandle, server: &str) -> anyhow::Result<(Client, String)> {
+    let store = session::store_dir(app.path().app_data_dir()?);
+    if store.exists() {
+        std::fs::remove_dir_all(&store)?;
+    }
+    session::clear()?;
+    let passphrase = session::new_passphrase();
+    let client = build_client(app, server, Some(&passphrase)).await?;
+    Ok((client, passphrase))
+}
+
+/// Persist the session, keep it fresh, and make the client available.
+async fn finish_sign_in(
+    app: &AppHandle,
+    state: &AppState,
+    client: Client,
+    passphrase: String,
+) -> CmdResult<UserInfo> {
+    let auth = StoredAuth::from_client(&client).ok_or("login returned no session")?;
+    session::save(&StoredSession {
+        homeserver: client.homeserver().to_string(),
+        store_passphrase: passphrase,
+        auth,
+    })
+    .map_err(err)?;
+    activate(app, state, client).await
+}
+
+/// Watch for token refreshes / revocation and store the client in state.
+async fn activate(app: &AppHandle, state: &AppState, client: Client) -> CmdResult<UserInfo> {
+    let mut changes = client.subscribe_to_session_changes();
+    let watched = client.clone();
+    let app_handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        while let Ok(change) = changes.recv().await {
+            match change {
+                SessionChange::TokensRefreshed => {
+                    if let Err(e) = session::update_tokens(&watched) {
+                        tracing::warn!("could not save refreshed tokens: {e:#}");
+                    }
+                }
+                SessionChange::UnknownToken(_) => {
+                    let _ = app_handle.emit("session-expired", ());
+                }
+            }
+        }
+    });
+
+    let info = UserInfo::from_client(&client).ok_or("client has no session")?;
+    *state.client.lock().await = Some(client);
+    Ok(info)
+}
+
+/// Resolve a server name (e.g. "matrix.org") or URL and list how users can sign in.
+#[tauri::command]
+pub async fn check_homeserver(server: String) -> CmdResult<HomeserverInfo> {
+    let client = Client::builder()
+        .server_name_or_homeserver_url(server.trim())
+        .build()
+        .await
+        .map_err(|e| format!("Could not reach homeserver: {e}"))?;
+
+    let login_flows = client
+        .matrix_auth()
+        .get_login_types()
+        .await
+        .map(|res| {
+            res.flows
+                .iter()
+                .map(|flow| match flow {
+                    LoginType::Password(_) => "password".to_owned(),
+                    LoginType::Sso(_) => "sso".to_owned(),
+                    LoginType::Token(_) => "token".to_owned(),
+                    other => other.login_type().to_owned(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let supports_oauth = client.oauth().server_metadata().await.is_ok();
+
+    Ok(HomeserverInfo {
+        homeserver: client.homeserver().to_string(),
+        login_flows,
+        supports_oauth,
+    })
+}
+
+/// Classic username + password login (servers without OAuth).
+#[tauri::command]
+pub async fn login_password(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    server: String,
+    username: String,
+    password: String,
+) -> CmdResult<UserInfo> {
+    let (client, passphrase) = fresh_client(&app, &server).await.map_err(err)?;
+    client
+        .matrix_auth()
+        .login_username(username.trim(), &password)
+        .initial_device_display_name(CLIENT_NAME)
+        .send()
+        .await
+        .map_err(|e| format!("Login failed: {e}"))?;
+    finish_sign_in(&app, &state, client, passphrase).await
+}
+
+pub(crate) fn client_metadata(redirect_uri: Url) -> anyhow::Result<ClientRegistrationData> {
+    let mut metadata = ClientMetadata::new(
+        ApplicationType::Native,
+        vec![OAuthGrantType::AuthorizationCode { redirect_uris: vec![redirect_uri] }],
+        Localized::new(Url::parse(CLIENT_URI)?, None),
+    );
+    metadata.client_name = Some(Localized::new(CLIENT_NAME.to_owned(), None));
+    Ok(Raw::new(&metadata)?.into())
+}
+
+const OAUTH_DONE_PAGE: &str = "<!doctype html><meta charset=utf-8><title>Signed in</title>\
+<body style=\"font-family:system-ui;text-align:center;padding-top:4rem\">\
+<h1>You can close this tab</h1><p>Return to the app to continue.</p></body>";
+
+/// OAuth 2.0 / OIDC login: opens the system browser and catches the redirect
+/// on a temporary localhost server.
+#[tauri::command]
+pub async fn login_oauth(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    server: String,
+) -> CmdResult<UserInfo> {
+    let (client, passphrase) = fresh_client(&app, &server).await.map_err(err)?;
+    let oauth = client.oauth();
+
+    let (redirect_uri, redirect) = LocalServerBuilder::new()
+        .response(LocalServerResponse::Html(OAUTH_DONE_PAGE.to_owned()))
+        .spawn()
+        .await
+        .map_err(err)?;
+
+    let registration = client_metadata(redirect_uri.clone()).map_err(err)?;
+    let auth_data = oauth
+        .login(redirect_uri, None, Some(registration), None)
+        .build()
+        .await
+        .map_err(|e| format!("Could not start sign-in: {e}"))?;
+
+    app.opener()
+        .open_url(auth_data.url.as_str(), None::<&str>)
+        .map_err(|e| format!("Could not open the browser: {e}"))?;
+
+    let query = match tokio::time::timeout(OAUTH_TIMEOUT, redirect).await {
+        Ok(Some(query)) => query,
+        Ok(None) => {
+            oauth.abort_login(&auth_data.state).await;
+            return Err("Sign-in was interrupted".into());
+        }
+        Err(_) => {
+            oauth.abort_login(&auth_data.state).await;
+            return Err("Sign-in timed out".into());
+        }
+    };
+
+    oauth
+        .finish_login(query.into())
+        .await
+        .map_err(|e| format!("Sign-in failed: {e}"))?;
+    finish_sign_in(&app, &state, client, passphrase).await
+}
+
+/// Called at startup: rebuild the client from the stored session, if any.
+#[tauri::command]
+pub async fn restore_session(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CmdResult<Option<UserInfo>> {
+    if let Some(client) = state.client.lock().await.as_ref() {
+        return Ok(UserInfo::from_client(client));
+    }
+    let Some(stored) = session::load().map_err(err)? else { return Ok(None) };
+
+    let client = build_client(&app, &stored.homeserver, Some(&stored.store_passphrase))
+        .await
+        .map_err(err)?;
+    let auth: AuthSession = stored.auth.into_auth_session();
+    client
+        .restore_session(auth)
+        .await
+        .map_err(|e| format!("Could not restore session: {e}"))?;
+    activate(&app, &state, client).await.map(Some)
+}
+
+/// Sign out on the server, then forget the session and local data.
+#[tauri::command]
+pub async fn logout(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    if let Some(client) = state.client.lock().await.take() {
+        // Best effort: still clear local data if the server is unreachable.
+        if let Err(e) = client.logout().await {
+            tracing::warn!("server logout failed: {e}");
+        }
+    }
+    session::clear().map_err(err)?;
+    let store = session::store_dir(app.path().app_data_dir().map_err(err)?);
+    if store.exists() {
+        std::fs::remove_dir_all(store).map_err(err)?;
+    }
+    Ok(())
+}
