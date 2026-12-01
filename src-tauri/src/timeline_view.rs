@@ -162,6 +162,7 @@ pub struct ReplyView {
 
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
+#[allow(clippy::large_enum_variant)]
 pub enum TimelineItemView {
     Event {
         id: String,
@@ -183,10 +184,10 @@ pub enum TimelineItemView {
         in_reply_to: Option<ReplyView>,
         can_edit: bool,
         can_reply: bool,
-    },
         mentions: Vec<MentionView>,
         /// The message pings us (by user ID or `@room`).
         mentions_me: bool,
+    },
     DateDivider {
         id: String,
         timestamp: u64,
@@ -264,7 +265,6 @@ fn event_view(id: String, ev: &EventTimelineItem, own_user_id: &UserId) -> Timel
             if let TimelineDetails::Ready(embedded) = &reply.event {
                 view.sender = Some(embedded.sender.to_string());
                 view.sender_name = profile_name(&embedded.sender_profile);
-#[allow(clippy::large_enum_variant)]
                 view.body = Some(content_view(&embedded.content).0.body);
             }
             view
