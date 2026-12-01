@@ -1,0 +1,27 @@
+/** Up to two letters for an avatar placeholder. */
+export function initials(name: string): string {
+  const clean = name.replace(/^[#@!]/, "").trim();
+  const words = clean.split(/\s+/).filter(Boolean);
+  const letters = words.length > 1 ? words[0][0] + words[1][0] : clean.slice(0, 2);
+  return letters.toUpperCase() || "?";
+}
+
+/** Stable color derived from an ID, so a user or room keeps the same color. */
+export function avatarColor(id: string): string {
+  let hash = 0;
+  for (const ch of id) hash = (hash * 31 + ch.charCodeAt(0)) | 0;
+  return `hsl(${Math.abs(hash) % 360} 55% 45%)`;
+}
+
+export function formatTime(ms: number): string {
+  return new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+}
+
+export function formatDay(ms: number): string {
+  return new Date(ms).toLocaleDateString(undefined, {
+    weekday: "long",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
+}

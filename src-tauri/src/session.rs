@@ -57,7 +57,9 @@ fn entry() -> Result<keyring::Entry> {
 
 pub fn load() -> Result<Option<StoredSession>> {
     match entry()?.get_password() {
-        Ok(json) => Ok(Some(serde_json::from_str(&json).context("parse stored session")?)),
+        Ok(json) => Ok(Some(
+            serde_json::from_str(&json).context("parse stored session")?,
+        )),
         Err(keyring::Error::NoEntry) => Ok(None),
         Err(e) => Err(e).context("read stored session"),
     }
@@ -77,7 +79,9 @@ pub fn clear() -> Result<()> {
 
 /// Re-save the session after the SDK refreshed the tokens.
 pub fn update_tokens(client: &Client) -> Result<()> {
-    let Some(mut stored) = load()? else { return Ok(()) };
+    let Some(mut stored) = load()? else {
+        return Ok(());
+    };
     if let Some(auth) = StoredAuth::from_client(client) {
         stored.auth = auth;
         save(&stored)?;

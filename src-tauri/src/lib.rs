@@ -1,4 +1,6 @@
 mod auth;
+mod diff;
+mod rooms;
 mod session;
 
 #[cfg(test)]
@@ -44,12 +46,18 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(auth::AppState::default())
+        .manage(rooms::ChatState::default())
         .invoke_handler(tauri::generate_handler![
             auth::check_homeserver,
             auth::login_password,
             auth::login_oauth,
             auth::restore_session,
             auth::logout,
+            rooms::start_sync,
+            rooms::open_room,
+            rooms::paginate_back,
+            rooms::send_message,
+            rooms::mark_read,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -1,5 +1,6 @@
 import { createSignal, Match, onCleanup, onMount, Switch } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
+import Chat from "./Chat";
 import Login from "./Login";
 import { logout, restoreSession, type UserInfo } from "./lib/api";
 import "./App.css";
@@ -55,19 +56,7 @@ function App() {
         {(s) => <Login notice={s().notice} onSignedIn={(user) => setScreen({ kind: "signed-in", user })} />}
       </Match>
       <Match when={signedInUser()}>
-        {(user) => (
-          <main class="container">
-            <h1>Signed in</h1>
-            <p>
-              <code>{user().user_id}</code>
-            </p>
-            <p class="muted">
-              Device <code>{user().device_id}</code> on <code>{user().homeserver}</code>
-            </p>
-            <p class="muted">Rooms and messages come in step 2.</p>
-            <button onClick={signOut}>Sign out</button>
-          </main>
-        )}
+        {(user) => <Chat user={user()} onSignOut={signOut} />}
       </Match>
     </Switch>
   );

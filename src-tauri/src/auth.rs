@@ -197,7 +197,9 @@ pub async fn login_password(
 pub(crate) fn client_metadata(redirect_uri: Url) -> anyhow::Result<ClientRegistrationData> {
     let mut metadata = ClientMetadata::new(
         ApplicationType::Native,
-        vec![OAuthGrantType::AuthorizationCode { redirect_uris: vec![redirect_uri] }],
+        vec![OAuthGrantType::AuthorizationCode {
+            redirect_uris: vec![redirect_uri],
+        }],
         Localized::new(Url::parse(CLIENT_URI)?, None),
     );
     metadata.client_name = Some(Localized::new(CLIENT_NAME.to_owned(), None));
@@ -264,7 +266,9 @@ pub async fn restore_session(
     if let Some(client) = state.client.lock().await.as_ref() {
         return Ok(UserInfo::from_client(client));
     }
-    let Some(stored) = session::load().map_err(err)? else { return Ok(None) };
+    let Some(stored) = session::load().map_err(err)? else {
+        return Ok(None);
+    };
 
     let client = build_client(&app, &stored.homeserver, Some(&stored.store_passphrase))
         .await
@@ -279,7 +283,12 @@ pub async fn restore_session(
 
 /// Sign out on the server, then forget the session and local data.
 #[tauri::command]
-pub async fn logout(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+pub async fn logout(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    chat: State<'_, crate::rooms::ChatState>,
+) -> CmdResult<()> {
+    chat.shutdown().await;
     if let Some(client) = state.client.lock().await.take() {
         // Best effort: still clear local data if the server is unreachable.
         if let Err(e) = client.logout().await {
