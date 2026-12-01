@@ -1,5 +1,5 @@
 {
-  "name": "matrix-client",
+  "name": "hearth",
   "version": "0.1.0",
   "description": "Hearth: A warm place to gather on Matrix.",
   "type": "module",

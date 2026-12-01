@@ -2153,6 +2153,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "eyeball-im",
+ "futures-util",
+ "imagesize",
+ "keyring",
+ "matrix-sdk",
+ "matrix-sdk-ui",
+ "mime",
+ "mime_guess",
+ "percent-encoding",
+ "rand 0.10.4",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "webview2-com",
+ "windows-core 0.62.2",
+]
+
+[[package]]
 name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3178,34 +3206,6 @@ name = "matchit"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
-
-[[package]]
-name = "matrix-client"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "eyeball-im",
- "futures-util",
- "imagesize",
- "keyring",
- "matrix-sdk",
- "matrix-sdk-ui",
- "mime",
- "mime_guess",
- "percent-encoding",
- "rand 0.10.4",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "webview2-com",
- "windows-core 0.62.2",
-]
 
 [[package]]
 name = "matrix-pickle"
