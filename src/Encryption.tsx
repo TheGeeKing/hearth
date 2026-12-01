@@ -1,4 +1,5 @@
-import { createSignal, For, Match, Show, Switch, type JSX } from "solid-js";
+import { createSignal, For, Match, Show, Switch } from "solid-js";
+import { Modal, useAction } from "./ui";
 import {
   acceptVerification,
   cancelVerification,
@@ -13,35 +14,6 @@ import {
 } from "./lib/api";
 
 export type Dialog = "recovery-key" | "setup-recovery" | null;
-
-/** Run an async action, showing its error instead of throwing. */
-function useAction() {
-  const [busy, setBusy] = createSignal(false);
-  const [error, setError] = createSignal("");
-  async function run<T>(task: () => Promise<T>): Promise<T | undefined> {
-    setBusy(true);
-    setError("");
-    try {
-      return await task();
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return { busy, error, run };
-}
-
-function Modal(props: { title: string; children: JSX.Element }) {
-  return (
-    <div class="modal-backdrop">
-      <div class="modal" role="dialog" aria-modal="true" aria-label={props.title}>
-        <h2>{props.title}</h2>
-        {props.children}
-      </div>
-    </div>
-  );
-}
 
 /** Thin bar above the timeline when encryption needs attention. */
 export function EncryptionBanner(props: {
