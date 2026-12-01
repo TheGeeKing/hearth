@@ -1,8 +1,13 @@
 name: Release
 
 # release-please keeps a "release PR" open on main, driven by Conventional
-# Commits. Merging it bumps the version, tags vX.Y.Z and publishes the GitHub
-# release; the build job then attaches the signed installer and latest.json.
+# Commits. Merging it bumps the version and tags vX.Y.Z with a DRAFT release;
+# the build job attaches the signed installer and latest.json, and only then
+# is the release published, so the update feed is never half-uploaded.
+#
+# Setup: add a RELEASE_PLEASE_TOKEN secret (a fine-grained PAT with Contents
+# and Pull requests read/write on this repo). Pull requests opened with the
+# default GITHUB_TOKEN do not trigger CI; one opened with the PAT does.
 on:
   push:
     branches: [main]
@@ -21,6 +26,7 @@ jobs:
       - id: rp
         uses: googleapis/release-please-action@v4
         with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
@@ -49,5 +55,14 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ needs.release-please.outputs.tag_name }}
-          releaseDraft: false
+          releaseDraft: true
           uploadUpdaterJson: true
+
+  publish:
+    needs: [release-please, build]
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
