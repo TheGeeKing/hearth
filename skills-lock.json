@@ -1,0 +1,26 @@
+{
+  "version": 2,
+  "skills": {
+    "rust-async-patterns": {
+      "source": "wshobson/agents",
+      "commit": "c96b5f6552dba32e4492307493ee613581430715",
+      "sourceType": "github",
+      "skillPath": "plugins/systems-programming/skills/rust-async-patterns/SKILL.md",
+      "computedHash": "286b73077a434af5844dd480e5b98026bea5b31fcfafce3c04405a7392331601"
+    },
+    "rust-skills": {
+      "source": "leonardomso/rust-skills",
+      "commit": "0e94a9e517cb2539bfd30694f5d785f610c27374",
+      "sourceType": "github",
+      "skillPath": "SKILL.md",
+      "computedHash": "b6f486972d704a07a85678ccf8f4a47b2a5a21d69e93eccc9caeb027dc8edadb"
+    },
+    "solidjs": {
+      "source": "suryavirkapur/skills",
+      "commit": "c1a61d06a97858d0cee265d8ff583070347cfe87",
+      "sourceType": "github",
+      "skillPath": "skills/solidjs/SKILL.md",
+      "computedHash": "f02a678466038afa9fa48993695e6cf9c4e3014df962d48b628988f360cc1790"
+    }
+  }
+}
