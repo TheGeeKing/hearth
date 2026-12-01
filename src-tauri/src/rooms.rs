@@ -366,9 +366,9 @@ pub async fn open_room(
         if let Err(e) = timeline.paginate_backwards(PAGINATION_BATCH).await {
             tracing::warn!("initial pagination failed: {e}");
         }
-        if let Err(e) = timeline.mark_as_read(ReceiptType::Read).await {
-            tracing::warn!("could not send read receipt: {e}");
-        }
+        // No read receipt here: the UI sends it through `mark_read` once the
+        // newest message is actually visible, so the unread state survives
+        // until the user has seen it.
     });
     Ok(())
 }
@@ -480,7 +480,9 @@ pub(crate) async fn timeline_for(chat: &ChatState, room_id: &str) -> CmdResult<A
     open_timeline(chat, room_id).await
 }
 
-/// Mark the open room as read up to its latest event.
+/// Mark the open room as read up to its latest event. The UI only calls this
+/// when the newest message is on screen and the window is focused, or when the
+/// user asks for it with "Mark as read".
 #[tauri::command]
 pub async fn mark_read(chat: State<'_, ChatState>, room_id: String) -> CmdResult<()> {
     let timeline = open_timeline(&chat, &room_id).await?;

@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { createStore } from "solid-js/store";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -18,14 +18,14 @@ import {
   type TimelineItem,
 } from "./lib/api";
 import { applyDiffs, type ListDiff } from "./lib/listDiff";
-import { formatDay } from "./lib/format";
+import { formatDay, formatTime } from "./lib/format";
 import Composer from "./Composer";
 import Message, { type MessageActions } from "./Message";
 import { FloatingEmojiPicker } from "./Pickers";
 import { rememberEmoji } from "./lib/emoji";
 import { hasKnownName, openProfile, rememberNames, roomName } from "./lib/people";
 import { Modal, useAction } from "./ui";
-import { AtIcon, HashIcon, LogOutIcon, UserPlusIcon } from "./icons";
+import { ArrowDownIcon, AtIcon, HashIcon, LogOutIcon, UserPlusIcon } from "./icons";
 
 type TimelineUpdate = { room_id: string; diffs: ListDiff<TimelineItem>[] };
 
@@ -42,6 +42,13 @@ const MAX_LOADED_ITEMS = 300;
 const TRIM_DELAY_MS = 5000;
 /** How close to the bottom (px) counts as "at the newest messages". */
 const AT_BOTTOM_THRESHOLD = 50;
+/** Farther than this from the bottom (px), the "Jump to present" pill shows. */
+const AWAY_THRESHOLD = 240;
+/** Opening a room with at least this many unread messages lands on the first one. */
+const MANY_UNREAD = 20;
+/** Give up looking for the read marker after this many pages of history. */
+const MAX_JUMP_PAGES = 60;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export default function Timeline(props: {
   room: RoomSummary;
@@ -65,6 +72,60 @@ export default function Timeline(props: {
   let scroller!: HTMLDivElement;
   let readTimer: number | undefined;
 
+  // --- Unread state -------------------------------------------------------
+  // The summary's count as of opening. The SDK's own marker moves as soon as
+  // the room is marked read, so the divider and the bar keep their own copy.
+  const initialUnread = props.room.unread_messages || props.room.unread_notifications;
+  /** ID of the first unread event: the "New" divider is drawn above it. */
+  const [firstUnreadId, setFirstUnreadId] = createSignal<string | null>(null);
+  const [barDismissed, setBarDismissed] = createSignal(initialUnread === 0);
+  const [jumping, setJumping] = createSignal(false);
+  const [away, setAway] = createSignal(false);
+  /** The newest item the user has had in view; what comes after is "new". */
+  const [seenNewestId, setSeenNewestId] = createSignal<string | null>(null);
+  let receiptSent = false;
+  let jumpCancelled = false;
+
+  function countIncoming(from: number) {
+    let n = 0;
+    for (let i = from; i < items.length; i++) {
+      const item = items[i];
+      if (item.type === "event" && !item.is_own && item.content.kind !== "state") n++;
+    }
+    return n;
+  }
+  const firstUnreadIndex = createMemo(() => {
+    const id = firstUnreadId();
+    return id === null ? -1 : items.findIndex((i) => i.id === id);
+  });
+  const unreadCount = createMemo(() => {
+    const from = firstUnreadIndex();
+    return (from < 0 ? 0 : countIncoming(from)) || initialUnread;
+  });
+  const firstUnreadTime = () => {
+    const item = items[firstUnreadIndex()];
+    return item?.type === "event" ? formatTime(item.timestamp) : null;
+  };
+  const newSinceAway = createMemo(() => {
+    const id = seenNewestId();
+    const at = id === null ? -1 : items.findIndex((i) => i.id === id);
+    return at < 0 ? 0 : countIncoming(at + 1);
+  });
+
+  // Follow the SDK's read marker to the first unread event. Once found it stays
+  // put, until a receipt we sent makes the marker move to somewhere new.
+  createEffect(() => {
+    const at = items.findIndex((i) => i.type === "readMarker");
+    if (at < 0) return;
+    const next = items.slice(at + 1).find((i) => i.type === "event");
+    if (!next || next.id === firstUnreadId()) return;
+    if (firstUnreadId() === null || receiptSent) {
+      setFirstUnreadId(next.id);
+      if (receiptSent) setBarDismissed(false);
+      receiptSent = false;
+    }
+  });
+
   // The scroller uses `flex-direction: column-reverse`, so scrollTop is 0 at
   // the bottom and goes negative upwards. This keeps the view pinned to the
   // newest message, and stable when older messages are added above.
@@ -74,6 +135,10 @@ export default function Timeline(props: {
 
   function atBottom() {
     return -scroller.scrollTop <= AT_BOTTOM_THRESHOLD;
+  }
+
+  function lastItemId() {
+    return items.length > 0 ? items[items.length - 1].id : null;
   }
 
   let trimTimer: number | undefined;
@@ -103,8 +168,66 @@ export default function Timeline(props: {
   }
 
   function onScroll() {
+    setAway(-scroller.scrollTop > AWAY_THRESHOLD);
+    if (atBottom()) {
+      setSeenNewestId(lastItemId());
+      scheduleMarkRead();
+    }
     maybeLoadOlder();
     scheduleTrim();
+  }
+
+  function jumpToPresent() {
+    jumpCancelled = true;
+    scroller.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  /**
+   * Scroll to the first unread message, loading older pages until the read
+   * marker is there. Pages are added above the view, which stays put, so
+   * nothing moves until the single scroll at the end.
+   */
+  async function jumpToFirstUnread() {
+    if (jumping()) return;
+    setJumping(true);
+    jumpCancelled = false;
+    try {
+      for (let pages = 0; firstUnreadIndex() < 0 && pages < MAX_JUMP_PAGES; ) {
+        if (jumpCancelled || reachedStart()) break;
+        if (loadingOlder() || trimming) {
+          await sleep(100);
+          continue;
+        }
+        pages++;
+        setLoadingOlder(true);
+        try {
+          setReachedStart(await paginateBack(roomId));
+        } finally {
+          setLoadingOlder(false);
+        }
+        await sleep(80); // let the timeline update reach us
+      }
+      if (jumpCancelled) return;
+      const target = scroller.querySelector(
+        firstUnreadIndex() >= 0 ? ".unread-divider" : ".timeline-start",
+      );
+      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+      else setError("Could not find the first unread message.");
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setJumping(false);
+    }
+  }
+
+  async function markAllRead() {
+    try {
+      await markRead(roomId);
+      receiptSent = true;
+      setBarDismissed(true);
+    } catch (e) {
+      setError(String(e));
+    }
   }
 
   async function maybeLoadOlder() {
@@ -122,10 +245,20 @@ export default function Timeline(props: {
     requestAnimationFrame(maybeLoadOlder);
   }
 
+  /** Only when the newest message is on screen and the window is focused. */
   function scheduleMarkRead() {
-    if (!document.hasFocus()) return;
+    if (!document.hasFocus() || !atBottom()) return;
     clearTimeout(readTimer);
-    readTimer = window.setTimeout(() => markRead(roomId).catch(() => {}), 1000);
+    readTimer = window.setTimeout(() => {
+      if (!document.hasFocus() || !atBottom()) return;
+      markRead(roomId).then(
+        () => {
+          receiptSent = true;
+          setBarDismissed(true);
+        },
+        () => {},
+      );
+    }, 1000);
   }
 
   function report(task: Promise<unknown>) {
@@ -184,6 +317,7 @@ export default function Timeline(props: {
       if (e.payload.room_id !== roomId) return;
       applyDiffs(setItems, e.payload.diffs);
       if (items.some((i) => i.type === "timelineStart")) setReachedStart(true);
+      if (atBottom()) setSeenNewestId(lastItemId());
       scheduleMarkRead();
       scheduleTrim();
       requestAnimationFrame(maybeLoadOlder);
@@ -199,7 +333,10 @@ export default function Timeline(props: {
         if (paths.length > 0) report(sendFiles(roomId, paths, replyTo()?.event_id ?? null));
       }
     });
+    const onFocus = () => scheduleMarkRead();
+    window.addEventListener("focus", onFocus);
     onCleanup(() => {
+      window.removeEventListener("focus", onFocus);
       unlistenTimeline();
       unlistenDrop();
       clearTimeout(readTimer);
@@ -211,6 +348,8 @@ export default function Timeline(props: {
     } catch (e) {
       setError(String(e));
     }
+    // Lots of unread messages: start at the first one instead of the bottom.
+    if (initialUnread >= MANY_UNREAD) jumpToFirstUnread();
   });
 
   /**
@@ -262,7 +401,28 @@ export default function Timeline(props: {
         </div>
       </header>
 
-      <div class="timeline-scroll" ref={scroller} onScroll={onScroll}>
+      <div class="timeline-body">
+      <Show when={!barDismissed() && initialUnread > 0}>
+        <div class="unread-bar" role="status">
+          <span class="unread-bar-text">
+            {unreadCount()} new message{unreadCount() === 1 ? "" : "s"}
+            <Show when={firstUnreadTime()}>{(t) => ` since ${t()}`}</Show>
+          </span>
+          <button class="unread-bar-action" onClick={jumpToFirstUnread} disabled={jumping()}>
+            {jumping() ? "Loading…" : "Jump to first unread"}
+          </button>
+          <button class="unread-bar-action" onClick={markAllRead}>
+            Mark as read
+          </button>
+        </div>
+      </Show>
+      <div
+        class="timeline-scroll"
+        ref={scroller}
+        onScroll={onScroll}
+        onWheel={() => (jumpCancelled = true)}
+        onTouchMove={() => (jumpCancelled = true)}
+      >
         <div class="timeline-items">
           <Show when={loadingOlder()}>
             <p class="muted center">Loading older messages…</p>
@@ -272,7 +432,14 @@ export default function Timeline(props: {
               <Switch>
                 <Match when={item.type === "event" && item}>
                   {(ev) => (
-                    <Message event={ev()} showSender={startsGroup(index())} actions={actions} />
+                    <>
+                      <Show when={ev().id === firstUnreadId()}>
+                        <div class="unread-divider">
+                          <span>New</span>
+                        </div>
+                      </Show>
+                      <Message event={ev()} showSender={startsGroup(index())} actions={actions} />
+                    </>
                   )}
                 </Match>
                 <Match when={item.type === "dateDivider" && item}>
@@ -298,6 +465,15 @@ export default function Timeline(props: {
             )}
           </For>
         </div>
+      </div>
+      <Show when={away()}>
+        <button class="jump-present" onClick={jumpToPresent}>
+          {newSinceAway() > 0
+            ? `${newSinceAway()} new message${newSinceAway() === 1 ? "" : "s"}`
+            : "Jump to present"}
+          <ArrowDownIcon size={16} />
+        </button>
+      </Show>
       </div>
 
       <Show when={error()}>
