@@ -1,0 +1,208 @@
+//! User profiles (for the profile card and readable reaction senders), and
+//! the private aliases and notes the user keeps about other people.
+//!
+//! Aliases and notes stay on this machine, in `user_notes.json` in the app
+//! config folder, grouped by the signed-in account. Matrix account data would
+//! sync them across devices, but it isn't encrypted: the homeserver could read
+//! every note, which is not what a "private" note promises.
+
+use std::{collections::BTreeMap, path::PathBuf};
+
+use anyhow::{Context, Result};
+use futures_util::future::join_all;
+use matrix_sdk::{
+    Client,
+    ruma::{
+        RoomId, UserId,
+        api::client::profile::{AvatarUrl, DisplayName},
+        events::room::MediaSource,
+    },
+};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager, State};
+use tokio::sync::Mutex;
+
+use crate::auth::AppState;
+
+type CmdResult<T> = Result<T, String>;
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+async fn current_client(auth: &AppState) -> CmdResult<Client> {
+    auth.client
+        .lock()
+        .await
+        .clone()
+        .ok_or_else(|| "Not signed in".to_owned())
+}
+
+fn parse_user_id(user_id: &str) -> CmdResult<&UserId> {
+    <&UserId>::try_from(user_id.trim()).map_err(|_| format!("\"{user_id}\" is not a valid user ID"))
+}
+
+// ---------------------------------------------------------------------------
+// Profiles
+// ---------------------------------------------------------------------------
+
+#[derive(Serialize)]
+pub struct Profile {
+    user_id: String,
+    display_name: Option<String>,
+    /// JSON-encoded `MediaSource`, for `media://`.
+    avatar: Option<String>,
+}
+
+/// The room's member event when there is one (it is what others see in that
+/// room), otherwise the user's global profile from their homeserver.
+#[tauri::command]
+pub async fn get_user_profile(
+    auth: State<'_, AppState>,
+    user_id: String,
+    room_id: Option<String>,
+) -> CmdResult<Profile> {
+    let client = current_client(&auth).await?;
+    let user_id = parse_user_id(&user_id)?;
+    let avatar_json =
+        |url| serde_json::to_string(&MediaSource::Plain(url)).ok();
+
+    if let Some(room) = room_id
+        .as_deref()
+        .and_then(|id| RoomId::parse(id).ok())
+        .and_then(|id| client.get_room(&id))
+    {
+        if let Ok(Some(member)) = room.get_member_no_sync(user_id).await {
+            return Ok(Profile {
+                user_id: user_id.to_string(),
+                display_name: member.display_name().map(str::to_owned),
+                avatar: member.avatar_url().map(|u| u.to_owned()).and_then(avatar_json),
+            });
+        }
+    }
+
+    let profile = client
+        .account()
+        .fetch_user_profile_of(user_id)
+        .await
+        .map_err(|e| format!("Could not load the profile: {e}"))?;
+    Ok(Profile {
+        user_id: user_id.to_string(),
+        display_name: profile.get_static::<DisplayName>().ok().flatten(),
+        avatar: profile
+            .get_static::<AvatarUrl>()
+            .ok()
+            .flatten()
+            .and_then(avatar_json),
+    })
+}
+
+/// Display names of these users as members of the room (for reaction
+/// tooltips). Users with no name, or not in the local member list, are left
+/// out: the frontend falls back to their localpart.
+#[tauri::command]
+pub async fn member_names(
+    auth: State<'_, AppState>,
+    room_id: String,
+    user_ids: Vec<String>,
+) -> CmdResult<BTreeMap<String, String>> {
+    let client = current_client(&auth).await?;
+    let room_id = RoomId::parse(&room_id).map_err(err)?;
+    let room = client.get_room(&room_id).ok_or("Unknown room")?;
+    let lookups = user_ids.iter().map(|id| {
+        let room = &room;
+        async move {
+            let user_id = <&UserId>::try_from(id.as_str()).ok()?;
+            let member = room.get_member_no_sync(user_id).await.ok()??;
+            Some((id.clone(), member.display_name()?.to_owned()))
+        }
+    });
+    Ok(join_all(lookups).await.into_iter().flatten().collect())
+}
+
+// ---------------------------------------------------------------------------
+// Private aliases and notes
+// ---------------------------------------------------------------------------
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+pub struct UserNote {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    alias: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
+}
+
+/// Own user ID → (other user ID → note).
+type NotesFile = BTreeMap<String, BTreeMap<String, UserNote>>;
+
+/// Serializes read-modify-write of the notes file.
+#[derive(Default)]
+pub struct NotesLock(Mutex<()>);
+
+fn notes_path(app: &AppHandle) -> Result<PathBuf> {
+    Ok(app.path().app_config_dir()?.join("user_notes.json"))
+}
+
+fn load_notes(app: &AppHandle) -> NotesFile {
+    let read = || -> Result<NotesFile> {
+        Ok(serde_json::from_str(&std::fs::read_to_string(notes_path(app)?)?)?)
+    };
+    read().unwrap_or_default()
+}
+
+fn save_notes(app: &AppHandle, notes: &NotesFile) -> Result<()> {
+    let path = notes_path(app)?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(&path, serde_json::to_string_pretty(notes)?).context("write user notes")
+}
+
+async fn own_user_id(auth: &AppState) -> CmdResult<String> {
+    let client = current_client(auth).await?;
+    client
+        .user_id()
+        .map(|id| id.to_string())
+        .ok_or_else(|| "Not signed in".to_owned())
+}
+
+/// Aliases and notes of the signed-in account, by user ID.
+#[tauri::command]
+pub async fn get_user_notes(
+    app: AppHandle,
+    auth: State<'_, AppState>,
+) -> CmdResult<BTreeMap<String, UserNote>> {
+    let me = own_user_id(&auth).await?;
+    Ok(load_notes(&app).remove(&me).unwrap_or_default())
+}
+
+/// Set (or clear, with empty strings) the alias and note for a user. Returns
+/// all notes of the signed-in account.
+#[tauri::command]
+pub async fn set_user_note(
+    app: AppHandle,
+    auth: State<'_, AppState>,
+    lock: State<'_, NotesLock>,
+    user_id: String,
+    alias: Option<String>,
+    note: Option<String>,
+) -> CmdResult<BTreeMap<String, UserNote>> {
+    let me = own_user_id(&auth).await?;
+    let user_id = parse_user_id(&user_id)?.to_string();
+    let clean = |s: Option<String>| s.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+    let entry = UserNote {
+        alias: clean(alias),
+        note: clean(note),
+    };
+
+    let _guard = lock.0.lock().await;
+    let mut file = load_notes(&app);
+    let mine = file.entry(me.clone()).or_default();
+    if entry.alias.is_none() && entry.note.is_none() {
+        mine.remove(&user_id);
+    } else {
+        mine.insert(user_id, entry);
+    }
+    save_notes(&app, &file).map_err(|e| format!("{e:#}"))?;
+    Ok(file.remove(&me).unwrap_or_default())
+}
