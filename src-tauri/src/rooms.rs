@@ -11,12 +11,16 @@ use matrix_sdk::{
     Room, RoomState,
     room::edit::EditedContent,
     ruma::{
-        EventId, OwnedRoomId, RoomId,
+        EventId, OwnedRoomId, OwnedUserId, RoomId,
         api::client::receipt::create_receipt::v3::ReceiptType,
-        events::{SyncStateEvent, room::MediaSource, space::child::SpaceChildEventContent},
-        events::room::message::{
-            MessageType, RoomMessageEventContent, RoomMessageEventContentWithoutRelation,
+        events::{
+            Mentions,
+            room::message::{
+                FormattedBody, MessageType, RoomMessageEventContentWithoutRelation,
+                TextMessageEventContent,
+            },
         },
+        events::{SyncStateEvent, room::MediaSource, space::child::SpaceChildEventContent},
     },
 };
 use matrix_sdk_ui::{
@@ -24,7 +28,7 @@ use matrix_sdk_ui::{
     sync_service::SyncService,
     timeline::{RoomExt, Timeline, TimelineEventItemId},
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State, async_runtime::JoinHandle};
 use tokio::sync::Mutex;
 
@@ -383,30 +387,92 @@ pub async fn paginate_back(chat: State<'_, ChatState>, room_id: String) -> CmdRe
         .map_err(err)
 }
 
+/// A person tagged in a message: `text` (e.g. "@Alice") appears in the body and
+/// becomes a matrix.to link in the formatted body.
+#[derive(Deserialize)]
+pub struct MentionInput {
+    user_id: String,
+    text: String,
+}
+
+fn escape_markdown(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if "\\[]*_`<>&~".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// `body` with each mention's text turned into a Markdown link to the user.
+fn link_mentions(body: &str, mentions: &[MentionInput]) -> String {
+    let mut sorted: Vec<&MentionInput> = mentions.iter().filter(|m| !m.text.is_empty()).collect();
+    sorted.sort_by_key(|m| std::cmp::Reverse(m.text.len()));
+    let mut out = String::with_capacity(body.len());
+    let mut rest = body;
+    while let Some(c) = rest.chars().next() {
+        if let Some(m) = sorted.iter().find(|m| rest.starts_with(m.text.as_str())) {
+            out.push_str(&format!(
+                "[{}](https://matrix.to/#/{})",
+                escape_markdown(&m.text),
+                m.user_id
+            ));
+            rest = &rest[m.text.len()..];
+        } else {
+            out.push(c);
+            rest = &rest[c.len_utf8()..];
+        }
+    }
+    out
+}
+
 /// Send a text message (Markdown is converted to formatted text), optionally
-/// as a reply to the event `reply_to`.
+/// as a reply to the event `reply_to`. `mentions` are the tagged users, and
+/// `room_mention` pings everybody (`@room`); both go in `m.mentions`.
 #[tauri::command]
 pub async fn send_message(
     chat: State<'_, ChatState>,
     room_id: String,
     body: String,
     reply_to: Option<String>,
+    mentions: Option<Vec<MentionInput>>,
+    room_mention: Option<bool>,
 ) -> CmdResult<()> {
     let body = body.trim();
     if body.is_empty() {
         return Ok(());
     }
+    let mentions = mentions.unwrap_or_default();
+    let user_ids = mentions
+        .iter()
+        .map(|m| OwnedUserId::try_from(m.user_id.as_str()).map_err(err))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut mention_set = Mentions::with_user_ids(user_ids);
+    mention_set.room = room_mention.unwrap_or(false);
+
+    let msgtype = if mentions.is_empty() {
+        MessageType::text_markdown(body)
+    } else {
+        let mut text = TextMessageEventContent::plain(body);
+        text.formatted = FormattedBody::markdown(link_mentions(body, &mentions));
+        MessageType::Text(text)
+    };
+    let mut content = RoomMessageEventContentWithoutRelation::new(msgtype);
+    if !mention_set.user_ids.is_empty() || mention_set.room {
+        content = content.add_mentions(mention_set);
+    }
+
     let timeline = open_timeline(&chat, &room_id).await?;
     match reply_to {
         Some(event_id) => {
             let event_id = EventId::parse(&event_id).map_err(err)?;
-            let content =
-                RoomMessageEventContentWithoutRelation::new(MessageType::text_markdown(body));
             timeline.send_reply(content, event_id).await.map_err(err)?;
         }
         None => {
             timeline
-                .send(RoomMessageEventContent::text_markdown(body).into())
+                .send(content.with_relation(None).into())
                 .await
                 .map_err(err)?;
         }

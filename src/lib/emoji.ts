@@ -116,6 +116,32 @@ export function searchEmoji(all: Emoji[], query: string): Emoji[] {
   return all.filter((e) => words.every((w) => e.terms.some((t) => t.startsWith(w))));
 }
 
+/** The `:word` being typed just before the caret (2+ letters), if any. */
+export function emojiTokenAt(text: string, caret: number): { start: number; query: string } | null {
+  const m = /(^|\s):([a-z0-9_+-]{2,})$/i.exec(text.slice(0, caret));
+  if (!m) return null;
+  return { start: caret - m[2].length - 1, query: m[2].toLowerCase() };
+}
+
+/** Emoji for `:query` completion: exact and prefix shortcodes first. */
+export function matchEmoji(all: Emoji[], query: string, limit = 8): Emoji[] {
+  const scored: { e: Emoji; score: number }[] = [];
+  for (const e of all) {
+    let score = -1;
+    if (e.terms.includes(query)) score = 0;
+    else if (e.terms.some((t) => t.startsWith(query))) score = 1;
+    else if (e.terms.some((t) => t.includes(query))) score = 2;
+    if (score >= 0) scored.push({ e, score });
+  }
+  scored.sort((a, b) => a.score - b.score);
+  return scored.slice(0, limit).map((s) => s.e);
+}
+
+/** The emoji whose shortcode is exactly `code` (for `:sob:`). */
+export function emojiByShortcode(all: Emoji[], code: string): Emoji | undefined {
+  return all.find((e) => e.terms.includes(code.toLowerCase()));
+}
+
 // --- Per-device preferences (a convenience: losing them is harmless) ---
 
 const USAGE_KEY = "emoji.usage";

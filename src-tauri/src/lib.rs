@@ -55,6 +55,7 @@ pub fn run() {
             rooms::open_room,
             rooms::paginate_back,
             rooms::send_message,
+            profile::list_room_members,
             rooms::mark_read,
             rooms::edit_message,
             rooms::delete_message,

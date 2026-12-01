@@ -121,6 +121,58 @@ pub async fn member_names(
     Ok(join_all(lookups).await.into_iter().flatten().collect())
 }
 
+#[derive(Serialize)]
+pub struct RoomMemberView {
+    user_id: String,
+    display_name: Option<String>,
+    avatar: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct RoomMembers {
+    members: Vec<RoomMemberView>,
+    /// We may ping everybody with `@room`.
+    can_mention_room: bool,
+}
+
+/// Joined members of a room, for the `@` autocomplete.
+#[tauri::command]
+pub async fn list_room_members(
+    auth: State<'_, AppState>,
+    room_id: String,
+) -> CmdResult<RoomMembers> {
+    let client = current_client(&auth).await?;
+    let room_id = RoomId::parse(&room_id).map_err(err)?;
+    let room = client.get_room(&room_id).ok_or("Unknown room")?;
+    let joined = room
+        .members(matrix_sdk::RoomMemberships::JOIN)
+        .await
+        .map_err(err)?;
+    let members = joined
+        .iter()
+        .map(|m| RoomMemberView {
+            user_id: m.user_id().to_string(),
+            display_name: m.display_name().map(str::to_owned),
+            avatar: m
+                .avatar_url()
+                .map(|u| u.to_owned())
+                .and_then(|u| serde_json::to_string(&MediaSource::Plain(u)).ok()),
+        })
+        .collect();
+    let can_mention_room = match client.user_id() {
+        Some(me) => room
+            .power_levels()
+            .await
+            .map(|p| p.user_can_trigger_room_notification(me))
+            .unwrap_or(false),
+        None => false,
+    };
+    Ok(RoomMembers {
+        members,
+        can_mention_room,
+    })
+}
+
 // ---------------------------------------------------------------------------
 // Private aliases and notes
 // ---------------------------------------------------------------------------

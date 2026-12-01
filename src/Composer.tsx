@@ -1,5 +1,32 @@
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
-import { editMessage, sendFileBytes, sendMessage, type EventItem } from "./lib/api";
+import {
+  editMessage,
+  listRoomMembers,
+  mediaUrl,
+  sendFileBytes,
+  sendMessage,
+  type EventItem,
+  type RoomMember,
+} from "./lib/api";
+import { avatarColor, initials } from "./lib/format";
+import {
+  finalizeMentions,
+  matchMembers,
+  tokenAt,
+  type Candidate,
+  type Chosen,
+  type Token,
+} from "./lib/mentions";
+import {
+  emojiByShortcode,
+  emojiTokenAt,
+  loadEmoji,
+  matchEmoji,
+  rememberEmoji,
+  skinTone,
+  withTone,
+  type Emoji,
+} from "./lib/emoji";
 import { displayName } from "./Message";
 import { ExpressionPanel } from "./Pickers";
 import { CloseIcon, PlusCircleIcon, PlusIcon, SmileIcon } from "./icons";
@@ -33,6 +60,18 @@ export default function Composer(props: {
   const [caption, setCaption] = createSignal("");
   /** "2/5" while a batch uploads, else null. */
   const [progress, setProgress] = createSignal<string | null>(null);
+  // @-mentions: the room's members (loaded on first use), the popup state and
+  // the mentions picked so far (the text shows aliases, see lib/mentions.ts).
+  const [members, setMembers] = createSignal<RoomMember[]>([]);
+  const [canMentionRoom, setCanMentionRoom] = createSignal(false);
+  const [token, setToken] = createSignal<Token | null>(null);
+  const [active, setActive] = createSignal(0);
+  const [dismissedAt, setDismissedAt] = createSignal(-1);
+  // `:sob` emoji completion, like Discord.
+  const [allEmoji, setAllEmoji] = createSignal<Emoji[]>([]);
+  const [emojiToken, setEmojiToken] = createSignal<{ start: number; query: string } | null>(null);
+  let chosen: Chosen[] = [];
+  let membersFor = "";
   let input!: HTMLTextAreaElement;
   let captionInput: HTMLInputElement | undefined;
   let filePicker!: HTMLInputElement;
@@ -52,19 +91,120 @@ export default function Composer(props: {
   );
   createEffect(on(() => props.replyTo, () => input.focus(), { defer: true }));
 
+  const candidates = (): Candidate[] => {
+    const t = token();
+    if (!t || props.editing || t.start === dismissedAt()) return [];
+    return matchMembers(members(), t.query, canMentionRoom());
+  };
+  const emojiCandidates = (): Emoji[] => {
+    const t = emojiToken();
+    if (!t || t.start === dismissedAt()) return [];
+    return matchEmoji(allEmoji(), t.query);
+  };
+  createEffect(on(() => [token()?.query, emojiToken()?.query], () => setActive(0)));
+
+  function ensureMembers() {
+    if (membersFor === props.roomId) return;
+    const roomId = props.roomId;
+    membersFor = roomId;
+    listRoomMembers(roomId).then(
+      (r) => {
+        if (props.roomId !== roomId) return;
+        setMembers(r.members);
+        setCanMentionRoom(r.can_mention_room);
+      },
+      () => {
+        membersFor = "";
+      },
+    );
+  }
+
+  /** Re-read the `@word` under the caret. */
+  function updateToken() {
+    const caret = input.selectionStart ?? 0;
+    const t = tokenAt(text(), caret);
+    const et = emojiTokenAt(text(), caret);
+    if (et && allEmoji().length === 0) loadEmoji().then(setAllEmoji, () => {});
+    if (et?.start !== emojiToken()?.start || et?.query !== emojiToken()?.query) setEmojiToken(et);
+    if (t) ensureMembers();
+    else if (!et) setDismissedAt(-1);
+    const old = token();
+    if (old?.start !== t?.start || old?.query !== t?.query) setToken(t);
+  }
+
+  function pick(c: Candidate) {
+    const t = token();
+    if (!t) return;
+    let label = c.label;
+    // Two different people with the same name must stay tellable apart.
+    const clash = chosen.find((m) => m.label === label && m.userId !== c.userId);
+    if (clash && c.userId) label = `${label} (${c.userId.replace(/^@/, "").split(":")[0]})`;
+    if (!chosen.some((m) => m.userId === c.userId && m.label === label)) {
+      chosen.push({ userId: c.userId, label, realName: c.realName });
+    }
+    const end = input.selectionStart ?? t.start + 1 + t.query.length;
+    const insert = `@${label} `;
+    setText(text().slice(0, t.start) + insert + text().slice(end));
+    const cursor = t.start + insert.length;
+    setToken(null);
+    queueMicrotask(() => {
+      input.setSelectionRange(cursor, cursor);
+      input.focus();
+    });
+  }
+
+  function pickEmoji(e: Emoji) {
+    const t = emojiToken();
+    if (!t) return;
+    const glyph = withTone(e, skinTone());
+    rememberEmoji(glyph);
+    const end = input.selectionStart ?? t.start + 1 + t.query.length;
+    setText(text().slice(0, t.start) + glyph + " " + text().slice(end));
+    const cursor = t.start + glyph.length + 1;
+    setEmojiToken(null);
+    queueMicrotask(() => {
+      input.setSelectionRange(cursor, cursor);
+      input.focus();
+    });
+  }
+
+  /** Typing the closing colon of a known `:shortcode:` swaps in the emoji. */
+  function completeShortcode(): boolean {
+    const caret = input.selectionStart ?? 0;
+    const m = /(^|\s):([a-z0-9_+-]{2,}):$/i.exec(text().slice(0, caret));
+    if (!m) return false;
+    const e = emojiByShortcode(allEmoji(), m[2]);
+    if (!e) return false;
+    const start = caret - m[2].length - 2;
+    const glyph = withTone(e, skinTone());
+    rememberEmoji(glyph);
+    setText(text().slice(0, start) + glyph + text().slice(caret));
+    const cursor = start + glyph.length;
+    setEmojiToken(null);
+    queueMicrotask(() => input.setSelectionRange(cursor, cursor));
+    return true;
+  }
+
   async function send() {
-    const body = text().trim();
-    if (!body) return;
+    const raw = text().trim();
+    if (!raw) return;
     const editing = props.editing;
     const replyTo = replyEventId();
+    const picked = chosen;
     setText("");
+    setToken(null);
+    chosen = [];
     props.onCancel();
     try {
-      if (editing?.item_ref) await editMessage(props.roomId, editing.item_ref, body);
-      else await sendMessage(props.roomId, body, replyTo);
+      if (editing?.item_ref) await editMessage(props.roomId, editing.item_ref, raw);
+      else {
+        const { body, mentions, room } = finalizeMentions(raw, picked, canMentionRoom());
+        await sendMessage(props.roomId, body, replyTo, mentions, room);
+      }
     } catch (e) {
       props.onError(String(e));
-      setText(body);
+      setText(raw);
+      chosen = picked;
     }
     input.focus();
   }
@@ -239,6 +379,64 @@ export default function Composer(props: {
           }}
         />
       </Show>
+      <Show when={candidates().length > 0}>
+        <div class="mention-popup" role="listbox">
+          <div class="mention-popup-title small muted">Members</div>
+          <For each={candidates()}>
+            {(c, i) => (
+              <button
+                type="button"
+                role="option"
+                class="mention-option"
+                classList={{ active: i() === active() }}
+                aria-selected={i() === active()}
+                // mousedown, not click: the textarea must keep focus.
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  pick(c);
+                }}
+                onMouseEnter={() => setActive(i())}
+              >
+                <span
+                  class="avatar mention-avatar"
+                  style={{ background: avatarColor(c.userId ?? "@room") }}
+                >
+                  <Show when={c.avatar} fallback={c.userId ? initials(c.label) : "@"}>
+                    <img src={mediaUrl(c.avatar!, { thumb: 24 })} alt="" />
+                  </Show>
+                </span>
+                <span class="mention-label">{c.label}</span>
+                <span class="mention-detail small muted">{c.detail}</span>
+              </button>
+            )}
+          </For>
+        </div>
+      </Show>
+      <Show when={emojiCandidates().length > 0}>
+        <div class="mention-popup" role="listbox">
+          <div class="mention-popup-title small muted">Emoji matching :{emojiToken()?.query}</div>
+          <For each={emojiCandidates()}>
+            {(e, i) => (
+              <button
+                type="button"
+                role="option"
+                class="mention-option"
+                classList={{ active: i() === active() }}
+                aria-selected={i() === active()}
+                // mousedown, not click: the textarea must keep focus.
+                onMouseDown={(ev) => {
+                  ev.preventDefault();
+                  pickEmoji(e);
+                }}
+                onMouseEnter={() => setActive(i())}
+              >
+                <span class="emoji-option-glyph">{withTone(e, skinTone())}</span>
+                <span class="mention-label">{e.label}</span>
+              </button>
+            )}
+          </For>
+        </div>
+      </Show>
       <form
         class="composer"
         onSubmit={(e) => {
@@ -270,9 +468,62 @@ export default function Composer(props: {
           rows={1}
           value={text()}
           placeholder={props.editing ? "Edit your message… (Esc to cancel)" : props.placeholder}
-          onInput={(e) => setText(e.currentTarget.value)}
+          onInput={(e) => {
+            setText(e.currentTarget.value);
+            if ((e as InputEvent).data === ":" && completeShortcode()) {
+              updateToken();
+              return;
+            }
+            updateToken();
+          }}
           onPaste={onPaste}
+          onClick={updateToken}
+          onKeyUp={(e) => {
+            if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) updateToken();
+          }}
+          onBlur={() => {
+            setToken(null);
+            setEmojiToken(null);
+          }}
           onKeyDown={(e) => {
+            const emojis = emojiCandidates();
+            if (emojis.length > 0 && !e.isComposing) {
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                const step = e.key === "ArrowDown" ? 1 : -1;
+                setActive((active() + step + emojis.length) % emojis.length);
+                return;
+              }
+              if (e.key === "Enter" || e.key === "Tab") {
+                e.preventDefault();
+                pickEmoji(emojis[Math.min(active(), emojis.length - 1)]);
+                return;
+              }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                setDismissedAt(emojiToken()!.start);
+                return;
+              }
+            }
+            const list = candidates();
+            if (list.length > 0 && !e.isComposing) {
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                const step = e.key === "ArrowDown" ? 1 : -1;
+                setActive((active() + step + list.length) % list.length);
+                return;
+              }
+              if (e.key === "Enter" || e.key === "Tab") {
+                e.preventDefault();
+                pick(list[Math.min(active(), list.length - 1)]);
+                return;
+              }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                setDismissedAt(token()!.start);
+                return;
+              }
+            }
             if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
               e.preventDefault();
               send();

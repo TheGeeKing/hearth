@@ -37,6 +37,57 @@ export function displayName(ev: {
   return userName(ev.sender, ev.sender_name);
 }
 
+type Piece = string | { userId: string; text: string };
+
+/** The body, with the text of each matrix.to user link as a pill piece. */
+function splitMentions(body: string, mentions: EventItem["mentions"]): Piece[] {
+  const links = mentions.filter((m) => m.text);
+  if (links.length === 0) return [body];
+  const out: Piece[] = [];
+  let rest = body;
+  while (rest) {
+    let best: { at: number; m: (typeof links)[number] } | null = null;
+    for (const m of links) {
+      const at = rest.indexOf(m.text);
+      if (at >= 0 && (!best || at < best.at || (at === best.at && m.text.length > best.m.text.length))) {
+        best = { at, m };
+      }
+    }
+    if (!best) break;
+    if (best.at > 0) out.push(rest.slice(0, best.at));
+    out.push({ userId: best.m.user_id, text: best.m.text });
+    rest = rest.slice(best.at + best.m.text.length);
+  }
+  if (rest) out.push(rest);
+  return out;
+}
+
+/** The message text; tagged people show as clickable pills, as the viewer names them. */
+function MessageText(props: {
+  body: string;
+  mentions: EventItem["mentions"];
+  onOpenProfile: MessageActions["onOpenProfile"];
+}) {
+  return (
+    <For each={splitMentions(props.body, props.mentions)}>
+      {(piece) =>
+        typeof piece === "string" ? (
+          piece
+        ) : (
+          <button
+            type="button"
+            class="mention-pill user-link"
+            title={piece.userId}
+            onClick={(e) => props.onOpenProfile(piece.userId, e.currentTarget)}
+          >
+            @{userName(piece.userId, piece.text.replace(/^@/, ""))}
+          </button>
+        )
+      }
+    </For>
+  );
+}
+
 const MEDIA_KINDS = ["image", "sticker", "video", "audio", "file"];
 const MAX_IMAGE = { width: 360, height: 320 };
 /** Largest sticker in the timeline, in CSS pixels (see `.image-button.sticker img`). */
@@ -188,7 +239,7 @@ export default function Message(props: {
     >
       <article
         class="message"
-        classList={{ "group-start": props.showSender }}
+        classList={{ "group-start": props.showSender, "mentions-me": ev().mentions_me }}
         onPointerEnter={() => setQuick(frequentEmoji(3))}
       >
         <Show when={ev().in_reply_to}>
@@ -257,9 +308,23 @@ export default function Message(props: {
               </Show>
               <Show when={ev().content.body}>
                 <div>
-                  <Show when={kind() === "emote"} fallback={ev().content.body}>
+                  <Show
+                    when={kind() === "emote"}
+                    fallback={
+                      <MessageText
+                        body={ev().content.body}
+                        mentions={ev().mentions}
+                        onOpenProfile={props.actions.onOpenProfile}
+                      />
+                    }
+                  >
                     <em>
-                      * {displayName(ev())} {ev().content.body}
+                      * {displayName(ev())}{" "}
+                      <MessageText
+                        body={ev().content.body}
+                        mentions={ev().mentions}
+                        onOpenProfile={props.actions.onOpenProfile}
+                      />
                     </em>
                   </Show>
                   <Show when={ev().edited}>

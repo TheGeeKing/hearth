@@ -43,6 +43,105 @@ impl ContentView {
     }
 }
 
+/// A user link (`https://matrix.to/#/@user:server`) in a message's formatted
+/// body. `text` is what the link says; the frontend finds it in the plain body.
+#[derive(Serialize)]
+pub struct MentionView {
+    user_id: String,
+    text: String,
+}
+
+fn decode_entities(s: &str) -> String {
+    s.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
+}
+
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Some(v) = s
+                .get(i + 1..i + 3)
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
+        {
+            out.push(v);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// User links in an HTML body, in order.
+fn user_links(html: &str) -> Vec<MentionView> {
+    const PREFIX: &str = "https://matrix.to/#/";
+    let mut found = Vec::new();
+    let mut rest = html;
+    while let Some(at) = rest.find("<a ") {
+        rest = &rest[at..];
+        let Some(tag_end) = rest.find('>') else { break };
+        let tag = &rest[..tag_end];
+        let after = &rest[tag_end + 1..];
+        let Some(close) = after.find("</a>") else {
+            break;
+        };
+        if let Some(h) = tag.find("href=\"")
+            && let Some(href) = tag[h + 6..].split('"').next()
+            && let Some(target) = href.strip_prefix(PREFIX)
+        {
+            let user_id = percent_decode(target.split('?').next().unwrap_or(target));
+            if user_id.starts_with('@') {
+                // Strip nested tags from the link text.
+                let mut text = String::new();
+                let mut in_tag = false;
+                for c in after[..close].chars() {
+                    match c {
+                        '<' => in_tag = true,
+                        '>' => in_tag = false,
+                        _ if !in_tag => text.push(c),
+                        _ => {}
+                    }
+                }
+                found.push(MentionView {
+                    user_id,
+                    text: decode_entities(&text),
+                });
+            }
+        }
+        rest = &after[close + 4..];
+    }
+    found
+}
+
+/// Mention pills of a message, and whether it mentions `own`.
+fn mentions_of(content: &TimelineItemContent, own: &UserId) -> (Vec<MentionView>, bool) {
+    let TimelineItemContent::MsgLike(msg_like) = content else {
+        return (Vec::new(), false);
+    };
+    let MsgLikeKind::Message(msg) = &msg_like.kind else {
+        return (Vec::new(), false);
+    };
+    let links = match msg.msgtype() {
+        MessageType::Text(t) => t.formatted.as_ref().map(|f| user_links(&f.body)),
+        MessageType::Emote(t) => t.formatted.as_ref().map(|f| user_links(&f.body)),
+        _ => None,
+    }
+    .unwrap_or_default();
+    let me = msg
+        .mentions()
+        .is_some_and(|m| m.room || m.user_ids.iter().any(|u| u == own))
+        || links.iter().any(|l| l.user_id == own.as_str());
+    (links, me)
+}
+
 #[derive(Serialize)]
 pub struct ReactionView {
     key: String,
@@ -85,6 +184,9 @@ pub enum TimelineItemView {
         can_edit: bool,
         can_reply: bool,
     },
+        mentions: Vec<MentionView>,
+        /// The message pings us (by user ID or `@room`).
+        mentions_me: bool,
     DateDivider {
         id: String,
         timestamp: u64,
@@ -171,6 +273,7 @@ fn event_view(id: String, ev: &EventTimelineItem, own_user_id: &UserId) -> Timel
     };
 
     let (content, edited) = content_view(ev.content());
+    let (mentions, mentions_me) = mentions_of(ev.content(), own_user_id);
     TimelineItemView::Event {
         id,
         item_ref,
@@ -187,6 +290,8 @@ fn event_view(id: String, ev: &EventTimelineItem, own_user_id: &UserId) -> Timel
         in_reply_to,
         can_edit: ev.is_editable(),
         can_reply: ev.can_be_replied_to(),
+        mentions,
+        mentions_me: mentions_me && !ev.is_own(),
     }
 }
 

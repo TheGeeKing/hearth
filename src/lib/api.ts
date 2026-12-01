@@ -101,6 +101,10 @@ export type TimelineItem =
       in_reply_to: ReplyPreview | null;
       can_edit: boolean;
       can_reply: boolean;
+      /** User links of the formatted body: `text` is what the link says. */
+      mentions: { user_id: string; text: string }[];
+      /** Pings us, by user ID or `@room`. */
+      mentions_me: boolean;
     }
   | { type: "dateDivider"; id: string; timestamp: number }
   | { type: "readMarker"; id: string }
@@ -115,8 +119,16 @@ export const openRoom = (roomId: string) => invoke<void>("open_room", { roomId }
 /** Resolves to true once the start of the room has been reached. */
 export const paginateBack = (roomId: string) => invoke<boolean>("paginate_back", { roomId });
 
-export const sendMessage = (roomId: string, body: string, replyTo: string | null = null) =>
-  invoke<void>("send_message", { roomId, body, replyTo });
+/** A tagged person: `text` ("@Name") appears in `body` and becomes a matrix.to link. */
+export type MentionInput = { user_id: string; text: string };
+
+export const sendMessage = (
+  roomId: string,
+  body: string,
+  replyTo: string | null = null,
+  mentions: MentionInput[] = [],
+  roomMention = false,
+) => invoke<void>("send_message", { roomId, body, replyTo, mentions, roomMention });
 
 export const markRead = (roomId: string) => invoke<void>("mark_read", { roomId });
 
@@ -385,3 +397,8 @@ export const getUserNotes = () => invoke<Record<string, UserNote>>("get_user_not
 /** Empty strings clear the alias or note. Resolves to all notes. */
 export const setUserNote = (userId: string, alias: string, note: string) =>
   invoke<Record<string, UserNote>>("set_user_note", { userId, alias, note });
+
+export type RoomMember = { user_id: string; display_name: string | null; avatar: string | null };
+/** Joined members, and whether we may ping the room with `@room`. */
+export const listRoomMembers = (roomId: string) =>
+  invoke<{ members: RoomMember[]; can_mention_room: boolean }>("list_room_members", { roomId });
