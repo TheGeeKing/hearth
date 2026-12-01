@@ -11,7 +11,10 @@ use matrix_sdk::{
     Client,
     attachment::{AttachmentInfo, BaseFileInfo, BaseImageInfo},
     media::{MediaFormat, MediaRequestParameters, MediaThumbnailSettings},
-    ruma::{EventId, UInt, events::room::MediaSource},
+    ruma::{
+        EventId, UInt,
+        events::room::{MediaSource, message::TextMessageEventContent},
+    },
 };
 use matrix_sdk_ui::timeline::{AttachmentConfig, AttachmentSource, Timeline};
 use mime::Mime;
@@ -35,8 +38,25 @@ fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-/// Size requested for server-side image thumbnails.
+/// Size requested for server-side image thumbnails when the frontend doesn't
+/// give one (`thumb=1`): timeline images.
 const THUMBNAIL_SIZE: (u32, u32) = (800, 600);
+/// Smallest and largest box a `thumb=<px>` request may ask for.
+const THUMBNAIL_PX_RANGE: (u32, u32) = (16, 1024);
+
+/// `thumb` query value: `1` for the default size, or the edge in pixels of the
+/// square box the image must fit in (avatars, icons, stickers). Small boxes
+/// keep decoded bitmaps small in the webview.
+fn thumbnail_size(value: &str) -> Option<(u32, u32)> {
+    match value.parse::<u32>().ok()? {
+        0 => None,
+        1 => Some(THUMBNAIL_SIZE),
+        px => {
+            let px = px.clamp(THUMBNAIL_PX_RANGE.0, THUMBNAIL_PX_RANGE.1);
+            Some((px, px))
+        }
+    }
+}
 
 async fn current_client(app: &AppHandle) -> Option<Client> {
     app.state::<AppState>().client.lock().await.clone()
@@ -45,14 +65,13 @@ async fn current_client(app: &AppHandle) -> Option<Client> {
 async fn fetch(
     client: &Client,
     source: MediaSource,
-    thumbnail: bool,
+    thumbnail: Option<(u32, u32)>,
 ) -> matrix_sdk::Result<Vec<u8>> {
     // Encrypted media can't be thumbnailed by the server.
     let format = match (&source, thumbnail) {
-        (MediaSource::Plain(_), true) => MediaFormat::Thumbnail(MediaThumbnailSettings::new(
-            UInt::from(THUMBNAIL_SIZE.0),
-            UInt::from(THUMBNAIL_SIZE.1),
-        )),
+        (MediaSource::Plain(_), Some((width, height))) => MediaFormat::Thumbnail(
+            MediaThumbnailSettings::new(UInt::from(width), UInt::from(height)),
+        ),
         _ => MediaFormat::File,
     };
     let request = MediaRequestParameters {
@@ -90,11 +109,11 @@ pub async fn serve(app: AppHandle, request: Request<Vec<u8>>) -> Response<Vec<u8
         return text_response(StatusCode::BAD_REQUEST, "invalid media source");
     };
 
-    let mut thumbnail = false;
+    let mut thumbnail = None;
     let mut mime = None;
     for pair in uri.query().unwrap_or_default().split('&') {
         match pair.split_once('=') {
-            Some(("thumb", "1")) => thumbnail = true,
+            Some(("thumb", value)) => thumbnail = thumbnail_size(value),
             Some(("mime", value)) => {
                 mime = Some(percent_decode_str(value).decode_utf8_lossy().into_owned())
             }
@@ -172,7 +191,7 @@ fn unique_path(dir: &Path, filename: &str) -> PathBuf {
 pub async fn save_media(app: AppHandle, src: String, filename: String) -> CmdResult<String> {
     let source: MediaSource = serde_json::from_str(&src).map_err(err)?;
     let client = current_client(&app).await.ok_or("Not signed in")?;
-    let bytes = fetch(&client, source, false)
+    let bytes = fetch(&client, source, None)
         .await
         .map_err(|e| format!("Download failed: {e}"))?;
 
@@ -189,7 +208,7 @@ pub async fn save_media(app: AppHandle, src: String, filename: String) -> CmdRes
 
 /// Image dimensions and file size, so other clients can lay out the image
 /// before it has downloaded.
-fn attachment_info(
+pub(crate) fn attachment_info(
     mime: &Mime,
     size: usize,
     dims: Option<imagesize::ImageSize>,
@@ -210,17 +229,43 @@ fn attachment_info(
     Some(AttachmentInfo::File(BaseFileInfo { size }))
 }
 
-async fn send(
+/// What goes with an attachment besides the file itself.
+#[derive(Default, Clone, Copy)]
+pub(crate) struct SendOptions<'a> {
+    pub reply_to: Option<&'a str>,
+    /// Markdown text shown with the file (a Matrix media caption).
+    pub caption: Option<&'a str>,
+}
+
+impl<'a> SendOptions<'a> {
+    pub fn new(reply_to: Option<&'a str>, caption: Option<&'a str>) -> Self {
+        let caption = caption.map(str::trim).filter(|c| !c.is_empty());
+        Self { reply_to, caption }
+    }
+
+    /// Options for a batch: the reply and the caption go on the first file
+    /// only, so the batch reads as one message followed by more pictures.
+    fn for_index(self, index: usize) -> Self {
+        if index == 0 { self } else { Self::default() }
+    }
+}
+
+pub(crate) async fn send(
     timeline: &Timeline,
     source: AttachmentSource,
     mime: Mime,
     info: Option<AttachmentInfo>,
-    reply_to: Option<&str>,
+    options: SendOptions<'_>,
 ) -> CmdResult<()> {
-    let in_reply_to = reply_to.map(EventId::parse).transpose().map_err(err)?;
+    let in_reply_to = options
+        .reply_to
+        .map(EventId::parse)
+        .transpose()
+        .map_err(err)?;
     let config = AttachmentConfig {
         info,
         in_reply_to,
+        caption: options.caption.map(TextMessageEventContent::markdown),
         ..Default::default()
     };
     timeline
@@ -229,7 +274,7 @@ async fn send(
         .map_err(|e| format!("Could not send the file: {e}"))
 }
 
-async fn send_path(timeline: &Timeline, path: &Path, reply_to: Option<&str>) -> CmdResult<()> {
+async fn send_path(timeline: &Timeline, path: &Path, options: SendOptions<'_>) -> CmdResult<()> {
     let mime = mime_guess::from_path(path).first_or_octet_stream();
     let size = tokio::fs::metadata(path).await.map_err(err)?.len() as usize;
     let dims = if mime.type_() == mime::IMAGE {
@@ -243,22 +288,25 @@ async fn send_path(timeline: &Timeline, path: &Path, reply_to: Option<&str>) -> 
         AttachmentSource::File(path.to_owned()),
         mime,
         info,
-        reply_to,
+        options,
     )
     .await
 }
 
-/// Send files from disk (the frontend's drag-and-drop gives paths).
+/// Send files from disk (the frontend's drag-and-drop gives paths). The
+/// optional caption goes on the first file.
 #[tauri::command]
 pub async fn send_files(
     chat: State<'_, ChatState>,
     room_id: String,
     paths: Vec<String>,
     reply_to: Option<String>,
+    caption: Option<String>,
 ) -> CmdResult<()> {
     let timeline = timeline_for(&chat, &room_id).await?;
-    for path in paths {
-        send_path(&timeline, Path::new(&path), reply_to.as_deref()).await?;
+    let options = SendOptions::new(reply_to.as_deref(), caption.as_deref());
+    for (i, path) in paths.iter().enumerate() {
+        send_path(&timeline, Path::new(path), options.for_index(i)).await?;
     }
     Ok(())
 }
@@ -270,15 +318,17 @@ pub async fn pick_and_send_files(
     chat: State<'_, ChatState>,
     room_id: String,
     reply_to: Option<String>,
+    caption: Option<String>,
 ) -> CmdResult<()> {
     let timeline = timeline_for(&chat, &room_id).await?;
+    let options = SendOptions::new(reply_to.as_deref(), caption.as_deref());
     let picked =
         tauri::async_runtime::spawn_blocking(move || app.dialog().file().blocking_pick_files())
             .await
             .map_err(err)?;
-    for file in picked.unwrap_or_default() {
+    for (i, file) in picked.unwrap_or_default().into_iter().enumerate() {
         let path = file.into_path().map_err(err)?;
-        send_path(&timeline, &path, reply_to.as_deref()).await?;
+        send_path(&timeline, &path, options.for_index(i)).await?;
     }
     Ok(())
 }
@@ -289,8 +339,8 @@ fn header_value(request: &tauri::ipc::Request<'_>, name: &str) -> Option<String>
 }
 
 /// Send raw bytes (pasted images). The body is the file; headers carry
-/// `x-room-id`, `x-filename`, `x-mime` and optionally `x-reply-to`, all
-/// percent-encoded.
+/// `x-room-id`, `x-filename`, `x-mime` and optionally `x-reply-to` and
+/// `x-caption`, all percent-encoded.
 #[tauri::command]
 pub async fn send_file_bytes(
     chat: State<'_, ChatState>,
@@ -306,6 +356,7 @@ pub async fn send_file_bytes(
         .and_then(|m| m.parse().ok())
         .unwrap_or(mime::APPLICATION_OCTET_STREAM);
     let reply_to = header_value(&request, "x-reply-to");
+    let caption = header_value(&request, "x-caption");
 
     let dims = if mime.type_() == mime::IMAGE {
         imagesize::blob_size(bytes).ok()
@@ -318,7 +369,8 @@ pub async fn send_file_bytes(
         bytes: bytes.clone(),
         filename,
     };
-    send(&timeline, source, mime, info, reply_to.as_deref()).await
+    let options = SendOptions::new(reply_to.as_deref(), caption.as_deref());
+    send(&timeline, source, mime, info, options).await
 }
 
 #[cfg(test)]
@@ -330,6 +382,16 @@ mod tests {
         assert_eq!(sanitize_filename("a/b\\c:d.png"), "a_b_c_d.png");
         assert_eq!(sanitize_filename("  ..  "), "download");
         assert_eq!(sanitize_filename("report.pdf"), "report.pdf");
+    }
+
+    #[test]
+    fn parses_thumbnail_sizes() {
+        assert_eq!(thumbnail_size("1"), Some(THUMBNAIL_SIZE));
+        assert_eq!(thumbnail_size("96"), Some((96, 96)));
+        assert_eq!(thumbnail_size("4"), Some((16, 16)));
+        assert_eq!(thumbnail_size("99999"), Some((1024, 1024)));
+        assert_eq!(thumbnail_size("0"), None);
+        assert_eq!(thumbnail_size("yes"), None);
     }
 
     #[test]

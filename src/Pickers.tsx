@@ -1,0 +1,559 @@
+// Emoji, GIF and sticker pickers, and the composer panel that holds them.
+import {
+  createEffect,
+  createResource,
+  createSignal,
+  For,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+  type JSX,
+} from "solid-js";
+import {
+  getSettings,
+  canThumbnail,
+  mediaUrl,
+  STICKER_CELL_SIZE,
+  searchGifs,
+  sendGif,
+  sendSticker,
+  stickerPacks,
+  type Gif,
+  type GifProvider,
+  type Settings,
+} from "./lib/api";
+import {
+  frequentEmoji,
+  GROUPS,
+  loadEmoji,
+  rememberEmoji,
+  searchEmoji,
+  setSkinTone,
+  skinTone,
+  withTone,
+  type Emoji,
+} from "./lib/emoji";
+
+/** Close on Escape or on a click outside `el`. */
+function useDismiss(el: () => HTMLElement | undefined, onClose: () => void) {
+  onMount(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onDown = (e: PointerEvent) => {
+      const node = el();
+      if (node && !node.contains(e.target as Node)) onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    // Next tick, so the click that opened the picker doesn't close it.
+    const timer = setTimeout(() => document.addEventListener("pointerdown", onDown));
+    onCleanup(() => {
+      clearTimeout(timer);
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onDown);
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Emoji
+// ---------------------------------------------------------------------------
+
+const TONES = ["✋", "✋🏻", "✋🏼", "✋🏽", "✋🏾", "✋🏿"];
+/** Rows in the picker's "Frequently used" section. */
+const FREQUENT_ROWS = 2;
+
+export function EmojiPicker(props: { onPick: (emoji: string) => void; autofocus?: boolean }) {
+  const [all] = createResource(loadEmoji);
+  const [query, setQuery] = createSignal("");
+  const [tone, setTone] = createSignal(skinTone());
+  /** Columns in the emoji grid, which depends on the picker's width. */
+  const [columns, setColumns] = createSignal(8);
+  /** Bumped on each pick, so the "Frequently used" rows re-rank. */
+  const [usageVersion, setUsageVersion] = createSignal(0);
+  const frequent = () => (usageVersion(), frequentEmoji(columns() * FREQUENT_ROWS));
+  const [hovered, setHovered] = createSignal<Emoji | null>(null);
+  let grid!: HTMLDivElement;
+  let search!: HTMLInputElement;
+
+  const results = () => (query().trim() ? searchEmoji(all() ?? [], query()) : []);
+  const byGroup = (group: number) => (all() ?? []).filter((e) => e.group === group);
+
+  function pick(emoji: string) {
+    rememberEmoji(emoji);
+    setUsageVersion((v) => v + 1);
+    props.onPick(emoji);
+  }
+
+  function jumpTo(group: number) {
+    setQuery("");
+    queueMicrotask(() =>
+      grid.querySelector(`[data-group="${group}"]`)?.scrollIntoView({ block: "start" }),
+    );
+  }
+
+  onMount(() => props.autofocus && search.focus());
+
+  /** Track how many columns the (auto-fill) grid has, to fill exactly 2 rows. */
+  function measureColumns(el: HTMLDivElement) {
+    const measure = () => {
+      const n = getComputedStyle(el).gridTemplateColumns.split(" ").filter(Boolean).length;
+      if (n > 0 && n !== columns()) setColumns(n);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    onCleanup(() => observer.disconnect());
+  }
+
+  const Cell = (p: { emoji: Emoji }) => {
+    const value = () => withTone(p.emoji, tone());
+    return (
+      <button
+        type="button"
+        class="emoji-cell"
+        title={p.emoji.label}
+        onClick={() => pick(value())}
+        onMouseEnter={() => setHovered(p.emoji)}
+      >
+        {value()}
+      </button>
+    );
+  };
+
+  return (
+    <div class="emoji-picker">
+      <div class="picker-search">
+        <input
+          ref={search}
+          type="search"
+          placeholder="Search emoji"
+          value={query()}
+          onInput={(e) => setQuery(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && results()[0]) {
+              e.preventDefault();
+              pick(withTone(results()[0], tone()));
+            }
+          }}
+        />
+        <select
+          class="tone-select"
+          title="Skin tone"
+          value={tone()}
+          onChange={(e) => {
+            const value = Number(e.currentTarget.value);
+            setTone(value);
+            setSkinTone(value);
+          }}
+        >
+          <For each={TONES}>{(hand, i) => <option value={i()}>{hand}</option>}</For>
+        </select>
+      </div>
+      <Show when={!query().trim()}>
+        <nav class="emoji-groups">
+          <button type="button" title="Frequently used" onClick={() => jumpTo(-1)}>
+            🕘
+          </button>
+          <For each={GROUPS}>
+            {(g) => (
+              <button type="button" title={g.name} onClick={() => jumpTo(g.id)}>
+                {g.icon}
+              </button>
+            )}
+          </For>
+        </nav>
+      </Show>
+      <div class="emoji-grid-scroll" ref={grid}>
+        <Show when={!all.loading} fallback={<p class="muted center small">Loading emoji…</p>}>
+          <Show
+            when={!query().trim()}
+            fallback={
+              <Show when={results().length > 0} fallback={<p class="muted center small">No emoji found.</p>}>
+                <div class="emoji-grid">
+                  <For each={results().slice(0, 400)}>{(e) => <Cell emoji={e} />}</For>
+                </div>
+              </Show>
+            }
+          >
+            <h4 data-group="-1">Frequently used</h4>
+            <div class="emoji-grid" ref={measureColumns}>
+              <For each={frequent()}>
+                {(e) => (
+                  <button type="button" class="emoji-cell" onClick={() => pick(e)}>
+                    {e}
+                  </button>
+                )}
+              </For>
+            </div>
+            <For each={GROUPS}>
+              {(g) => (
+                <>
+                  <h4 data-group={g.id}>{g.name}</h4>
+                  <div class="emoji-grid">
+                    <For each={byGroup(g.id)}>{(e) => <Cell emoji={e} />}</For>
+                  </div>
+                </>
+              )}
+            </For>
+          </Show>
+        </Show>
+      </div>
+      <div class="picker-footer small muted">
+        {hovered() ? `${withTone(hovered()!, tone())} ${hovered()!.label}` : "Pick an emoji"}
+      </div>
+    </div>
+  );
+}
+
+/** Emoji picker floating next to an element (used for reactions). */
+export function FloatingEmojiPicker(props: {
+  anchor: DOMRect;
+  onPick: (emoji: string) => void;
+  onClose: () => void;
+}) {
+  let el: HTMLDivElement | undefined;
+  useDismiss(() => el, props.onClose);
+  const WIDTH = 340;
+  const HEIGHT = 400;
+  const style = () => {
+    const left = Math.max(8, Math.min(props.anchor.right - WIDTH, window.innerWidth - WIDTH - 8));
+    const below = props.anchor.bottom + 4;
+    const top = below + HEIGHT < window.innerHeight ? below : Math.max(8, props.anchor.top - HEIGHT - 4);
+    return { left: `${left}px`, top: `${top}px`, width: `${WIDTH}px`, height: `${HEIGHT}px` };
+  };
+  return (
+    <div class="floating-picker" ref={el} style={style()}>
+      <EmojiPicker autofocus onPick={props.onPick} />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// GIFs
+// ---------------------------------------------------------------------------
+
+const PROVIDER_NAMES: Record<GifProvider, string> = { giphy: "GIPHY", klipy: "KLIPY" };
+/** Wait before searching while typing: free API keys have tight rate limits. */
+const SEARCH_DELAY_MS = 500;
+
+export function GifPicker(props: {
+  roomId: string;
+  replyTo: string | null;
+  onSent: () => void;
+  onOpenSettings: () => void;
+}) {
+  const [settings] = createResource(getSettings);
+  const [provider, setProvider] = createSignal<GifProvider | null>(null);
+  const [query, setQuery] = createSignal("");
+  const [gifs, setGifs] = createSignal<Gif[]>([]);
+  const [next, setNext] = createSignal<number | null>(null);
+  const [loading, setLoading] = createSignal(false);
+  const [sending, setSending] = createSignal<string | null>(null);
+  const [error, setError] = createSignal("");
+  let timer: number | undefined;
+  let requestId = 0;
+
+  const available = (s: Settings): GifProvider[] => {
+    const list: GifProvider[] = [];
+    if (s.has_giphy_key) list.push("giphy");
+    if (s.has_klipy_key) list.push("klipy");
+    // The default provider first.
+    return list.sort((a, b) => Number(b === s.gif_provider) - Number(a === s.gif_provider));
+  };
+
+  createEffect(() => {
+    const s = settings();
+    if (s && provider() === null) setProvider(available(s)[0] ?? null);
+  });
+
+  async function load(append: boolean) {
+    const p = provider();
+    if (!p) return;
+    const id = ++requestId;
+    setLoading(true);
+    setError("");
+    try {
+      const page = await searchGifs(p, query(), append ? next() : null);
+      if (id !== requestId) return;
+      setGifs(append ? [...gifs(), ...page.gifs] : page.gifs);
+      setNext(page.next);
+    } catch (e) {
+      if (id === requestId) setError(String(e));
+    } finally {
+      if (id === requestId) setLoading(false);
+    }
+  }
+
+  // New provider: load right away. New query: wait for typing to pause.
+  createEffect(on(provider, () => load(false)));
+  createEffect(
+    on(
+      query,
+      () => {
+        clearTimeout(timer);
+        timer = window.setTimeout(() => load(false), SEARCH_DELAY_MS);
+      },
+      { defer: true },
+    ),
+  );
+  onCleanup(() => clearTimeout(timer));
+
+  async function send(gif: Gif) {
+    const p = provider();
+    if (!p || sending()) return;
+    setSending(gif.id);
+    setError("");
+    try {
+      await sendGif(props.roomId, p, gif, props.replyTo);
+      props.onSent();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setSending(null);
+    }
+  }
+
+  return (
+    <div class="gif-picker">
+      <Show
+        when={settings() && provider()}
+        fallback={
+          <Show when={settings()} fallback={<p class="muted center small">Loading…</p>}>
+            <div class="picker-empty">
+              <p>GIF search needs a free API key from GIPHY or KLIPY.</p>
+              <button type="button" onClick={props.onOpenSettings}>
+                Open GIF settings
+              </button>
+            </div>
+          </Show>
+        }
+      >
+        <div class="picker-search">
+          <input
+            type="search"
+            placeholder={`Search ${PROVIDER_NAMES[provider()!]}`}
+            value={query()}
+            onInput={(e) => setQuery(e.currentTarget.value)}
+          />
+          <Show when={available(settings()!).length > 1}>
+            <div class="segmented">
+              <For each={available(settings()!)}>
+                {(p) => (
+                  <button
+                    type="button"
+                    classList={{ active: provider() === p }}
+                    onClick={() => provider() !== p && (setGifs([]), setProvider(p))}
+                  >
+                    {PROVIDER_NAMES[p]}
+                  </button>
+                )}
+              </For>
+            </div>
+          </Show>
+        </div>
+        <Show when={error()}>
+          <p class="error small pad-x">{error()}</p>
+        </Show>
+        <div class="gif-scroll">
+          <div class="gif-grid">
+            <For each={gifs()}>
+              {(gif) => (
+                <button
+                  type="button"
+                  class="gif-cell"
+                  classList={{ sending: sending() === gif.id }}
+                  title={gif.title}
+                  disabled={!!sending()}
+                  onClick={() => send(gif)}
+                  style={{
+                    "aspect-ratio":
+                      gif.preview.width && gif.preview.height
+                        ? `${gif.preview.width} / ${gif.preview.height}`
+                        : "1",
+                  }}
+                >
+                  <img src={gif.preview.url} alt={gif.title} loading="lazy" referrerPolicy="no-referrer" />
+                </button>
+              )}
+            </For>
+          </div>
+          <Show when={loading()}>
+            <p class="muted center small">Loading…</p>
+          </Show>
+          <Show when={!loading() && gifs().length === 0 && !error()}>
+            <p class="muted center small">No GIFs found.</p>
+          </Show>
+          <Show when={!loading() && next() !== null && gifs().length > 0}>
+            <div class="center pad-y">
+              <button type="button" onClick={() => load(true)}>
+                Load more
+              </button>
+            </div>
+          </Show>
+        </div>
+        <div class="picker-footer small muted">
+          <span>
+            {sending() ? "Sending…" : query().trim() ? "Click a GIF to send it" : "Trending"}
+          </span>
+          <strong class="attribution">Powered by {PROVIDER_NAMES[provider()!]}</strong>
+        </div>
+      </Show>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Stickers
+// ---------------------------------------------------------------------------
+
+export function StickerPicker(props: { roomId: string; onSent: () => void; onOpenStore: () => void }) {
+  const [packs] = createResource(() => props.roomId, stickerPacks);
+  const [error, setError] = createSignal("");
+  const [sending, setSending] = createSignal(false);
+  let scroller!: HTMLDivElement;
+
+  async function send(packId: string, shortcode: string) {
+    if (sending()) return;
+    setSending(true);
+    setError("");
+    try {
+      await sendSticker(props.roomId, packId, shortcode);
+      props.onSent();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <div class="sticker-picker">
+      <Show when={!packs.loading} fallback={<p class="muted center small">Loading sticker packs…</p>}>
+        <Show when={packs.error}>
+          <p class="error small pad-x">{String(packs.error)}</p>
+        </Show>
+        <Show
+          when={(packs() ?? []).length > 0}
+          fallback={
+            <div class="picker-empty">
+              <p>No sticker packs yet.</p>
+              <button type="button" onClick={props.onOpenStore}>
+                Browse packs
+              </button>
+            </div>
+          }
+        >
+          <nav class="emoji-groups">
+            <button type="button" title="Browse and add packs" onClick={props.onOpenStore}>
+              ＋
+            </button>
+            <For each={packs()}>
+              {(pack, i) => (
+                <button
+                  type="button"
+                  title={pack.name}
+                  onClick={() =>
+                    scroller
+                      .querySelector(`[data-pack="${i()}"]`)
+                      ?.scrollIntoView({ block: "start" })
+                  }
+                >
+                  <Show when={pack.avatar} fallback={pack.name.slice(0, 2)}>
+                    <img class="pack-icon" src={mediaUrl(pack.avatar!, { thumb: 32 })} alt="" />
+                  </Show>
+                </button>
+              )}
+            </For>
+          </nav>
+          <Show when={error()}>
+            <p class="error small pad-x">{error()}</p>
+          </Show>
+          <div class="emoji-grid-scroll" ref={scroller}>
+            <For each={packs()}>
+              {(pack, i) => (
+                <>
+                  <h4 data-pack={i()}>{pack.name}</h4>
+                  <div class="sticker-grid">
+                    <For each={pack.stickers}>
+                      {(s) => (
+                        <button
+                          type="button"
+                          class="sticker-cell"
+                          title={s.body}
+                          disabled={sending()}
+                          onClick={() => send(pack.id, s.shortcode)}
+                        >
+                          <img
+                            src={mediaUrl(s.src, { thumb: canThumbnail(s.mime) && STICKER_CELL_SIZE, mime: s.mime })}
+                            alt={s.body}
+                            loading="lazy"
+                          />
+                        </button>
+                      )}
+                    </For>
+                  </div>
+                </>
+              )}
+            </For>
+          </div>
+        </Show>
+      </Show>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The composer's panel
+// ---------------------------------------------------------------------------
+
+type Tab = "emoji" | "gif" | "sticker";
+/** Remember the last tab while the app runs. */
+const [lastTab, setLastTab] = createSignal<Tab>("emoji");
+
+export function ExpressionPanel(props: {
+  roomId: string;
+  replyTo: string | null;
+  onEmoji: (emoji: string) => void;
+  onSent: () => void;
+  onClose: () => void;
+  onOpenSettings: () => void;
+  onOpenStore: () => void;
+}) {
+  let el: HTMLDivElement | undefined;
+  useDismiss(() => el, props.onClose);
+
+  const TabButton = (p: { tab: Tab; children: JSX.Element }) => (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={lastTab() === p.tab}
+      classList={{ active: lastTab() === p.tab }}
+      onClick={() => setLastTab(p.tab)}
+    >
+      {p.children}
+    </button>
+  );
+
+  return (
+    <div class="expression-panel" ref={el}>
+      <div class="panel-tabs" role="tablist">
+        <TabButton tab="emoji">Emoji</TabButton>
+        <TabButton tab="gif">GIFs</TabButton>
+        <TabButton tab="sticker">Stickers</TabButton>
+      </div>
+      <Show when={lastTab() === "emoji"}>
+        <EmojiPicker autofocus onPick={props.onEmoji} />
+      </Show>
+      <Show when={lastTab() === "gif"}>
+        <GifPicker
+          roomId={props.roomId}
+          replyTo={props.replyTo}
+          onSent={props.onSent}
+          onOpenSettings={props.onOpenSettings}
+        />
+      </Show>
+      <Show when={lastTab() === "sticker"}>
+        <StickerPicker roomId={props.roomId} onSent={props.onSent} onOpenStore={props.onOpenStore} />
+      </Show>
+    </div>
+  );
+}
