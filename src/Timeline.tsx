@@ -18,7 +18,11 @@ type TimelineUpdate = { room_id: string; diffs: ListDiff<TimelineItem>[] };
 /** How close to the top (px) before older messages are loaded. */
 const LOAD_OLDER_THRESHOLD = 300;
 
-export default function Timeline(props: { room: RoomSummary }) {
+export default function Timeline(props: {
+  room: RoomSummary;
+  onInvite: () => void;
+  onLeave: () => void;
+}) {
   const roomId = props.room.room_id;
   const [items, setItems] = createStore<TimelineItem[]>([]);
   const [loadingOlder, setLoadingOlder] = createSignal(false);
@@ -87,6 +91,12 @@ export default function Timeline(props: { room: RoomSummary }) {
     <section class="timeline">
       <header class="timeline-header">
         <h2>{props.room.name}</h2>
+        <div class="header-actions">
+          <Show when={!props.room.is_dm}>
+            <button onClick={props.onInvite}>Invite</button>
+          </Show>
+          <button onClick={props.onLeave}>Leave</button>
+        </div>
       </header>
 
       <div class="timeline-scroll" ref={scroller} onScroll={maybeLoadOlder}>
@@ -116,12 +126,7 @@ export default function Timeline(props: { room: RoomSummary }) {
         <p class="error pad">{error()}</p>
       </Show>
 
-      <Show
-        when={!props.room.is_invite}
-        fallback={<p class="muted pad">You're invited to this room. Accepting invites comes in step 4.</p>}
-      >
-        <Composer roomId={roomId} onError={setError} />
-      </Show>
+      <Composer roomId={roomId} onError={setError} />
     </section>
   );
 }

@@ -1,6 +1,7 @@
 mod auth;
 mod crypto;
 mod diff;
+mod membership;
 mod rooms;
 mod session;
 
@@ -80,6 +81,15 @@ pub fn run() {
             crypto::cancel_verification,
             crypto::recover_with_key,
             crypto::setup_recovery,
+            membership::invite_details,
+            membership::accept_invite,
+            membership::decline_invite,
+            membership::invite_user,
+            membership::leave_room,
+            membership::join_room,
+            membership::search_public_rooms,
+            membership::start_dm,
+            membership::create_room,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

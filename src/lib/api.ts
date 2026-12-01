@@ -113,3 +113,41 @@ export const cancelVerification = () => invoke<void>("cancel_verification");
 export const recoverWithKey = (key: string) => invoke<EncryptionStatus>("recover_with_key", { key });
 /** Resolves to the new recovery key. */
 export const setupRecovery = () => invoke<string>("setup_recovery");
+
+// --- Membership (src-tauri/src/membership.rs) ---
+
+export type InviteInfo = {
+  inviter_id: string | null;
+  inviter_name: string | null;
+  is_dm: boolean;
+};
+
+export type PublicRoom = {
+  room_id: string;
+  alias: string | null;
+  name: string | null;
+  topic: string | null;
+  members: number;
+  joined: boolean;
+};
+
+export type DirectoryPage = { rooms: PublicRoom[]; next_batch: string | null };
+
+export const inviteDetails = (roomId: string) => invoke<InviteInfo>("invite_details", { roomId });
+export const acceptInvite = (roomId: string) => invoke<void>("accept_invite", { roomId });
+export const declineInvite = (roomId: string) => invoke<void>("decline_invite", { roomId });
+export const inviteUser = (roomId: string, userId: string) =>
+  invoke<void>("invite_user", { roomId, userId });
+export const leaveRoom = (roomId: string) => invoke<void>("leave_room", { roomId });
+/** Accepts #alias:server, !id:server or a matrix.to link. Resolves to the room ID. */
+export const joinRoom = (target: string) => invoke<string>("join_room", { target });
+export const searchPublicRooms = (query: string, server: string | null, since: string | null) =>
+  invoke<DirectoryPage>("search_public_rooms", { query, server, since });
+/** Resolves to the room ID of the (new or existing) DM. */
+export const startDm = (userId: string) => invoke<string>("start_dm", { userId });
+export const createRoom = (opts: {
+  name: string;
+  topic: string | null;
+  public: boolean;
+  encrypted: boolean;
+}) => invoke<string>("create_room", opts);

@@ -13,6 +13,17 @@ export function avatarColor(id: string): string {
   return `hsl(${Math.abs(hash) % 360} 55% 45%)`;
 }
 
+/**
+ * Accept "alice", "@alice" or "@alice:server.org". Short forms get the
+ * server of our own user ID.
+ */
+export function normalizeUserId(input: string, ownUserId: string): string {
+  const value = input.trim();
+  if (value.includes(":")) return value.startsWith("@") ? value : `@${value}`;
+  const server = ownUserId.split(":").slice(1).join(":");
+  return `@${value.replace(/^@/, "")}:${server}`;
+}
+
 export function formatTime(ms: number): string {
   return new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 }
