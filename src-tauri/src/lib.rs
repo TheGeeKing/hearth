@@ -1,4 +1,5 @@
 mod auth;
+mod crypto;
 mod diff;
 mod rooms;
 mod session;
@@ -58,6 +59,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(auth::AppState::default())
         .manage(rooms::ChatState::default())
+        .manage(crypto::CryptoState::default())
         .invoke_handler(tauri::generate_handler![
             auth::check_homeserver,
             auth::login_password,
@@ -69,6 +71,15 @@ pub fn run() {
             rooms::paginate_back,
             rooms::send_message,
             rooms::mark_read,
+            crypto::start_encryption,
+            crypto::verify_this_device,
+            crypto::accept_verification,
+            crypto::start_emoji_verification,
+            crypto::confirm_verification,
+            crypto::reject_verification,
+            crypto::cancel_verification,
+            crypto::recover_with_key,
+            crypto::setup_recovery,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

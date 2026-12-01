@@ -83,3 +83,33 @@ export const sendMessage = (roomId: string, body: string) =>
   invoke<void>("send_message", { roomId, body });
 
 export const markRead = (roomId: string) => invoke<void>("mark_read", { roomId });
+
+// --- Encryption (src-tauri/src/crypto.rs) ---
+
+export type EncryptionStatus = {
+  /** null while still unknown */
+  verified: boolean | null;
+  recovery: "unknown" | "enabled" | "disabled" | "incomplete";
+};
+
+export type Verification = {
+  flow_id: string;
+  other_user: string;
+  other_device: string | null;
+  we_started: boolean;
+  stage: "requested" | "ready" | "starting" | "emojis" | "confirmed" | "done" | "cancelled";
+  emojis: { symbol: string; description: string }[];
+  decimals: [number, number, number] | null;
+  reason: string | null;
+};
+
+export const startEncryption = () => invoke<EncryptionStatus>("start_encryption");
+export const verifyThisDevice = () => invoke<void>("verify_this_device");
+export const acceptVerification = () => invoke<void>("accept_verification");
+export const startEmojiVerification = () => invoke<void>("start_emoji_verification");
+export const confirmVerification = () => invoke<void>("confirm_verification");
+export const rejectVerification = () => invoke<void>("reject_verification");
+export const cancelVerification = () => invoke<void>("cancel_verification");
+export const recoverWithKey = (key: string) => invoke<EncryptionStatus>("recover_with_key", { key });
+/** Resolves to the new recovery key. */
+export const setupRecovery = () => invoke<string>("setup_recovery");

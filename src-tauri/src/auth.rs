@@ -8,6 +8,7 @@ use matrix_sdk::{
         ClientRegistrationData,
         registration::{ApplicationType, ClientMetadata, Localized, OAuthGrantType},
     },
+    encryption::{BackupDownloadStrategy, EncryptionSettings},
     reqwest::Url,
     ruma::{api::client::session::get_login_types::v3::LoginType, serde::Raw},
     utils::local_server::{LocalServerBuilder, LocalServerResponse},
@@ -89,6 +90,15 @@ async fn build_client(
         Server::Resolved(url) => Client::builder().homeserver_url(url),
     };
     Ok(builder
+        .with_encryption_settings(EncryptionSettings {
+            // Brand-new accounts get a cross-signing identity right away.
+            auto_enable_cross_signing: true,
+            // Fetch a room key from the server-side backup when a message
+            // can't be decrypted (needs the recovery key or a verified device).
+            backup_download_strategy: BackupDownloadStrategy::AfterDecryptionFailure,
+            auto_enable_backups: true,
+            ..Default::default()
+        })
         .sqlite_store(store, passphrase)
         .handle_refresh_tokens()
         .build()
@@ -302,8 +312,10 @@ pub async fn logout(
     app: AppHandle,
     state: State<'_, AppState>,
     chat: State<'_, crate::rooms::ChatState>,
+    crypto: State<'_, crate::crypto::CryptoState>,
 ) -> CmdResult<()> {
     chat.shutdown().await;
+    crypto.shutdown().await;
     if let Some(client) = state.client.lock().await.take() {
         // Best effort: still clear local data if the server is unreachable.
         if let Err(e) = client.logout().await {
