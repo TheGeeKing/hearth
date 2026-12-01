@@ -48,3 +48,13 @@ export function formatDay(ms: number): string {
     day: "numeric",
   });
 }
+
+/** Discord-style header stamp: "Today at 14:32", "Yesterday at …", or a date. */
+export function formatStamp(ms: number): string {
+  const date = new Date(ms);
+  const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((dayStart(new Date()) - dayStart(date)) / 86_400_000);
+  if (days === 0) return `Today at ${formatTime(ms)}`;
+  if (days === 1) return `Yesterday at ${formatTime(ms)}`;
+  return `${date.toLocaleDateString()} ${formatTime(ms)}`;
+}

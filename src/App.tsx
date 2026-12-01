@@ -3,6 +3,8 @@ import { listen } from "@tauri-apps/api/event";
 import Chat from "./Chat";
 import Login from "./Login";
 import { logout, restoreSession, type UserInfo } from "./lib/api";
+// Bundled colour emoji, so emoji the OS font lacks still render.
+import "@fontsource/noto-color-emoji/emoji.css";
 import "./App.css";
 
 type Screen =

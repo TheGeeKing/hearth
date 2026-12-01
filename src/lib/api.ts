@@ -31,12 +31,19 @@ export type RoomSummary = {
   room_id: string;
   name: string;
   is_dm: boolean;
+  /** For a DM with a single other person: their user ID. */
+  dm_user: string | null;
   is_invite: boolean;
+  is_space: boolean;
   unread_messages: number;
   unread_notifications: number;
   unread_mentions: number;
   marked_unread: boolean;
   last_activity: number | null;
+  /** JSON-encoded MediaSource of the room avatar (see `mediaUrl`). */
+  avatar: string | null;
+  /** For spaces: IDs of the child rooms (`m.space.child`). */
+  children: string[];
 };
 
 export type ContentKind =
@@ -122,10 +129,29 @@ export const toggleReaction = (roomId: string, itemRef: string, key: string) =>
 
 // --- Media (src-tauri/src/media.rs) ---
 
-/** URL for <img>/<video>/<audio>; `thumb` asks the server for a smaller image. */
-export function mediaUrl(src: string, opts: { thumb?: boolean; mime?: string | null } = {}) {
+/** Thumbnail size for sticker grid cells (`.sticker-grid`, about 4.5rem). */
+export const STICKER_CELL_SIZE = 80;
+
+/**
+ * Server thumbnails are still images: formats that may be animated (GIF, WebP,
+ * APNG) are loaded in full so they keep playing.
+ */
+export function canThumbnail(mime: string | null | undefined): boolean {
+  return !/^image\/(gif|webp|apng)$/i.test(mime ?? "");
+}
+
+/**
+ * URL for <img>/<video>/<audio>. `thumb` asks the server for a smaller image:
+ * `true` for the timeline size, or the CSS pixel size of the box it is shown
+ * in (avatars, icons), so the webview decodes a small bitmap.
+ */
+export function mediaUrl(src: string, opts: { thumb?: boolean | number; mime?: string | null } = {}) {
   const query = new URLSearchParams();
-  if (opts.thumb) query.set("thumb", "1");
+  if (typeof opts.thumb === "number") {
+    query.set("thumb", String(Math.ceil(opts.thumb * (window.devicePixelRatio || 1))));
+  } else if (opts.thumb) {
+    query.set("thumb", "1");
+  }
   if (opts.mime) query.set("mime", opts.mime);
   const qs = query.toString();
   return convertFileSrc(src, "media") + (qs ? `?${qs}` : "");
@@ -135,20 +161,34 @@ export function mediaUrl(src: string, opts: { thumb?: boolean; mime?: string | n
 export const saveMedia = (src: string, filename: string) =>
   invoke<string>("save_media", { src, filename });
 
-export const sendFiles = (roomId: string, paths: string[], replyTo: string | null = null) =>
-  invoke<void>("send_files", { roomId, paths, replyTo });
+/** Send files from disk. The caption, if any, goes on the first file. */
+export const sendFiles = (
+  roomId: string,
+  paths: string[],
+  replyTo: string | null = null,
+  caption: string | null = null,
+) => invoke<void>("send_files", { roomId, paths, replyTo, caption });
 
-export const pickAndSendFiles = (roomId: string, replyTo: string | null = null) =>
-  invoke<void>("pick_and_send_files", { roomId, replyTo });
+export const pickAndSendFiles = (
+  roomId: string,
+  replyTo: string | null = null,
+  caption: string | null = null,
+) => invoke<void>("pick_and_send_files", { roomId, replyTo, caption });
 
 /** Send in-memory data (e.g. a pasted image) as a raw IPC body. */
-export async function sendFileBytes(roomId: string, file: File, replyTo: string | null = null) {
+export async function sendFileBytes(
+  roomId: string,
+  file: File,
+  replyTo: string | null = null,
+  caption: string | null = null,
+) {
   const headers: Record<string, string> = {
     "x-room-id": encodeURIComponent(roomId),
     "x-filename": encodeURIComponent(file.name || "pasted-image.png"),
     "x-mime": encodeURIComponent(file.type || "application/octet-stream"),
   };
   if (replyTo) headers["x-reply-to"] = encodeURIComponent(replyTo);
+  if (caption?.trim()) headers["x-caption"] = encodeURIComponent(caption);
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<void>("send_file_bytes", bytes, { headers });
 }
@@ -220,3 +260,126 @@ export const createRoom = (opts: {
   public: boolean;
   encrypted: boolean;
 }) => invoke<string>("create_room", opts);
+
+// --- Settings, GIFs and stickers (settings.rs, gifs.rs, stickers.rs) ---
+
+export type GifProvider = "giphy" | "klipy";
+export type GifSendMode = "upload" | "link";
+export type GifRating = "g" | "pg" | "pg-13" | "r";
+
+export type Settings = {
+  gif_provider: GifProvider;
+  gif_send_mode: GifSendMode;
+  gif_rating: GifRating;
+  has_giphy_key: boolean;
+  has_klipy_key: boolean;
+};
+
+export const getSettings = () => invoke<Settings>("get_settings");
+export const updateSettings = (s: {
+  gifProvider: GifProvider;
+  gifSendMode: GifSendMode;
+  gifRating: GifRating;
+}) => invoke<Settings>("update_settings", s);
+/** Checks the key with the provider before saving it; null removes it. */
+export const setGifKey = (provider: GifProvider, key: string | null) =>
+  invoke<Settings>("set_gif_key", { provider, key });
+
+export type GifRendition = {
+  url: string;
+  width: number | null;
+  height: number | null;
+  size: number | null;
+};
+export type Gif = { id: string; title: string; preview: GifRendition; full: GifRendition };
+export type GifPage = { provider: GifProvider; gifs: Gif[]; next: number | null };
+
+/** Empty query: trending GIFs. `provider` null: the default one. */
+export const searchGifs = (provider: GifProvider | null, query: string, cursor: number | null) =>
+  invoke<GifPage>("search_gifs", { provider, query, cursor });
+
+export const sendGif = (roomId: string, provider: GifProvider, gif: Gif, replyTo: string | null) =>
+  invoke<void>("send_gif", {
+    roomId,
+    provider,
+    id: gif.id,
+    title: gif.title,
+    url: gif.full.url,
+    replyTo,
+  });
+
+export type Sticker = {
+  shortcode: string;
+  body: string;
+  src: string;
+  mime: string | null;
+  width: number | null;
+  height: number | null;
+};
+export type StickerPack = { id: string; name: string; avatar: string | null; stickers: Sticker[] };
+
+export const stickerPacks = (roomId: string) => invoke<StickerPack[]>("sticker_packs", { roomId });
+export const sendSticker = (roomId: string, packId: string, shortcode: string) =>
+  invoke<void>("send_sticker", { roomId, sticker: { pack_id: packId, shortcode } });
+
+// --- Pack store (pack_store.rs) ---
+
+export type StorePack = {
+  room_id: string;
+  alias: string | null;
+  name: string;
+  topic: string | null;
+  avatar: string | null;
+  members: number;
+  world_readable: boolean;
+  via: string[];
+  /** A space of packs found in the directory: it can become a source. */
+  is_space: boolean;
+  joined: boolean;
+  enabled: boolean;
+};
+export type StoreSection = {
+  space: string;
+  name: string;
+  error: string | null;
+  needs_join: boolean;
+  packs: StorePack[];
+};
+export type PackPreview = {
+  packs: string[];
+  total: number;
+  images: { src: string; body: string; mime: string | null }[];
+};
+
+export const browsePackStore = () => invoke<StoreSection[]>("browse_pack_store");
+/** Empty query: search for the usual words (sticker, emote, emoji). */
+export const searchPackDirectory = (query: string) =>
+  invoke<StoreSection>("search_pack_directory", { query });
+export const joinPackSpace = (space: string) => invoke<void>("join_pack_space", { space });
+export const getPackSpaces = () => invoke<string[]>("get_pack_spaces");
+export const setPackSpaces = (spaces: string[]) => invoke<string[]>("set_pack_spaces", { spaces });
+export const previewPack = (roomId: string) => invoke<PackPreview>("preview_pack", { roomId });
+export const addPack = (roomId: string, via: string[]) => invoke<void>("add_pack", { roomId, via });
+export const removePack = (roomId: string, leave: boolean) =>
+  invoke<void>("remove_pack", { roomId, leave });
+
+// --- Profiles, aliases and notes (profile.rs) ---
+
+export type Profile = {
+  user_id: string;
+  display_name: string | null;
+  /** JSON-encoded MediaSource (see `mediaUrl`). */
+  avatar: string | null;
+};
+export type UserNote = { alias?: string; note?: string };
+
+/** With a room: the user's profile as a member of it, when known. */
+export const getUserProfile = (userId: string, roomId: string | null) =>
+  invoke<Profile>("get_user_profile", { userId, roomId });
+/** Display names of room members; unknown users are left out. */
+export const memberNames = (roomId: string, userIds: string[]) =>
+  invoke<Record<string, string>>("member_names", { roomId, userIds });
+export const getUserNotes = () => invoke<Record<string, UserNote>>("get_user_notes");
+/** Empty strings clear the alias or note. Resolves to all notes. */
+export const setUserNote = (userId: string, alias: string, note: string) =>
+  invoke<Record<string, UserNote>>("set_user_note", { userId, alias, note });

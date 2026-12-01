@@ -1,11 +1,17 @@
 mod auth;
 mod crypto;
 mod diff;
+mod gifs;
 mod media;
 mod membership;
+mod pack_store;
+mod profile;
 mod rooms;
 mod session;
+mod settings;
+mod stickers;
 mod timeline_view;
+mod webview_memory;
 
 #[cfg(test)]
 mod tests {
@@ -61,6 +67,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .on_window_event(webview_memory::on_window_event)
         // Serves Matrix media (decrypting it if needed) to <img> and friends.
         .register_asynchronous_uri_scheme_protocol("media", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
@@ -71,6 +78,7 @@ pub fn run() {
         .manage(auth::AppState::default())
         .manage(rooms::ChatState::default())
         .manage(crypto::CryptoState::default())
+        .manage(profile::NotesLock::default())
         .invoke_handler(tauri::generate_handler![
             auth::check_homeserver,
             auth::login_password,
@@ -107,6 +115,25 @@ pub fn run() {
             membership::search_public_rooms,
             membership::start_dm,
             membership::create_room,
+            settings::get_settings,
+            settings::update_settings,
+            settings::set_gif_key,
+            gifs::search_gifs,
+            gifs::send_gif,
+            stickers::sticker_packs,
+            stickers::send_sticker,
+            pack_store::browse_pack_store,
+            pack_store::get_pack_spaces,
+            pack_store::join_pack_space,
+            pack_store::search_pack_directory,
+            pack_store::set_pack_spaces,
+            pack_store::preview_pack,
+            pack_store::add_pack,
+            pack_store::remove_pack,
+            profile::get_user_profile,
+            profile::member_names,
+            profile::get_user_notes,
+            profile::set_user_note,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

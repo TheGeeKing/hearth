@@ -1,7 +1,21 @@
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { createStore } from "solid-js/store";
 import { listen } from "@tauri-apps/api/event";
-import RoomList from "./RoomList";
+import RoomList, { RoomAvatar, isSpaceView, spaceRoomIds, type View } from "./RoomList";
+import {
+  ChatIcon,
+  CompassIcon,
+  GearIcon,
+  HashIcon,
+  LogOutIcon,
+  PlusIcon,
+  StickerIcon,
+} from "./icons";
+import { avatarColor, initials } from "./lib/format";
+import SettingsDialog from "./Settings";
+import ProfileCard from "./ProfileCard";
+import { loadUserNotes, openProfile, profileTarget } from "./lib/people";
+import PackStore from "./PackStore";
 import Timeline from "./Timeline";
 import {
   EncryptionBanner,
@@ -38,9 +52,23 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
   const [dialog, setDialog] = createSignal<Dialog>(null);
   const [roomDialog, setRoomDialog] = createSignal<RoomDialog>(null);
   const [roomAction, setRoomAction] = createSignal<"invite" | "leave" | null>(null);
-  const [menuOpen, setMenuOpen] = createSignal(false);
+  const [view, setView] = createSignal<View>("home");
+  const [settingsOpen, setSettingsOpen] = createSignal(false);
+  const [storeOpen, setStoreOpen] = createSignal(false);
 
   const selectedRoom = () => rooms.find((r) => r.room_id === selectedId());
+  /** Joined spaces that aren't a sub-space of another joined space. */
+  const topSpaces = () => {
+    const spaces = rooms.filter((r) => r.is_space && !r.is_invite);
+    const nested = new Set(spaces.flatMap((s) => s.children));
+    return spaces.filter((s) => !nested.has(s.room_id));
+  };
+  const currentSpace = () => {
+    const v = view();
+    return isSpaceView(v) ? rooms.find((r) => r.room_id === v) : undefined;
+  };
+  const sidebarTitle = () =>
+    view() === "home" ? "Direct Messages" : view() === "rooms" ? "Rooms" : (currentSpace()?.name ?? "Space");
 
   /** A dialog created/joined/found a room: show it. */
   function openRoom(roomId: string) {
@@ -48,9 +76,12 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
     setSelectedId(roomId);
   }
 
-  function pick(next: RoomDialog) {
-    setMenuOpen(false);
-    setRoomDialog(next);
+  /** Unread state of a rail entry: a count of mentions, a dot, or nothing. */
+  function unreadIn(filter: (r: RoomSummary) => boolean) {
+    const matching = rooms.filter(filter);
+    const mentions = matching.reduce((n, r) => n + r.unread_mentions, 0);
+    if (mentions > 0) return mentions;
+    return matching.some((r) => r.is_invite || r.unread_notifications > 0 || r.marked_unread);
   }
 
   onMount(async () => {
@@ -62,6 +93,7 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
     ]);
     onCleanup(() => unlisteners.forEach((unlisten) => unlisten()));
 
+    loadUserNotes().catch((e) => console.warn("could not load user notes", e));
     try {
       setEncryption(await startEncryption());
       await startSync();
@@ -72,37 +104,91 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
 
   return (
     <div class="chat">
+      <nav class="rail" aria-label="Views">
+        <RailButton
+          label="Direct messages"
+          active={view() === "home"}
+          unread={unreadIn((r) => r.is_dm || r.is_invite)}
+          onClick={() => setView("home")}
+        >
+          <ChatIcon size={24} />
+        </RailButton>
+        <RailButton
+          label="Rooms"
+          active={view() === "rooms"}
+          unread={unreadIn((r) => !r.is_dm && !r.is_space)}
+          onClick={() => setView("rooms")}
+        >
+          <HashIcon size={24} />
+        </RailButton>
+        <Show when={topSpaces().length > 0}>
+          <div class="rail-separator" />
+        </Show>
+        <For each={topSpaces()}>
+          {(space) => {
+            const unread = createMemo(() => {
+              const ids = spaceRoomIds(rooms, space.room_id);
+              return unreadIn((r) => ids.has(r.room_id));
+            });
+            return (
+              <RailButton
+                label={space.name}
+                active={view() === space.room_id}
+                unread={unread()}
+                onClick={() => setView(space.room_id as View)}
+              >
+                <RoomAvatar room={space} class="rail-avatar" />
+              </RailButton>
+            );
+          }}
+        </For>
+        <div class="rail-separator" />
+        <RailButton label="Create a room" variant="action" onClick={() => setRoomDialog("new-room")}>
+          <PlusIcon size={24} />
+        </RailButton>
+        <RailButton label="Explore public rooms" variant="action" onClick={() => setRoomDialog("explore")}>
+          <CompassIcon size={24} />
+        </RailButton>
+        <RailButton label="Sticker & emoji packs" variant="action" onClick={() => setStoreOpen(true)}>
+          <StickerIcon size={24} />
+        </RailButton>
+      </nav>
+
       <aside class="sidebar">
         <header class="sidebar-header">
-          <span class="me" title={props.user.device_id}>
-            {props.user.user_id}
-          </span>
-          <button class="link" onClick={props.onSignOut}>
-            Sign out
+          <h1>{sidebarTitle()}</h1>
+          <button
+            class="icon-button"
+            title={view() === "home" ? "Start a chat" : "Create a room"}
+            onClick={() => setRoomDialog(view() === "home" ? "start-chat" : "new-room")}
+          >
+            <PlusIcon size={18} />
           </button>
         </header>
-        <div class="sidebar-actions">
-          <button class="new-button" onClick={() => setMenuOpen(!menuOpen())} aria-expanded={menuOpen()}>
-            + New
-          </button>
-          <Show when={menuOpen()}>
-            <div class="menu" role="menu">
-              <button role="menuitem" onClick={() => pick("start-chat")}>
-                Start a chat
-              </button>
-              <button role="menuitem" onClick={() => pick("explore")}>
-                Join or explore rooms
-              </button>
-              <button role="menuitem" onClick={() => pick("new-room")}>
-                New room
-              </button>
-            </div>
-          </Show>
-        </div>
         <Show when={error()}>
           <p class="error pad">{error()}</p>
         </Show>
-        <RoomList rooms={rooms} selected={selectedId()} onSelect={setSelectedId} />
+        <RoomList rooms={rooms} view={view()} selected={selectedId()} onSelect={setSelectedId} />
+        <footer class="user-panel">
+          <button
+            class="avatar user-link"
+            style={{ background: avatarColor(props.user.user_id) }}
+            title="Your profile"
+            onClick={(e) => openProfile(props.user.user_id, e.currentTarget)}
+          >
+            {initials(props.user.user_id.slice(1))}
+          </button>
+          <span class="user-panel-text" title={`${props.user.user_id} (${props.user.device_id})`}>
+            <strong>{localpart(props.user.user_id)}</strong>
+            <span class="muted small">{props.user.user_id}</span>
+          </span>
+          <button class="icon-button" title="Settings" onClick={() => setSettingsOpen(true)}>
+            <GearIcon size={18} />
+          </button>
+          <button class="icon-button" title="Sign out" onClick={props.onSignOut}>
+            <LogOutIcon size={18} />
+          </button>
+        </footer>
       </aside>
 
       <main class="main">
@@ -112,7 +198,7 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
         <Show
           when={selectedId()}
           keyed
-          fallback={<p class="muted center pad">Pick a room on the left.</p>}
+          fallback={<div class="empty-main muted">Pick a conversation on the left.</div>}
         >
           {(_id) => (
             <Show
@@ -128,6 +214,8 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
                     room={room()}
                     onInvite={() => setRoomAction("invite")}
                     onLeave={() => setRoomAction("leave")}
+                    onOpenSettings={() => setSettingsOpen(true)}
+                    onOpenStore={() => setStoreOpen(true)}
                   />
                 </Show>
               )}
@@ -171,6 +259,15 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
         )}
       </Show>
 
+      <Show when={profileTarget()} keyed>
+        {(target) => <ProfileCard target={target} ownUserId={props.user.user_id} onOpenRoom={openRoom} />}
+      </Show>
+      <Show when={storeOpen()}>
+        <PackStore onClose={() => setStoreOpen(false)} />
+      </Show>
+      <Show when={settingsOpen()}>
+        <SettingsDialog onClose={() => setSettingsOpen(false)} />
+      </Show>
       <Show when={dialog() === "recovery-key"}>
         <RecoveryKeyDialog onClose={() => setDialog(null)} />
       </Show>
@@ -179,6 +276,39 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
       </Show>
       <Show when={verification()}>
         {(v) => <VerificationDialog verification={v()} onClose={() => setVerification(null)} />}
+      </Show>
+    </div>
+  );
+}
+
+function localpart(userId: string) {
+  return userId.slice(1).split(":")[0];
+}
+
+/** A round rail icon with Discord's left-edge pill for selection and unread. */
+function RailButton(props: {
+  label: string;
+  active?: boolean;
+  /** A number shows a mention badge; `true` shows the unread pill. */
+  unread?: number | boolean;
+  variant?: "action";
+  onClick: () => void;
+  children: JSX.Element;
+}) {
+  return (
+    <div class="rail-item" classList={{ active: props.active, unread: !!props.unread }}>
+      <button
+        class="rail-button"
+        classList={{ action: props.variant === "action" }}
+        title={props.label}
+        aria-label={props.label}
+        aria-pressed={props.active}
+        onClick={props.onClick}
+      >
+        {props.children}
+      </button>
+      <Show when={typeof props.unread === "number"}>
+        <span class="rail-badge">{props.unread as number}</span>
       </Show>
     </div>
   );
