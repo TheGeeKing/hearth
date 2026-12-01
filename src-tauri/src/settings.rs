@@ -15,7 +15,7 @@ use crate::gifs;
 
 type CmdResult<T> = Result<T, String>;
 
-const KEYRING_SERVICE: &str = "com.local.matrixclient";
+const KEYRING_SERVICE: &str = "io.github.thegeeking.hearth";
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
 #[serde(rename_all = "lowercase")]
@@ -77,7 +77,10 @@ impl Default for Settings {
             gif_send_mode: GifSendMode::default(),
             gif_rating: GifRating::default(),
             klipy_customer_id: crate::session::new_passphrase()[..16].to_owned(),
-            pack_spaces: crate::pack_store::DEFAULT_SPACES.iter().map(|s| s.to_string()).collect(),
+            pack_spaces: crate::pack_store::DEFAULT_SPACES
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
         }
     }
 }
@@ -95,8 +98,10 @@ pub fn load(app: &AppHandle) -> Settings {
         Ok(mut settings) => {
             // The first default source is invite-only: swap it for the new one.
             if settings.pack_spaces == crate::pack_store::OLD_DEFAULT_SPACES {
-                settings.pack_spaces =
-                    crate::pack_store::DEFAULT_SPACES.iter().map(|s| s.to_string()).collect();
+                settings.pack_spaces = crate::pack_store::DEFAULT_SPACES
+                    .iter()
+                    .map(|s| s.to_string())
+                    .collect();
                 let _ = save(app, &settings);
             }
             settings

@@ -14,7 +14,7 @@ use matrix_sdk::{
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
 
-const KEYRING_SERVICE: &str = "com.local.matrixclient";
+const KEYRING_SERVICE: &str = "io.github.thegeeking.hearth";
 const KEYRING_USER: &str = "session";
 
 /// Everything needed to rebuild a logged-in client at startup.

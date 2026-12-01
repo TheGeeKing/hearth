@@ -2,7 +2,9 @@
 name = "hearth"
 version = "0.1.0"
 description = "A warm place to gather on Matrix."
-authors = ["you"]
+authors = ["TheGeeKing"]
+license = "GPL-3.0-only"
+repository = "https://github.com/TheGeeKing/hearth"
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
