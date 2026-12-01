@@ -1,6 +1,7 @@
 import { For, Show } from "solid-js";
 import type { RoomSummary } from "./lib/api";
 import { mediaUrl } from "./lib/api";
+import { prefs } from "./lib/prefs";
 import { avatarColor, initials } from "./lib/format";
 import { HashIcon } from "./icons";
 import { roomName } from "./lib/people";
@@ -32,6 +33,13 @@ export function spaceRoomIds(rooms: RoomSummary[], spaceId: string): Set<string>
  * space rail), so the 32px room list reuses the same cached image.
  */
 const AVATAR_SIZE = 48;
+
+/** IDs of every room listed by some joined space. */
+export function roomsInSpaces(rooms: RoomSummary[]): Set<string> {
+  const ids = new Set<string>();
+  for (const space of rooms) if (space.is_space) space.children.forEach((c) => ids.add(c));
+  return ids;
+}
 
 /** A room or space avatar: the image when there is one, initials otherwise. */
 export function RoomAvatar(props: { room: RoomSummary; class?: string }) {
@@ -102,12 +110,18 @@ function Section(props: Props & { title: string; filter: (r: RoomSummary) => boo
 
 export default function RoomList(props: Props) {
   const inSpace = () => (isSpaceView(props.view) ? spaceRoomIds(props.rooms, props.view) : null);
+  /** In the Rooms view, optionally leave out rooms that live in a space. */
+  const groupRoom = (r: RoomSummary, inSpaces: Set<string>) =>
+    !r.is_invite && !r.is_space && !r.is_dm && !(prefs().hideSpaceRooms && inSpaces.has(r.room_id));
   const visible = () => {
     const space = inSpace();
+    const inSpaces = roomsInSpaces(props.rooms);
     return props.rooms.filter((r) =>
       space
         ? space.has(r.room_id)
-        : !r.is_space && (r.is_invite || r.is_dm === (props.view === "home")),
+        : props.view === "rooms"
+          ? r.is_invite || groupRoom(r, inSpaces)
+          : !r.is_space && (r.is_invite || r.is_dm),
     );
   };
   return (
@@ -127,7 +141,11 @@ export default function RoomList(props: Props) {
         )}
       </Show>
       <Show when={props.view === "rooms"}>
-        <Section {...props} title="Text rooms" filter={(r) => !r.is_invite && !r.is_space && !r.is_dm} />
+        <Section
+          {...props}
+          title="Text rooms"
+          filter={(r) => groupRoom(r, roomsInSpaces(props.rooms))}
+        />
       </Show>
       <Show when={props.rooms.length === 0}>
         <p class="muted pad">Loading rooms…</p>

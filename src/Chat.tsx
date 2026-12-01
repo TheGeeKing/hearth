@@ -1,7 +1,8 @@
 import { createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { createStore } from "solid-js/store";
 import { listen } from "@tauri-apps/api/event";
-import RoomList, { RoomAvatar, isSpaceView, spaceRoomIds, type View } from "./RoomList";
+import RoomList, { RoomAvatar, isSpaceView, roomsInSpaces, spaceRoomIds, type View } from "./RoomList";
+import { prefs } from "./lib/prefs";
 import {
   ChatIcon,
   CompassIcon,
@@ -65,6 +66,7 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
     const nested = new Set(spaces.flatMap((s) => s.children));
     return spaces.filter((s) => !nested.has(s.room_id));
   };
+  const inSpaces = createMemo(() => roomsInSpaces(rooms));
   const currentSpace = () => {
     const v = view();
     return isSpaceView(v) ? rooms.find((r) => r.room_id === v) : undefined;
@@ -123,7 +125,7 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
         <RailButton
           label="Rooms"
           active={view() === "rooms"}
-          unread={unreadIn((r) => !r.is_dm && !r.is_space)}
+          unread={unreadIn((r) => !r.is_dm && !r.is_space && !(prefs().hideSpaceRooms && inSpaces().has(r.room_id)))}
           onClick={() => setView("rooms")}
         >
           <HashIcon size={24} />
@@ -275,7 +277,15 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
         <PackStore onClose={() => setStoreOpen(false)} />
       </Show>
       <Show when={settingsOpen()}>
-        <SettingsDialog onClose={() => setSettingsOpen(false)} />
+        <SettingsDialog
+          user={props.user}
+          onSignOut={props.onSignOut}
+          onOpenStore={() => {
+            setSettingsOpen(false);
+            setStoreOpen(true);
+          }}
+          onClose={() => setSettingsOpen(false)}
+        />
       </Show>
       <Show when={dialog() === "recovery-key"}>
         <RecoveryKeyDialog onClose={() => setDialog(null)} />

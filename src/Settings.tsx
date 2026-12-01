@@ -1,5 +1,5 @@
-// App settings: GIF providers for now.
-import { createResource, createSignal, For, Show } from "solid-js";
+// Settings: a full-screen, Discord-style menu with a category list on the left.
+import { createResource, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   getSettings,
@@ -9,8 +9,14 @@ import {
   type GifRating,
   type GifSendMode,
   type Settings,
+  type UserInfo,
 } from "./lib/api";
-import { Modal, useAction } from "./ui";
+import { avatarColor, initials } from "./lib/format";
+import { CloseIcon } from "./icons";
+import { prefs, setPref } from "./lib/prefs";
+import { useAction } from "./ui";
+import { checkForUpdate, installUpdate, updateState } from "./lib/updater";
+import { getVersion } from "@tauri-apps/api/app";
 
 const PROVIDERS: { id: GifProvider; name: string; signup: string; note: string }[] = [
   {
@@ -32,6 +38,21 @@ const RATINGS: { id: GifRating; label: string }[] = [
   { id: "pg", label: "PG" },
   { id: "pg-13", label: "PG-13" },
   { id: "r", label: "R — no filter" },
+];
+
+type PageId = "account" | "rooms" | "gifs" | "stickers" | "about";
+
+const NAV: { heading: string; pages: { id: PageId; label: string }[] }[] = [
+  { heading: "User settings", pages: [{ id: "account", label: "My account" }] },
+  {
+    heading: "App settings",
+    pages: [
+      { id: "rooms", label: "Rooms & spaces" },
+      { id: "gifs", label: "GIFs" },
+      { id: "stickers", label: "Stickers & emoji" },
+      { id: "about", label: "About & updates" },
+    ],
+  },
 ];
 
 function KeyRow(props: {
@@ -92,7 +113,40 @@ function KeyRow(props: {
   );
 }
 
-export default function SettingsDialog(props: { onClose: () => void }) {
+/** A switch row: title and description on the left, toggle on the right. */
+function Toggle(props: {
+  title: string;
+  description: string;
+  checked: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <label class="toggle-row">
+      <span class="toggle-text">
+        <strong>{props.title}</strong>
+        <span class="muted small">{props.description}</span>
+      </span>
+      <input
+        type="checkbox"
+        role="switch"
+        class="switch"
+        checked={props.checked}
+        onChange={(e) => props.onChange(e.currentTarget.checked)}
+      />
+    </label>
+  );
+}
+
+function SettingsPage(props: { title: string; children: JSX.Element }) {
+  return (
+    <section class="settings-page">
+      <h2>{props.title}</h2>
+      {props.children}
+    </section>
+  );
+}
+
+function GifSettings() {
   const [settings, { mutate }] = createResource(getSettings);
   const { error, run } = useAction();
 
@@ -110,87 +164,230 @@ export default function SettingsDialog(props: { onClose: () => void }) {
   }
 
   return (
-    <Modal title="Settings" onClose={props.onClose}>
-      <Show when={settings()} fallback={<p class="muted">Loading…</p>}>
-        {(s) => (
-          <div class="settings">
-            <h3>GIFs</h3>
-            <p class="muted small">
-              Keys are kept in the Windows Credential Manager. Searches go from this app straight
-              to the provider, which sees your search words and IP address.
-            </p>
-            <For each={PROVIDERS}>
-              {(p) => (
-                <KeyRow
-                  provider={p}
-                  hasKey={p.id === "giphy" ? s().has_giphy_key : s().has_klipy_key}
-                  onSaved={mutate}
-                />
-              )}
-            </For>
+    <Show when={settings()} fallback={<p class="muted">Loading…</p>}>
+      {(s) => (
+        <div class="settings">
+          <p class="muted small">
+            Keys are kept in the Windows Credential Manager. Searches go from this app straight to
+            the provider, which sees your search words and IP address.
+          </p>
+          <For each={PROVIDERS}>
+            {(p) => (
+              <KeyRow
+                provider={p}
+                hasKey={p.id === "giphy" ? s().has_giphy_key : s().has_klipy_key}
+                onSaved={mutate}
+              />
+            )}
+          </For>
 
-            <label class="settings-field">
-              <span>Default provider</span>
-              <select
-                value={s().gif_provider}
-                onChange={(e) => change({ gif_provider: e.currentTarget.value as GifProvider })}
-              >
-                <For each={PROVIDERS}>{(p) => <option value={p.id}>{p.name}</option>}</For>
-              </select>
-            </label>
+          <label class="settings-field">
+            <span>Default provider</span>
+            <select
+              value={s().gif_provider}
+              onChange={(e) => change({ gif_provider: e.currentTarget.value as GifProvider })}
+            >
+              <For each={PROVIDERS}>{(p) => <option value={p.id}>{p.name}</option>}</For>
+            </select>
+          </label>
 
-            <label class="settings-field">
-              <span>Content rating</span>
-              <select
-                value={s().gif_rating}
-                onChange={(e) => change({ gif_rating: e.currentTarget.value as GifRating })}
-              >
-                <For each={RATINGS}>{(r) => <option value={r.id}>{r.label}</option>}</For>
-              </select>
-            </label>
+          <label class="settings-field">
+            <span>Content rating</span>
+            <select
+              value={s().gif_rating}
+              onChange={(e) => change({ gif_rating: e.currentTarget.value as GifRating })}
+            >
+              <For each={RATINGS}>{(r) => <option value={r.id}>{r.label}</option>}</For>
+            </select>
+          </label>
 
-            <fieldset class="settings-field">
-              <legend>How GIFs are sent</legend>
-              <label class="radio">
-                <input
-                  type="radio"
-                  name="send-mode"
-                  checked={s().gif_send_mode === "upload"}
-                  onChange={() => change({ gif_send_mode: "upload" as GifSendMode })}
-                />
-                <span>
-                  Upload a copy to your homeserver
-                  <span class="muted small block">
-                    Shows inline for everyone and is encrypted in encrypted rooms. Both providers'
-                    terms ask apps not to re-host their GIFs.
-                  </span>
+          <fieldset class="settings-field">
+            <legend>How GIFs are sent</legend>
+            <label class="radio">
+              <input
+                type="radio"
+                name="send-mode"
+                checked={s().gif_send_mode === "upload"}
+                onChange={() => change({ gif_send_mode: "upload" as GifSendMode })}
+              />
+              <span>
+                Upload a copy to your homeserver
+                <span class="muted small block">
+                  Shows inline for everyone and is encrypted in encrypted rooms. Both providers'
+                  terms ask apps not to re-host their GIFs.
                 </span>
-              </label>
-              <label class="radio">
-                <input
-                  type="radio"
-                  name="send-mode"
-                  checked={s().gif_send_mode === "link"}
-                  onChange={() => change({ gif_send_mode: "link" as GifSendMode })}
-                />
-                <span>
-                  Send the provider's link
-                  <span class="muted small block">
-                    Follows the providers' terms. Others see a link (or a link preview), and
-                    their apps load it from the provider.
-                  </span>
+              </span>
+            </label>
+            <label class="radio">
+              <input
+                type="radio"
+                name="send-mode"
+                checked={s().gif_send_mode === "link"}
+                onChange={() => change({ gif_send_mode: "link" as GifSendMode })}
+              />
+              <span>
+                Send the provider's link
+                <span class="muted small block">
+                  Follows the providers' terms. Others see a link (or a link preview), and their
+                  apps load it from the provider.
                 </span>
-              </label>
-            </fieldset>
-            <Show when={error()}>
-              <p class="error small">{error()}</p>
-            </Show>
-          </div>
-        )}
-      </Show>
-      <div class="modal-actions">
-        <button onClick={props.onClose}>Done</button>
+              </span>
+            </label>
+          </fieldset>
+          <Show when={error()}>
+            <p class="error small">{error()}</p>
+          </Show>
+        </div>
+      )}
+    </Show>
+  );
+}
+
+function AboutSettings() {
+  const [version] = createResource(getVersion);
+  const state = updateState;
+  return (
+    <>
+      <p>
+        Hearth <strong>{version() ?? ""}</strong>
+      </p>
+      <div class="settings-row">
+        <button
+          onClick={() => checkForUpdate()}
+          disabled={state().kind === "checking" || state().kind === "installing"}
+        >
+          {state().kind === "checking" ? "Checking…" : "Check for updates"}
+        </button>
+        <Show when={state().kind === "available"}>
+          <button class="primary" onClick={installUpdate}>
+            Update and restart
+          </button>
+        </Show>
       </div>
-    </Modal>
+      <Show when={state().kind === "up-to-date"}>
+        <p class="muted small">You're on the latest version.</p>
+      </Show>
+      <Show when={state().kind === "available"}>
+        <p class="muted small">A new version is available.</p>
+      </Show>
+      <Show when={(state() as { message?: string }).message}>
+        <p class="error small">Could not check for updates: {(state() as { message?: string }).message}</p>
+      </Show>
+    </>
+  );
+}
+
+export default function SettingsDialog(props: {
+  user: UserInfo;
+  onSignOut: () => void;
+  onOpenStore: () => void;
+  onClose: () => void;
+}) {
+  const [page, setPage] = createSignal<PageId>("account");
+
+  onMount(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && props.onClose();
+    window.addEventListener("keydown", onKey);
+    onCleanup(() => window.removeEventListener("keydown", onKey));
+  });
+
+  return (
+    <div class="settings-screen" role="dialog" aria-modal="true" aria-label="Settings">
+      <nav class="settings-nav">
+        <div class="settings-nav-inner">
+          <For each={NAV}>
+            {(group) => (
+              <>
+                <h3 class="settings-nav-heading">{group.heading}</h3>
+                <For each={group.pages}>
+                  {(p) => (
+                    <button
+                      class="settings-nav-item"
+                      classList={{ active: page() === p.id }}
+                      onClick={() => setPage(p.id)}
+                    >
+                      {p.label}
+                    </button>
+                  )}
+                </For>
+                <div class="settings-nav-separator" />
+              </>
+            )}
+          </For>
+          <button class="settings-nav-item danger" onClick={props.onSignOut}>
+            Sign out
+          </button>
+        </div>
+      </nav>
+
+      <main class="settings-content">
+        <div class="settings-content-inner">
+          <Show when={page() === "account"}>
+            <SettingsPage title="My account">
+              <div class="account-card">
+                <span class="avatar large" style={{ background: avatarColor(props.user.user_id) }}>
+                  {initials(props.user.user_id.slice(1))}
+                </span>
+                <div>
+                  <strong>{props.user.user_id.slice(1).split(":")[0]}</strong>
+                  <div class="muted">{props.user.user_id}</div>
+                </div>
+              </div>
+              <dl class="account-details">
+                <dt>User ID</dt>
+                <dd>{props.user.user_id}</dd>
+                <dt>Device ID</dt>
+                <dd>{props.user.device_id}</dd>
+              </dl>
+              <button class="danger" onClick={props.onSignOut}>
+                Sign out
+              </button>
+            </SettingsPage>
+          </Show>
+
+          <Show when={page() === "rooms"}>
+            <SettingsPage title="Rooms & spaces">
+              <Toggle
+                title="Hide rooms that belong to a space"
+                description="The Rooms view (#) then only lists rooms outside your spaces, and its unread badge ignores them. Space rooms stay under their space icon."
+                checked={prefs().hideSpaceRooms}
+                onChange={(v) => setPref("hideSpaceRooms", v)}
+              />
+            </SettingsPage>
+          </Show>
+
+          <Show when={page() === "gifs"}>
+            <SettingsPage title="GIFs">
+              <GifSettings />
+            </SettingsPage>
+          </Show>
+
+          <Show when={page() === "about"}>
+            <SettingsPage title="About & updates">
+              <AboutSettings />
+            </SettingsPage>
+          </Show>
+
+          <Show when={page() === "stickers"}>
+            <SettingsPage title="Stickers & emoji">
+              <p class="muted">Browse, add and remove sticker and emoji packs.</p>
+              <button onClick={props.onOpenStore}>Open the pack store</button>
+            </SettingsPage>
+          </Show>
+        </div>
+
+        <button
+          class="settings-close"
+          title="Close (Esc)"
+          aria-label="Close settings"
+          onClick={props.onClose}
+        >
+          <span class="settings-close-circle">
+            <CloseIcon size={18} />
+          </span>
+          <span class="settings-close-label">ESC</span>
+        </button>
+      </main>
+    </div>
   );
 }
