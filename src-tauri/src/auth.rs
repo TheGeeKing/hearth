@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use matrix_sdk::{
-    Client,
+    Client, SqliteStoreConfig,
     authentication::oauth::{
         ClientRegistrationData,
         registration::{ApplicationType, ClientMetadata, Localized, OAuthGrantType},
@@ -99,7 +99,13 @@ async fn build_client(
             auto_enable_backups: true,
             ..Default::default()
         })
-        .sqlite_store(store, passphrase)
+        // The SDK opens several SQLite stores (state, crypto, event cache,
+        // media), each with a pool of 4 connections per CPU core and a 2 MiB
+        // page cache per connection. A desktop chat client doesn't need that.
+        .sqlite_store_with_config_and_cache_path(
+            SqliteStoreConfig::with_low_memory_config(store).passphrase(passphrase),
+            None::<&std::path::Path>,
+        )
         .handle_refresh_tokens()
         .build()
         .await?)

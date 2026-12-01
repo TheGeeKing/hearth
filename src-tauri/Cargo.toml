@@ -41,6 +41,12 @@ imagesize = "0.15.0"
 percent-encoding = "2"
 tauri-plugin-dialog = "2"
 
+# WebView2 COM bindings, to lower the webview's memory use while minimized.
+# Same versions as Tauri's own, so nothing extra is compiled.
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"
+
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
