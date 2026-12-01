@@ -30,7 +30,7 @@ export default function UpdateBanner() {
         {(s) => (
           <div class="banner" role="status">
             <span>
-              Installing the update{s().percent === null ? "…" : ` (${s().percent}%)`} Hearth will
+              Installing the update{s().percent === null ? "…" : ` (${s().percent}%).`} Hearth will
               restart when it finishes.
             </span>
           </div>
