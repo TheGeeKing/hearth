@@ -42,6 +42,8 @@ mime_guess = "2"
 imagesize = "0.15.0"
 percent-encoding = "2"
 tauri-plugin-dialog = "2"
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
 
 # WebView2 COM bindings, to lower the webview's memory use while minimized.
 # Same versions as Tauri's own, so nothing extra is compiled.

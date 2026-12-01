@@ -2,7 +2,9 @@ import { createSignal, Match, onCleanup, onMount, Switch } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
 import Chat from "./Chat";
 import Login from "./Login";
+import UpdateBanner from "./UpdateBanner";
 import { logout, restoreSession, type UserInfo } from "./lib/api";
+import { checkForUpdate } from "./lib/updater";
 // Bundled colour emoji, so emoji the OS font lacks still render.
 import "@fontsource/noto-color-emoji/emoji.css";
 import "./App.css";
@@ -30,6 +32,13 @@ function App() {
     );
     onCleanup(unlisten);
 
+    // Release builds only: the dev server has no signed update feed.
+    if (import.meta.env.PROD) {
+      void checkForUpdate(true);
+      const timer = setInterval(() => void checkForUpdate(true), 6 * 60 * 60 * 1000);
+      onCleanup(() => clearInterval(timer));
+    }
+
     try {
       const user = await restoreSession();
       setScreen(user ? { kind: "signed-in", user } : { kind: "signed-out" });
@@ -48,6 +57,8 @@ function App() {
   }
 
   return (
+    <>
+    <UpdateBanner />
     <Switch>
       <Match when={screen().kind === "loading"}>
         <main class="container">
@@ -61,6 +72,7 @@ function App() {
         {(user) => <Chat user={user()} onSignOut={signOut} />}
       </Match>
     </Switch>
+    </>
   );
 }
 

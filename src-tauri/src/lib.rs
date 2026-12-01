@@ -31,6 +31,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .on_window_event(webview_memory::on_window_event)
         // Serves Matrix media (decrypting it if needed) to <img> and friends.
         .register_asynchronous_uri_scheme_protocol("media", |ctx, request, responder| {
