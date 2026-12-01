@@ -216,7 +216,9 @@ export default function Message(props: {
                 props.actions.onOpenProfile(ev().sender, e.currentTarget)
               }
             >
-              {initials(displayName(ev()))}
+              <Show when={ev().sender_avatar} fallback={initials(displayName(ev()))}>
+                {(src) => <img class="avatar-fill" src={mediaUrl(src(), { thumb: 40 })} alt="" />}
+              </Show>
             </button>
           </Show>
           <div class="message-content">

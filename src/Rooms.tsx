@@ -14,6 +14,7 @@ import {
   type RoomSummary,
 } from "./lib/api";
 import { avatarColor, initials, normalizeUserId } from "./lib/format";
+import { RoomAvatar } from "./RoomList";
 import { Modal, useAction } from "./ui";
 
 export type RoomDialog = "start-chat" | "explore" | "new-room" | null;
@@ -26,9 +27,7 @@ export function InviteView(props: { room: RoomSummary; onDeclined: () => void })
 
   return (
     <section class="invite-view">
-      <span class="avatar large" style={{ background: avatarColor(props.room.room_id) }}>
-        {initials(props.room.name)}
-      </span>
+      <RoomAvatar room={props.room} class="avatar large" />
       <h2>{props.room.name}</h2>
       <p class="muted">
         <Show when={!info.loading} fallback="Loading invite…">

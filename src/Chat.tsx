@@ -31,6 +31,8 @@ import {
   type RoomSummary,
   type UserInfo,
   type Verification,
+  getUserProfile,
+  mediaUrl,
 } from "./lib/api";
 import { applyDiffs, type ListDiff } from "./lib/listDiff";
 import {
@@ -84,7 +86,12 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
     return matching.some((r) => r.is_invite || r.unread_notifications > 0 || r.marked_unread);
   }
 
+  const [ownAvatar, setOwnAvatar] = createSignal<string | null>(null);
+
   onMount(async () => {
+    getUserProfile(props.user.user_id, null)
+      .then((p) => setOwnAvatar(p.avatar))
+      .catch(() => {});
     // Listen before starting anything so no early event is missed.
     const unlisteners = await Promise.all([
       listen<ListDiff<RoomSummary>[]>("room-list", (e) => applyDiffs(setRooms, e.payload)),
@@ -176,7 +183,9 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
             title="Your profile"
             onClick={(e) => openProfile(props.user.user_id, e.currentTarget)}
           >
-            {initials(props.user.user_id.slice(1))}
+            <Show when={ownAvatar()} fallback={initials(props.user.user_id.slice(1))}>
+              {(src) => <img class="avatar-fill" src={mediaUrl(src(), { thumb: 32 })} alt="" />}
+            </Show>
           </button>
           <span class="user-panel-text" title={`${props.user.user_id} (${props.user.device_id})`}>
             <strong>{localpart(props.user.user_id)}</strong>

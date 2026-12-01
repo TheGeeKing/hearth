@@ -72,6 +72,8 @@ pub enum TimelineItemView {
         event_id: Option<String>,
         sender: String,
         sender_name: Option<String>,
+        /// JSON-encoded `MediaSource` of the sender's avatar, for `media://`.
+        sender_avatar: Option<String>,
         is_own: bool,
         timestamp: u64,
         content: ContentView,
@@ -113,6 +115,16 @@ pub fn timeline_item_view(item: &TimelineItem, own_user_id: &UserId) -> Timeline
 fn profile_name(profile: &TimelineDetails<matrix_sdk_ui::timeline::Profile>) -> Option<String> {
     match profile {
         TimelineDetails::Ready(profile) => profile.display_name.clone(),
+        _ => None,
+    }
+}
+
+fn profile_avatar(profile: &TimelineDetails<matrix_sdk_ui::timeline::Profile>) -> Option<String> {
+    match profile {
+        TimelineDetails::Ready(profile) => profile
+            .avatar_url
+            .clone()
+            .map(|url| source_json(&MediaSource::Plain(url))),
         _ => None,
     }
 }
@@ -164,6 +176,7 @@ fn event_view(id: String, ev: &EventTimelineItem, own_user_id: &UserId) -> Timel
         event_id: ev.event_id().map(|e| e.to_string()),
         sender: ev.sender().to_string(),
         sender_name: profile_name(ev.sender_profile()),
+        sender_avatar: profile_avatar(ev.sender_profile()),
         is_own: ev.is_own(),
         timestamp: u64::from(ev.timestamp().0),
         content,

@@ -1030,3 +1030,7 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 .profile-field textarea { resize: vertical; min-height: 3.5em; font: inherit; }
 .profile-message { margin-top: 0.75rem; background: var(--accent); color: #fff; }
 .profile-message:hover:not(:disabled) { background: var(--accent-hover); }
+
+/* Profile pictures fill their avatar circle. */
+.avatar { overflow: hidden; }
+.avatar-fill { width: 100%; height: 100%; object-fit: cover; display: block; }

@@ -89,6 +89,8 @@ export type TimelineItem =
       event_id: string | null;
       sender: string;
       sender_name: string | null;
+      /** JSON-encoded MediaSource of the sender's avatar (see `mediaUrl`). */
+      sender_avatar: string | null;
       is_own: boolean;
       timestamp: number;
       /** For media, `body` is the caption (often empty). */
