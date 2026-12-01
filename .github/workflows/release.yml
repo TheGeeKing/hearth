@@ -1,18 +1,37 @@
 name: Release
 
-# Push a tag like v0.1.0 (matching the version in tauri.conf.json) to publish.
+# release-please keeps a "release PR" open on main, driven by Conventional
+# Commits. Merging it bumps the version, tags vX.Y.Z and publishes the GitHub
+# release; the build job then attaches the signed installer and latest.json.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
-  release:
+  release-please:
+    runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.rp.outputs.release_created }}
+      tag_name: ${{ steps.rp.outputs.tag_name }}
+    steps:
+      - id: rp
+        uses: googleapis/release-please-action@v4
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  build:
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -29,9 +48,6 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: Hearth ${{ github.ref_name }}
-          releaseBody: See the assets below to download and install Hearth.
+          tagName: ${{ needs.release-please.outputs.tag_name }}
           releaseDraft: false
-          prerelease: false
           uploadUpdaterJson: true
