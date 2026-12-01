@@ -1,17 +1,26 @@
 import { createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { createStore } from "solid-js/store";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
+  deleteMessage,
   markRead,
+  mediaUrl,
   openRoom,
   paginateBack,
-  sendMessage,
+  saveMedia,
+  sendFiles,
+  toggleReaction,
   type EventItem,
+  type Media,
   type RoomSummary,
   type TimelineItem,
 } from "./lib/api";
 import { applyDiffs, type ListDiff } from "./lib/listDiff";
-import { avatarColor, formatDay, formatTime } from "./lib/format";
+import { formatDay } from "./lib/format";
+import Composer from "./Composer";
+import Message, { type MessageActions } from "./Message";
+import { Modal, useAction } from "./ui";
 
 type TimelineUpdate = { room_id: string; diffs: ListDiff<TimelineItem>[] };
 
@@ -28,6 +37,11 @@ export default function Timeline(props: {
   const [loadingOlder, setLoadingOlder] = createSignal(false);
   const [reachedStart, setReachedStart] = createSignal(false);
   const [error, setError] = createSignal("");
+  const [replyTo, setReplyTo] = createSignal<EventItem | null>(null);
+  const [editing, setEditing] = createSignal<EventItem | null>(null);
+  const [deleting, setDeleting] = createSignal<EventItem | null>(null);
+  const [viewing, setViewing] = createSignal<Media | null>(null);
+  const [dragging, setDragging] = createSignal(false);
   let scroller!: HTMLDivElement;
   let readTimer: number | undefined;
 
@@ -59,16 +73,56 @@ export default function Timeline(props: {
     readTimer = window.setTimeout(() => markRead(roomId).catch(() => {}), 1000);
   }
 
+  function report(task: Promise<unknown>) {
+    task.catch((e) => setError(String(e)));
+  }
+
+  const actions: MessageActions = {
+    onReply: (ev) => {
+      setEditing(null);
+      setReplyTo(ev);
+    },
+    onEdit: (ev) => {
+      setReplyTo(null);
+      setEditing(ev);
+    },
+    onDelete: (ev) => setDeleting(ev),
+    onReact: (ev, key) => ev.item_ref && report(toggleReaction(roomId, ev.item_ref, key)),
+    onOpenImage: (media) => setViewing(media),
+  };
+
+  function editLastOwnMessage() {
+    for (let i = items.length - 1; i >= 0; i--) {
+      const item = items[i];
+      if (item.type === "event" && item.is_own && item.can_edit) {
+        actions.onEdit(item);
+        return;
+      }
+    }
+  }
+
   onMount(async () => {
-    const unlisten = await listen<TimelineUpdate>("timeline", (e) => {
+    const unlistenTimeline = await listen<TimelineUpdate>("timeline", (e) => {
       if (e.payload.room_id !== roomId) return;
       applyDiffs(setItems, e.payload.diffs);
       if (items.some((i) => i.type === "timelineStart")) setReachedStart(true);
       scheduleMarkRead();
       requestAnimationFrame(maybeLoadOlder);
     });
+    // Files dragged from Explorer arrive as paths through Tauri, not the DOM.
+    const unlistenDrop = await getCurrentWebview().onDragDropEvent((e) => {
+      const { type } = e.payload;
+      if (type === "enter" || type === "over") setDragging(true);
+      else if (type === "leave") setDragging(false);
+      else if (type === "drop") {
+        setDragging(false);
+        const paths = e.payload.paths;
+        if (paths.length > 0) report(sendFiles(roomId, paths, replyTo()?.event_id ?? null));
+      }
+    });
     onCleanup(() => {
-      unlisten();
+      unlistenTimeline();
+      unlistenDrop();
       clearTimeout(readTimer);
     });
 
@@ -88,7 +142,7 @@ export default function Timeline(props: {
   }
 
   return (
-    <section class="timeline">
+    <section class="timeline" classList={{ dragging: dragging() }}>
       <header class="timeline-header">
         <h2>{props.room.name}</h2>
         <div class="header-actions">
@@ -108,7 +162,9 @@ export default function Timeline(props: {
             {(item, index) => (
               <Switch>
                 <Match when={item.type === "event" && item}>
-                  {(ev) => <Message event={ev()} showSender={startsGroup(index())} />}
+                  {(ev) => (
+                    <Message event={ev()} showSender={startsGroup(index())} actions={actions} />
+                  )}
                 </Match>
                 <Match when={item.type === "dateDivider" && item}>
                   {(d) => <div class="date-divider">{formatDay(d().timestamp)}</div>}
@@ -123,108 +179,86 @@ export default function Timeline(props: {
       </div>
 
       <Show when={error()}>
-        <p class="error pad">{error()}</p>
+        <p class="error pad" onClick={() => setError("")} title="Click to dismiss">
+          {error()}
+        </p>
       </Show>
 
-      <Composer roomId={roomId} onError={setError} />
+      <Composer
+        roomId={roomId}
+        replyTo={replyTo()}
+        editing={editing()}
+        onCancel={() => {
+          setReplyTo(null);
+          setEditing(null);
+        }}
+        onEditLast={editLastOwnMessage}
+        onError={setError}
+      />
+
+      <Show when={dragging()}>
+        <div class="drop-overlay">Drop to send to {props.room.name}</div>
+      </Show>
+      <Show when={deleting()}>
+        {(ev) => <DeleteDialog roomId={roomId} event={ev()} onClose={() => setDeleting(null)} />}
+      </Show>
+      <Show when={viewing()}>
+        {(media) => <ImageViewer media={media()} onClose={() => setViewing(null)} />}
+      </Show>
     </section>
   );
 }
 
-function Message(props: { event: EventItem; showSender: boolean }) {
-  const ev = () => props.event;
-  const name = () => ev().sender_name ?? ev().sender;
-  const kind = () => ev().content.kind;
+function DeleteDialog(props: { roomId: string; event: EventItem; onClose: () => void }) {
+  const { busy, error, run } = useAction();
+
+  async function remove() {
+    await run(() => deleteMessage(props.roomId, props.event.item_ref!));
+    if (!error()) props.onClose();
+  }
 
   return (
-    <Show
-      when={kind() !== "state"}
-      fallback={<div class="state-event">{ev().content.body}</div>}
-    >
-      <article class="message" classList={{ "group-start": props.showSender }}>
-        <Show when={props.showSender}>
-          <div class="message-meta">
-            <span class="sender" style={{ color: avatarColor(ev().sender) }} title={ev().sender}>
-              {name()}
-            </span>
-            <time>{formatTime(ev().timestamp)}</time>
-          </div>
-        </Show>
-        <div
-          class="message-body"
-          classList={{
-            muted: ["redacted", "utd", "other"].includes(kind()),
-            "is-notice": kind() === "notice",
-            pending: ev().send_state === "sending",
-            failed: ev().send_state === "failed",
-          }}
-          title={formatTime(ev().timestamp)}
-        >
-          <Switch fallback={ev().content.body}>
-            <Match when={kind() === "emote"}>
-              <em>* {name()} {ev().content.body}</em>
-            </Match>
-            <Match when={["image", "video", "audio", "file", "sticker"].includes(kind())}>
-              <span class="attachment">
-                [{kind()}] {ev().content.body}
-              </span>
-            </Match>
-          </Switch>
-          <Show when={ev().edited}>
-            <span class="muted small"> (edited)</span>
-          </Show>
-          <Show when={ev().send_state === "failed"}>
-            <span class="error small"> — not sent</span>
-          </Show>
-        </div>
-      </article>
-    </Show>
+    <Modal title="Delete message?" onClose={props.onClose}>
+      <p class="muted">It will be removed for everyone in the room.</p>
+      <Show when={error()}>
+        <p class="error small">{error()}</p>
+      </Show>
+      <div class="modal-actions">
+        <button class="link" onClick={props.onClose} disabled={busy()}>
+          Cancel
+        </button>
+        <button class="danger" onClick={remove} disabled={busy()}>
+          {busy() ? "Deleting…" : "Delete"}
+        </button>
+      </div>
+    </Modal>
   );
 }
 
-function Composer(props: { roomId: string; onError: (e: string) => void }) {
-  const [text, setText] = createSignal("");
-  let input!: HTMLTextAreaElement;
-
-  async function send() {
-    const body = text().trim();
-    if (!body) return;
-    setText("");
-    try {
-      await sendMessage(props.roomId, body);
-    } catch (e) {
-      props.onError(String(e));
-      setText(body);
-    }
-    input.focus();
-  }
-
-  onMount(() => input.focus());
-
+function ImageViewer(props: { media: Media; onClose: () => void }) {
+  const { busy, error, run } = useAction();
   return (
-    <form
-      class="composer"
-      onSubmit={(e) => {
-        e.preventDefault();
-        send();
-      }}
+    <div
+      class="lightbox"
+      onClick={(e) => e.target === e.currentTarget && props.onClose()}
+      onKeyDown={(e) => e.key === "Escape" && props.onClose()}
+      tabIndex={-1}
+      ref={(el) => queueMicrotask(() => el.focus())}
     >
-      <textarea
-        ref={input}
-        rows={1}
-        value={text()}
-        placeholder="Write a message… (Shift+Enter for a new line)"
-        onInput={(e) => setText(e.currentTarget.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-            e.preventDefault();
-            send();
-          }
-        }}
-      />
-      <button type="submit" disabled={!text().trim()}>
-        Send
-      </button>
-    </form>
+      <img src={mediaUrl(props.media.src, { mime: props.media.mime })} alt={props.media.filename} />
+      <div class="lightbox-bar">
+        <span class="small">{props.media.filename}</span>
+        <Show when={error()}>
+          <span class="error small">{error()}</span>
+        </Show>
+        <button
+          disabled={busy()}
+          onClick={() => run(() => saveMedia(props.media.src, props.media.filename))}
+        >
+          {busy() ? "Saving…" : "Save"}
+        </button>
+        <button onClick={props.onClose}>Close</button>
+      </div>
+    </div>
   );
 }

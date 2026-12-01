@@ -1,0 +1,341 @@
+//! Media: the `media://` protocol that serves (and decrypts) images and files
+//! to the webview, saving files to disk, and sending attachments.
+//!
+//! The frontend builds URLs as `convertFileSrc(<MediaSource JSON>, "media")`,
+//! plus an optional query: `thumb=1` asks for a server-side thumbnail and
+//! `mime=<type>` sets the response content type.
+
+use std::path::{Path, PathBuf};
+
+use matrix_sdk::{
+    Client,
+    attachment::{AttachmentInfo, BaseFileInfo, BaseImageInfo},
+    media::{MediaFormat, MediaRequestParameters, MediaThumbnailSettings},
+    ruma::{EventId, UInt, events::room::MediaSource},
+};
+use matrix_sdk_ui::timeline::{AttachmentConfig, AttachmentSource, Timeline};
+use mime::Mime;
+use percent_encoding::percent_decode_str;
+use tauri::{
+    AppHandle, Manager, State,
+    http::{Request, Response, StatusCode, header},
+    ipc::InvokeBody,
+};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_opener::OpenerExt;
+
+use crate::{
+    auth::AppState,
+    rooms::{ChatState, timeline_for},
+};
+
+type CmdResult<T> = Result<T, String>;
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+/// Size requested for server-side image thumbnails.
+const THUMBNAIL_SIZE: (u32, u32) = (800, 600);
+
+async fn current_client(app: &AppHandle) -> Option<Client> {
+    app.state::<AppState>().client.lock().await.clone()
+}
+
+async fn fetch(
+    client: &Client,
+    source: MediaSource,
+    thumbnail: bool,
+) -> matrix_sdk::Result<Vec<u8>> {
+    // Encrypted media can't be thumbnailed by the server.
+    let format = match (&source, thumbnail) {
+        (MediaSource::Plain(_), true) => MediaFormat::Thumbnail(MediaThumbnailSettings::new(
+            UInt::from(THUMBNAIL_SIZE.0),
+            UInt::from(THUMBNAIL_SIZE.1),
+        )),
+        _ => MediaFormat::File,
+    };
+    let request = MediaRequestParameters {
+        source: source.clone(),
+        format,
+    };
+    match client.media().get_media_content(&request, true).await {
+        Ok(bytes) => Ok(bytes),
+        // Some servers can't thumbnail some formats: fall back to the file.
+        Err(_) if matches!(request.format, MediaFormat::Thumbnail(_)) => {
+            let request = MediaRequestParameters {
+                source,
+                format: MediaFormat::File,
+            };
+            client.media().get_media_content(&request, true).await
+        }
+        Err(e) => Err(e),
+    }
+}
+
+fn text_response(status: StatusCode, message: &str) -> Response<Vec<u8>> {
+    Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, "text/plain")
+        .body(message.as_bytes().to_vec())
+        .unwrap_or_default()
+}
+
+/// Handler for the `media://` URI scheme.
+pub async fn serve(app: AppHandle, request: Request<Vec<u8>>) -> Response<Vec<u8>> {
+    let uri = request.uri();
+    let path = uri.path().trim_start_matches('/');
+    let json = percent_decode_str(path).decode_utf8_lossy();
+    let Ok(source) = serde_json::from_str::<MediaSource>(&json) else {
+        return text_response(StatusCode::BAD_REQUEST, "invalid media source");
+    };
+
+    let mut thumbnail = false;
+    let mut mime = None;
+    for pair in uri.query().unwrap_or_default().split('&') {
+        match pair.split_once('=') {
+            Some(("thumb", "1")) => thumbnail = true,
+            Some(("mime", value)) => {
+                mime = Some(percent_decode_str(value).decode_utf8_lossy().into_owned())
+            }
+            _ => {}
+        }
+    }
+
+    let Some(client) = current_client(&app).await else {
+        return text_response(StatusCode::UNAUTHORIZED, "not signed in");
+    };
+    match fetch(&client, source, thumbnail).await {
+        Ok(bytes) => Response::builder()
+            .header(
+                header::CONTENT_TYPE,
+                mime.unwrap_or_else(|| "application/octet-stream".to_owned()),
+            )
+            // Matrix media never changes for a given source.
+            .header(
+                header::CACHE_CONTROL,
+                "private, max-age=31536000, immutable",
+            )
+            .body(bytes)
+            .unwrap_or_default(),
+        Err(e) => {
+            tracing::warn!("media download failed: {e}");
+            text_response(StatusCode::BAD_GATEWAY, "download failed")
+        }
+    }
+}
+
+/// Keep a safe file name: no path separators or characters Windows rejects.
+fn sanitize_filename(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| {
+            if r#"<>:"/\|?*"#.contains(c) || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let cleaned = cleaned.trim().trim_matches('.').to_owned();
+    if cleaned.is_empty() {
+        "download".to_owned()
+    } else {
+        cleaned
+    }
+}
+
+/// `name.ext`, or `name (1).ext`, ... if that file already exists.
+fn unique_path(dir: &Path, filename: &str) -> PathBuf {
+    let candidate = dir.join(filename);
+    if !candidate.exists() {
+        return candidate;
+    }
+    let path = Path::new(filename);
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(filename);
+    let ext = path.extension().and_then(|e| e.to_str());
+    (1..)
+        .map(|n| match ext {
+            Some(ext) => dir.join(format!("{stem} ({n}).{ext}")),
+            None => dir.join(format!("{stem} ({n})")),
+        })
+        .find(|p| !p.exists())
+        .expect("an unused file name exists")
+}
+
+/// Download a file into the Downloads folder and show it in Explorer.
+/// Returns the saved path.
+#[tauri::command]
+pub async fn save_media(app: AppHandle, src: String, filename: String) -> CmdResult<String> {
+    let source: MediaSource = serde_json::from_str(&src).map_err(err)?;
+    let client = current_client(&app).await.ok_or("Not signed in")?;
+    let bytes = fetch(&client, source, false)
+        .await
+        .map_err(|e| format!("Download failed: {e}"))?;
+
+    let dir = app.path().download_dir().map_err(err)?;
+    let path = unique_path(&dir, &sanitize_filename(&filename));
+    tokio::fs::write(&path, bytes).await.map_err(err)?;
+    let _ = app.opener().reveal_item_in_dir(&path);
+    Ok(path.to_string_lossy().into_owned())
+}
+
+// ---------------------------------------------------------------------------
+// Sending
+// ---------------------------------------------------------------------------
+
+/// Image dimensions and file size, so other clients can lay out the image
+/// before it has downloaded.
+fn attachment_info(
+    mime: &Mime,
+    size: usize,
+    dims: Option<imagesize::ImageSize>,
+) -> Option<AttachmentInfo> {
+    let size = UInt::try_from(size as u64).ok();
+    if mime.type_() == mime::IMAGE {
+        let dims = dims?;
+        return Some(AttachmentInfo::Image(BaseImageInfo {
+            width: UInt::try_from(dims.width as u64).ok(),
+            height: UInt::try_from(dims.height as u64).ok(),
+            size,
+            ..Default::default()
+        }));
+    }
+    if mime.type_() == mime::VIDEO || mime.type_() == mime::AUDIO {
+        return None;
+    }
+    Some(AttachmentInfo::File(BaseFileInfo { size }))
+}
+
+async fn send(
+    timeline: &Timeline,
+    source: AttachmentSource,
+    mime: Mime,
+    info: Option<AttachmentInfo>,
+    reply_to: Option<&str>,
+) -> CmdResult<()> {
+    let in_reply_to = reply_to.map(EventId::parse).transpose().map_err(err)?;
+    let config = AttachmentConfig {
+        info,
+        in_reply_to,
+        ..Default::default()
+    };
+    timeline
+        .send_attachment(source, mime, config)
+        .await
+        .map_err(|e| format!("Could not send the file: {e}"))
+}
+
+async fn send_path(timeline: &Timeline, path: &Path, reply_to: Option<&str>) -> CmdResult<()> {
+    let mime = mime_guess::from_path(path).first_or_octet_stream();
+    let size = tokio::fs::metadata(path).await.map_err(err)?.len() as usize;
+    let dims = if mime.type_() == mime::IMAGE {
+        imagesize::size(path).ok()
+    } else {
+        None
+    };
+    let info = attachment_info(&mime, size, dims);
+    send(
+        timeline,
+        AttachmentSource::File(path.to_owned()),
+        mime,
+        info,
+        reply_to,
+    )
+    .await
+}
+
+/// Send files from disk (the frontend's drag-and-drop gives paths).
+#[tauri::command]
+pub async fn send_files(
+    chat: State<'_, ChatState>,
+    room_id: String,
+    paths: Vec<String>,
+    reply_to: Option<String>,
+) -> CmdResult<()> {
+    let timeline = timeline_for(&chat, &room_id).await?;
+    for path in paths {
+        send_path(&timeline, Path::new(&path), reply_to.as_deref()).await?;
+    }
+    Ok(())
+}
+
+/// Open the system file picker and send the chosen files.
+#[tauri::command]
+pub async fn pick_and_send_files(
+    app: AppHandle,
+    chat: State<'_, ChatState>,
+    room_id: String,
+    reply_to: Option<String>,
+) -> CmdResult<()> {
+    let timeline = timeline_for(&chat, &room_id).await?;
+    let picked =
+        tauri::async_runtime::spawn_blocking(move || app.dialog().file().blocking_pick_files())
+            .await
+            .map_err(err)?;
+    for file in picked.unwrap_or_default() {
+        let path = file.into_path().map_err(err)?;
+        send_path(&timeline, &path, reply_to.as_deref()).await?;
+    }
+    Ok(())
+}
+
+fn header_value(request: &tauri::ipc::Request<'_>, name: &str) -> Option<String> {
+    let value = request.headers().get(name)?.to_str().ok()?;
+    Some(percent_decode_str(value).decode_utf8_lossy().into_owned())
+}
+
+/// Send raw bytes (pasted images). The body is the file; headers carry
+/// `x-room-id`, `x-filename`, `x-mime` and optionally `x-reply-to`, all
+/// percent-encoded.
+#[tauri::command]
+pub async fn send_file_bytes(
+    chat: State<'_, ChatState>,
+    request: tauri::ipc::Request<'_>,
+) -> CmdResult<()> {
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Expected raw file bytes".into());
+    };
+    let room_id = header_value(&request, "x-room-id").ok_or("Missing room")?;
+    let filename =
+        header_value(&request, "x-filename").unwrap_or_else(|| "pasted-image.png".into());
+    let mime: Mime = header_value(&request, "x-mime")
+        .and_then(|m| m.parse().ok())
+        .unwrap_or(mime::APPLICATION_OCTET_STREAM);
+    let reply_to = header_value(&request, "x-reply-to");
+
+    let dims = if mime.type_() == mime::IMAGE {
+        imagesize::blob_size(bytes).ok()
+    } else {
+        None
+    };
+    let info = attachment_info(&mime, bytes.len(), dims);
+    let timeline = timeline_for(&chat, &room_id).await?;
+    let source = AttachmentSource::Data {
+        bytes: bytes.clone(),
+        filename,
+    };
+    send(&timeline, source, mime, info, reply_to.as_deref()).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitizes_file_names() {
+        assert_eq!(sanitize_filename("a/b\\c:d.png"), "a_b_c_d.png");
+        assert_eq!(sanitize_filename("  ..  "), "download");
+        assert_eq!(sanitize_filename("report.pdf"), "report.pdf");
+    }
+
+    #[test]
+    fn media_source_round_trips_through_json() {
+        let json = r#"{"url":"mxc://example.org/abc"}"#;
+        let source: MediaSource = serde_json::from_str(json).unwrap();
+        assert!(matches!(source, MediaSource::Plain(_)));
+    }
+}

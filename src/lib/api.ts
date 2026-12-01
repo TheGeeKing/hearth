@@ -1,5 +1,5 @@
 // Typed wrappers around the Rust commands in src-tauri/src/auth.rs.
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 
 export type HomeserverInfo = {
   homeserver: string;
@@ -53,18 +53,45 @@ export type ContentKind =
   | "state"
   | "other";
 
+export type Media = {
+  /** JSON-encoded MediaSource, passed back as-is to `media://` and saveMedia. */
+  src: string;
+  thumb: string | null;
+  mime: string | null;
+  filename: string;
+  size: number | null;
+  width: number | null;
+  height: number | null;
+};
+
+export type Reaction = { key: string; count: number; senders: string[]; mine: boolean };
+
+export type ReplyPreview = {
+  event_id: string;
+  sender: string | null;
+  sender_name: string | null;
+  body: string | null;
+};
+
 export type TimelineItem =
   | {
       type: "event";
       id: string;
+      /** What edit/delete/react take: event ID, or transaction ID while sending. */
+      item_ref: string | null;
       event_id: string | null;
       sender: string;
       sender_name: string | null;
       is_own: boolean;
       timestamp: number;
-      content: { kind: ContentKind; body: string };
+      /** For media, `body` is the caption (often empty). */
+      content: { kind: ContentKind; body: string; media: Media | null };
       edited: boolean;
       send_state: "sending" | "failed" | "sent" | null;
+      reactions: Reaction[];
+      in_reply_to: ReplyPreview | null;
+      can_edit: boolean;
+      can_reply: boolean;
     }
   | { type: "dateDivider"; id: string; timestamp: number }
   | { type: "readMarker"; id: string }
@@ -79,10 +106,52 @@ export const openRoom = (roomId: string) => invoke<void>("open_room", { roomId }
 /** Resolves to true once the start of the room has been reached. */
 export const paginateBack = (roomId: string) => invoke<boolean>("paginate_back", { roomId });
 
-export const sendMessage = (roomId: string, body: string) =>
-  invoke<void>("send_message", { roomId, body });
+export const sendMessage = (roomId: string, body: string, replyTo: string | null = null) =>
+  invoke<void>("send_message", { roomId, body, replyTo });
 
 export const markRead = (roomId: string) => invoke<void>("mark_read", { roomId });
+
+export const editMessage = (roomId: string, itemRef: string, body: string) =>
+  invoke<void>("edit_message", { roomId, itemRef, body });
+
+export const deleteMessage = (roomId: string, itemRef: string) =>
+  invoke<void>("delete_message", { roomId, itemRef });
+
+export const toggleReaction = (roomId: string, itemRef: string, key: string) =>
+  invoke<void>("toggle_reaction", { roomId, itemRef, key });
+
+// --- Media (src-tauri/src/media.rs) ---
+
+/** URL for <img>/<video>/<audio>; `thumb` asks the server for a smaller image. */
+export function mediaUrl(src: string, opts: { thumb?: boolean; mime?: string | null } = {}) {
+  const query = new URLSearchParams();
+  if (opts.thumb) query.set("thumb", "1");
+  if (opts.mime) query.set("mime", opts.mime);
+  const qs = query.toString();
+  return convertFileSrc(src, "media") + (qs ? `?${qs}` : "");
+}
+
+/** Saves into Downloads and reveals the file. Resolves to the saved path. */
+export const saveMedia = (src: string, filename: string) =>
+  invoke<string>("save_media", { src, filename });
+
+export const sendFiles = (roomId: string, paths: string[], replyTo: string | null = null) =>
+  invoke<void>("send_files", { roomId, paths, replyTo });
+
+export const pickAndSendFiles = (roomId: string, replyTo: string | null = null) =>
+  invoke<void>("pick_and_send_files", { roomId, replyTo });
+
+/** Send in-memory data (e.g. a pasted image) as a raw IPC body. */
+export async function sendFileBytes(roomId: string, file: File, replyTo: string | null = null) {
+  const headers: Record<string, string> = {
+    "x-room-id": encodeURIComponent(roomId),
+    "x-filename": encodeURIComponent(file.name || "pasted-image.png"),
+    "x-mime": encodeURIComponent(file.type || "application/octet-stream"),
+  };
+  if (replyTo) headers["x-reply-to"] = encodeURIComponent(replyTo);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  return invoke<void>("send_file_bytes", bytes, { headers });
+}
 
 // --- Encryption (src-tauri/src/crypto.rs) ---
 

@@ -9,26 +9,29 @@ use std::sync::Arc;
 use futures_util::{StreamExt, pin_mut};
 use matrix_sdk::{
     Room, RoomState,
+    room::edit::EditedContent,
     ruma::{
-        OwnedRoomId, RoomId,
+        EventId, OwnedRoomId, RoomId,
         api::client::receipt::create_receipt::v3::ReceiptType,
-        events::room::message::{MessageType, RoomMessageEventContent},
+        events::room::message::{
+            MessageType, RoomMessageEventContent, RoomMessageEventContentWithoutRelation,
+        },
     },
 };
 use matrix_sdk_ui::{
     room_list_service::{RoomListService, filters::new_filter_non_left},
     sync_service::SyncService,
-    timeline::{
-        EventSendState, EventTimelineItem, MembershipChange, MsgLikeKind, RoomExt,
-        RoomMembershipChange, Timeline, TimelineDetails, TimelineItem, TimelineItemContent,
-        VirtualTimelineItem,
-    },
+    timeline::{RoomExt, Timeline, TimelineEventItemId},
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State, async_runtime::JoinHandle};
 use tokio::sync::Mutex;
 
-use crate::{auth::AppState, diff::ListDiff};
+use crate::{
+    auth::AppState,
+    diff::ListDiff,
+    timeline_view::{TimelineItemView, timeline_item_view},
+};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -111,149 +114,6 @@ impl RoomSummary {
     }
 }
 
-#[derive(Serialize)]
-pub struct ContentView {
-    /// text | notice | emote | image | video | audio | file | sticker |
-    /// redacted | utd | state | other
-    kind: &'static str,
-    body: String,
-}
-
-impl ContentView {
-    fn new(kind: &'static str, body: impl Into<String>) -> Self {
-        Self {
-            kind,
-            body: body.into(),
-        }
-    }
-}
-
-#[derive(Serialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum TimelineItemView {
-    Event {
-        id: String,
-        event_id: Option<String>,
-        sender: String,
-        sender_name: Option<String>,
-        is_own: bool,
-        timestamp: u64,
-        content: ContentView,
-        edited: bool,
-        /// "sending" | "failed" | "sent" for local echoes, null for remote events.
-        send_state: Option<&'static str>,
-    },
-    DateDivider {
-        id: String,
-        timestamp: u64,
-    },
-    ReadMarker {
-        id: String,
-    },
-    TimelineStart {
-        id: String,
-    },
-}
-
-fn timeline_item_view(item: &TimelineItem) -> TimelineItemView {
-    let id = item.unique_id().0.clone();
-    if let Some(ev) = item.as_event() {
-        return event_view(id, ev);
-    }
-    match item.as_virtual() {
-        Some(VirtualTimelineItem::DateDivider(ts)) => TimelineItemView::DateDivider {
-            id,
-            timestamp: u64::from(ts.0),
-        },
-        Some(VirtualTimelineItem::ReadMarker) => TimelineItemView::ReadMarker { id },
-        _ => TimelineItemView::TimelineStart { id },
-    }
-}
-
-fn event_view(id: String, ev: &EventTimelineItem) -> TimelineItemView {
-    let sender_name = match ev.sender_profile() {
-        TimelineDetails::Ready(profile) => profile.display_name.clone(),
-        _ => None,
-    };
-    let send_state = ev.send_state().map(|state| match state {
-        EventSendState::NotSentYet { .. } => "sending",
-        EventSendState::SendingFailed { .. } => "failed",
-        EventSendState::Sent { .. } => "sent",
-    });
-    let (content, edited) = content_view(ev.content());
-    TimelineItemView::Event {
-        id,
-        event_id: ev.event_id().map(|e| e.to_string()),
-        sender: ev.sender().to_string(),
-        sender_name,
-        is_own: ev.is_own(),
-        timestamp: u64::from(ev.timestamp().0),
-        content,
-        edited,
-        send_state,
-    }
-}
-
-fn content_view(content: &TimelineItemContent) -> (ContentView, bool) {
-    let view = match content {
-        TimelineItemContent::MsgLike(msg_like) => match &msg_like.kind {
-            MsgLikeKind::Message(msg) => {
-                let kind = match msg.msgtype() {
-                    MessageType::Text(_) => "text",
-                    MessageType::Notice(_) => "notice",
-                    MessageType::Emote(_) => "emote",
-                    MessageType::Image(_) => "image",
-                    MessageType::Video(_) => "video",
-                    MessageType::Audio(_) => "audio",
-                    MessageType::File(_) => "file",
-                    _ => "other",
-                };
-                return (ContentView::new(kind, msg.body()), msg.is_edited());
-            }
-            MsgLikeKind::Sticker(sticker) => ContentView::new("sticker", &sticker.content().body),
-            MsgLikeKind::Redacted => ContentView::new("redacted", "Message deleted"),
-            MsgLikeKind::UnableToDecrypt(_) => {
-                ContentView::new("utd", "Unable to decrypt this message")
-            }
-            MsgLikeKind::Poll(_) => ContentView::new("other", "Poll (not supported yet)"),
-            _ => ContentView::new("other", "Unsupported message"),
-        },
-        TimelineItemContent::MembershipChange(change) => {
-            ContentView::new("state", membership_text(change))
-        }
-        TimelineItemContent::ProfileChange(change) => ContentView::new(
-            "state",
-            format!("{} changed their profile", change.user_id()),
-        ),
-        TimelineItemContent::OtherState(state) => ContentView::new(
-            "state",
-            format!("Room setting changed ({})", state.content().event_type()),
-        ),
-        _ => ContentView::new("other", "Unsupported event"),
-    };
-    (view, false)
-}
-
-fn membership_text(change: &RoomMembershipChange) -> String {
-    let who = change
-        .display_name()
-        .unwrap_or_else(|| change.user_id().to_string());
-    let what = match change.change() {
-        Some(MembershipChange::Joined | MembershipChange::InvitationAccepted) => "joined the room",
-        Some(MembershipChange::Left) => "left the room",
-        Some(MembershipChange::Invited) => "was invited",
-        Some(MembershipChange::Kicked) => "was removed",
-        Some(MembershipChange::Banned) => "was banned",
-        Some(MembershipChange::KickedAndBanned) => "was removed and banned",
-        Some(MembershipChange::Unbanned) => "was unbanned",
-        Some(MembershipChange::InvitationRejected) => "declined the invitation",
-        Some(MembershipChange::InvitationRevoked) => "is no longer invited",
-        Some(MembershipChange::Knocked) => "asked to join",
-        _ => "changed membership",
-    };
-    format!("{who} {what}")
-}
-
 #[derive(Serialize, Clone)]
 struct TimelineUpdate<'a> {
     room_id: &'a str,
@@ -288,9 +148,10 @@ async fn room_list_task(app: AppHandle, rooms: Arc<RoomListService>) {
 async fn timeline_task(app: AppHandle, room_id: OwnedRoomId, timeline: Arc<Timeline>) {
     let (items, stream) = timeline.subscribe().await;
     let room_id = room_id.to_string();
+    let me = timeline.room().own_user_id().to_owned();
 
     let initial = [ListDiff::Reset {
-        values: items.iter().map(|i| timeline_item_view(i)).collect(),
+        values: items.iter().map(|i| timeline_item_view(i, &me)).collect(),
     }];
     let _ = app.emit(
         "timeline",
@@ -304,7 +165,7 @@ async fn timeline_task(app: AppHandle, room_id: OwnedRoomId, timeline: Arc<Timel
     while let Some(diffs) = stream.next().await {
         let diffs: Vec<_> = diffs
             .into_iter()
-            .map(|d| ListDiff::map(d, |i| timeline_item_view(&i)))
+            .map(|d| ListDiff::map(d, |i| timeline_item_view(&i, &me)))
             .collect();
         let _ = app.emit(
             "timeline",
@@ -424,23 +285,101 @@ pub async fn paginate_back(chat: State<'_, ChatState>, room_id: String) -> CmdRe
         .map_err(err)
 }
 
-/// Send a text message (Markdown is converted to formatted text).
+/// Send a text message (Markdown is converted to formatted text), optionally
+/// as a reply to the event `reply_to`.
 #[tauri::command]
 pub async fn send_message(
     chat: State<'_, ChatState>,
     room_id: String,
     body: String,
+    reply_to: Option<String>,
 ) -> CmdResult<()> {
     let body = body.trim();
     if body.is_empty() {
         return Ok(());
     }
     let timeline = open_timeline(&chat, &room_id).await?;
+    match reply_to {
+        Some(event_id) => {
+            let event_id = EventId::parse(&event_id).map_err(err)?;
+            let content =
+                RoomMessageEventContentWithoutRelation::new(MessageType::text_markdown(body));
+            timeline.send_reply(content, event_id).await.map_err(err)?;
+        }
+        None => {
+            timeline
+                .send(RoomMessageEventContent::text_markdown(body).into())
+                .await
+                .map_err(err)?;
+        }
+    }
+    Ok(())
+}
+
+/// `item_ref` from the view: an event ID (`$...`), or a transaction ID for a
+/// local echo that hasn't been sent yet.
+fn item_id(item_ref: &str) -> CmdResult<TimelineEventItemId> {
+    if item_ref.starts_with('$') {
+        Ok(TimelineEventItemId::EventId(
+            EventId::parse(item_ref).map_err(err)?,
+        ))
+    } else {
+        Ok(TimelineEventItemId::TransactionId(item_ref.into()))
+    }
+}
+
+/// Replace the text of one of our messages.
+#[tauri::command]
+pub async fn edit_message(
+    chat: State<'_, ChatState>,
+    room_id: String,
+    item_ref: String,
+    body: String,
+) -> CmdResult<()> {
+    let body = body.trim();
+    if body.is_empty() {
+        return Err("A message can't be empty".into());
+    }
+    let timeline = open_timeline(&chat, &room_id).await?;
+    let content = RoomMessageEventContentWithoutRelation::new(MessageType::text_markdown(body));
     timeline
-        .send(RoomMessageEventContent::text_markdown(body).into())
+        .edit(&item_id(&item_ref)?, EditedContent::RoomMessage(content))
+        .await
+        .map_err(err)
+}
+
+/// Delete (redact) a message, or cancel it if it hasn't been sent yet.
+#[tauri::command]
+pub async fn delete_message(
+    chat: State<'_, ChatState>,
+    room_id: String,
+    item_ref: String,
+) -> CmdResult<()> {
+    let timeline = open_timeline(&chat, &room_id).await?;
+    timeline
+        .redact(&item_id(&item_ref)?, None)
+        .await
+        .map_err(err)
+}
+
+/// Add our reaction with this key, or remove it if already there.
+#[tauri::command]
+pub async fn toggle_reaction(
+    chat: State<'_, ChatState>,
+    room_id: String,
+    item_ref: String,
+    key: String,
+) -> CmdResult<()> {
+    let timeline = open_timeline(&chat, &room_id).await?;
+    timeline
+        .toggle_reaction(&item_id(&item_ref)?, &key)
         .await
         .map_err(err)?;
     Ok(())
+}
+
+pub(crate) async fn timeline_for(chat: &ChatState, room_id: &str) -> CmdResult<Arc<Timeline>> {
+    open_timeline(chat, room_id).await
 }
 
 /// Mark the open room as read up to its latest event.

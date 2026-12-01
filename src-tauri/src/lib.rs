@@ -1,9 +1,11 @@
 mod auth;
 mod crypto;
 mod diff;
+mod media;
 mod membership;
 mod rooms;
 mod session;
+mod timeline_view;
 
 #[cfg(test)]
 mod tests {
@@ -58,6 +60,14 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        // Serves Matrix media (decrypting it if needed) to <img> and friends.
+        .register_asynchronous_uri_scheme_protocol("media", |ctx, request, responder| {
+            let app = ctx.app_handle().clone();
+            tauri::async_runtime::spawn(async move {
+                responder.respond(media::serve(app, request).await);
+            });
+        })
         .manage(auth::AppState::default())
         .manage(rooms::ChatState::default())
         .manage(crypto::CryptoState::default())
@@ -72,6 +82,13 @@ pub fn run() {
             rooms::paginate_back,
             rooms::send_message,
             rooms::mark_read,
+            rooms::edit_message,
+            rooms::delete_message,
+            rooms::toggle_reaction,
+            media::save_media,
+            media::send_files,
+            media::pick_and_send_files,
+            media::send_file_bytes,
             crypto::start_encryption,
             crypto::verify_this_device,
             crypto::accept_verification,

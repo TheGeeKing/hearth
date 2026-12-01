@@ -35,6 +35,11 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 rand = "0.10.4"
 eyeball-im = "0.9"
 futures-util = "0.3"
+mime = "0.3"
+mime_guess = "2"
+imagesize = "0.15.0"
+percent-encoding = "2"
+tauri-plugin-dialog = "2"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
