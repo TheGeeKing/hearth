@@ -31,7 +31,7 @@ matrix-sdk-ui = "0.20.0"
 anyhow = "1.0.105"
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 tracing = "0.1.44"
-tracing-subscriber = "0.3.23"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 rand = "0.10.4"
 eyeball-im = "0.9"
 futures-util = "0.3"

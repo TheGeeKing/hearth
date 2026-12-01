@@ -39,9 +39,20 @@ mod tests {
     }
 }
 
+/// Default log level `info`, minus the per-event "unable to decrypt" warnings
+/// that flood the terminal until key backup is set up. `RUST_LOG` overrides.
+fn init_logging() {
+    use tracing_subscriber::EnvFilter;
+    const DEFAULT_FILTER: &str =
+        "info,matrix_sdk_crypto::machine=error,matrix_sdk::event_cache::redecryptor=error";
+    let filter =
+        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(DEFAULT_FILTER));
+    tracing_subscriber::fmt().with_env_filter(filter).init();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tracing_subscriber::fmt::init();
+    init_logging();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
