@@ -135,8 +135,8 @@ impl RoomSummary {
             unread_mentions: room.num_unread_mentions(),
             marked_unread: room.is_marked_unread(),
             last_activity: room.latest_event_timestamp().map(|ts| u64::from(ts.0)),
-            avatar: room
-                .avatar_url()
+            avatar: avatar_url(room)
+                .await
                 .and_then(|url| serde_json::to_string(&MediaSource::Plain(url)).ok()),
             children: if room.is_space() {
                 space_children(room).await
@@ -145,6 +145,19 @@ impl RoomSummary {
             },
         }
     }
+}
+
+/// The room avatar, or for a DM without one, the other person's avatar.
+async fn avatar_url(room: &Room) -> Option<matrix_sdk::ruma::OwnedMxcUri> {
+    if let Some(url) = room.avatar_url() {
+        return Some(url);
+    }
+    if room.direct_targets_length() == 0 {
+        return None;
+    }
+    let user_id = OwnedUserId::try_from(dm_user(room)?).ok()?;
+    let member = room.get_member_no_sync(&user_id).await.ok()??;
+    member.avatar_url().map(|url| url.to_owned())
 }
 
 fn dm_user(room: &Room) -> Option<String> {
