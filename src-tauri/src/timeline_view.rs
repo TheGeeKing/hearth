@@ -1,12 +1,16 @@
 //! What the frontend sees of a timeline item.
 
 use matrix_sdk::ruma::{
-    UserId,
-    events::room::{MediaSource, message::MessageType},
+    Int, UserId,
+    events::{
+        StateEventContentChange,
+        room::{MediaSource, message::MessageType},
+    },
 };
 use matrix_sdk_ui::timeline::{
-    EventSendState, EventTimelineItem, MembershipChange, MsgLikeKind, RoomMembershipChange,
-    TimelineDetails, TimelineEventItemId, TimelineItem, TimelineItemContent, VirtualTimelineItem,
+    AnyOtherStateEventContentChange, EventSendState, EventTimelineItem, MembershipChange,
+    MsgLikeKind, RoomMembershipChange, TimelineDetails, TimelineEventItemId, TimelineItem,
+    TimelineItemContent, VirtualTimelineItem,
 };
 use serde::Serialize;
 
@@ -307,7 +311,12 @@ fn event_view(id: String, ev: &EventTimelineItem, own_user_id: &UserId) -> Timel
         _ => None,
     };
 
-    let (content, edited) = content_view(ev.content());
+    let (mut content, edited) = content_view(ev.content());
+    if let TimelineItemContent::OtherState(state) = ev.content()
+        && let Some(text) = rank_change_text(state.content(), &actor_name(ev))
+    {
+        content = ContentView::new("state", text);
+    }
     let (mentions, mentions_me) = mentions_of(ev.content(), own_user_id);
     TimelineItemView::Event {
         id,
@@ -329,6 +338,67 @@ fn event_view(id: String, ev: &EventTimelineItem, own_user_id: &UserId) -> Timel
         mentions,
         mentions_me: mentions_me && !ev.is_own(),
     }
+}
+
+/// Who did it: their display name, else their user ID without the server.
+fn actor_name(ev: &EventTimelineItem) -> String {
+    profile_name(ev.sender_profile()).unwrap_or_else(|| ev.sender().localpart().to_owned())
+}
+
+/// Name of a power level, the way the profile card offers them.
+fn rank_name(level: Int) -> String {
+    match i64::from(level) {
+        -1 => "Muted".to_owned(),
+        0 => "Default".to_owned(),
+        50 => "Moderator".to_owned(),
+        100 => "Admin".to_owned(),
+        n => format!("Custom ({n})"),
+    }
+}
+
+/// "A changed the rank of B from Default to Muted", one sentence per person
+/// whose power level differs from the previous state. `None` for any other
+/// state event, and for a power levels change that moved no one.
+fn rank_change_text(content: &AnyOtherStateEventContentChange, actor: &str) -> Option<String> {
+    let AnyOtherStateEventContentChange::RoomPowerLevels(StateEventContentChange::Original {
+        content,
+        prev_content,
+    }) = content
+    else {
+        return None;
+    };
+    let (prev_users, prev_default) = match prev_content {
+        Some(prev) => (prev.users.clone(), prev.users_default),
+        None => Default::default(),
+    };
+    let mut people: Vec<_> = content.users.keys().chain(prev_users.keys()).collect();
+    people.sort();
+    people.dedup();
+    let changes: Vec<String> = people
+        .into_iter()
+        .filter_map(|user| {
+            let before = prev_users.get(user).copied().unwrap_or(prev_default);
+            let after = content
+                .users
+                .get(user)
+                .copied()
+                .unwrap_or(content.users_default);
+            (before != after).then(|| {
+                format!(
+                    "{actor} changed the rank of {} from {} to {}",
+                    user.localpart(),
+                    rank_name(before),
+                    rank_name(after)
+                )
+            })
+        })
+        .collect();
+    (!changes.is_empty()).then(|| {
+        changes.join(
+            "
+",
+        )
+    })
 }
 
 fn source_json(source: &MediaSource) -> String {
