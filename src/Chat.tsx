@@ -95,6 +95,19 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
     if (last && spaceRoomIds(rooms, spaceId).has(last)) setSelectedId(last);
   }
 
+  /** Switch to a top-level view and open its room with the latest activity. */
+  function openLatest(target: "home" | "rooms", filter: (r: RoomSummary) => boolean) {
+    if (view() === target) return;
+    setView(target);
+    const latest = rooms
+      .filter((r) => !r.is_invite && !r.is_space && filter(r))
+      .reduce<RoomSummary | undefined>(
+        (best, r) => ((r.last_activity ?? 0) > (best?.last_activity ?? -1) ? r : best),
+        undefined,
+      );
+    if (latest) setSelectedId(latest.room_id);
+  }
+
   /** A dialog created/joined/found a room: show it. */
   function openRoom(roomId: string) {
     setRoomDialog(null);
@@ -153,7 +166,7 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
           label="Direct messages"
           active={view() === "home"}
           unread={unreadIn((r) => r.is_dm || r.is_invite)}
-          onClick={() => setView("home")}
+          onClick={() => openLatest("home", (r) => r.is_dm)}
         >
           <ChatIcon size={24} />
         </RailButton>
@@ -161,7 +174,9 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
           label="Rooms"
           active={view() === "rooms"}
           unread={unreadIn((r) => !r.is_dm && !r.is_space && !(prefs().hideSpaceRooms && inSpaces().has(r.room_id)))}
-          onClick={() => setView("rooms")}
+          onClick={() =>
+            openLatest("rooms", (r) => !r.is_dm && !(prefs().hideSpaceRooms && inSpaces().has(r.room_id)))
+          }
         >
           <HashIcon size={24} />
         </RailButton>
