@@ -671,7 +671,7 @@ a { color: var(--link); }
 .reply-quote .sender { z-index: 1; }
 .reply-quote .reply-body { pointer-events: none; }
 .reply-quote:hover .reply-body { color: var(--text-strong); }
-.timeline-row.flash { animation: row-flash 2s ease-out; }
+.message.flash { animation: row-flash 2s ease-out; }
 @keyframes row-flash {
   0%, 40% { background: var(--accent-soft); }
   100% { background: transparent; }

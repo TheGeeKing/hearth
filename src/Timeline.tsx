@@ -476,10 +476,12 @@ export default function Timeline(props: {
     const el = list.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
     if (!el) return;
     el.scrollIntoView({ behavior, block: "center" });
-    el.classList.remove("flash");
-    void el.offsetWidth; // restart the animation if it is already running
-    el.classList.add("flash");
-    setTimeout(() => el.classList.remove("flash"), 2000);
+    // Flash the message itself: the row also contains its top margin.
+    const msg = el.querySelector<HTMLElement>(".message") ?? el;
+    msg.classList.remove("flash");
+    void msg.offsetWidth; // restart the animation if it is already running
+    msg.classList.add("flash");
+    setTimeout(() => msg.classList.remove("flash"), 2000);
   }
 
   // Reaction tooltips need the reactors' display names: fetch the ones we
