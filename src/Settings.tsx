@@ -353,6 +353,12 @@ export default function SettingsDialog(props: {
                 checked={prefs().hideSpaceRooms}
                 onChange={(v) => setPref("hideSpaceRooms", v)}
               />
+              <Toggle
+                title="Show link previews"
+                description="Cards under messages with a link. Your homeserver fetches each page, so it sees which links you view; the linked site never sees your address."
+                checked={prefs().linkPreviews}
+                onChange={(v) => setPref("linkPreviews", v)}
+              />
             </SettingsPage>
           </Show>
 

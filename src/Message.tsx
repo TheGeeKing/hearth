@@ -17,6 +17,7 @@ import {
 } from "./lib/format";
 import { userName } from "./lib/people";
 import { frequentEmoji } from "./lib/emoji";
+import { prefs } from "./lib/prefs";
 import { LinkPreviewCard } from "./LinkPreview";
 import { PencilIcon, ReplyIcon, SmileIcon, TrashIcon } from "./icons";
 
@@ -381,7 +382,7 @@ export default function Message(props: {
                   </Show>
                 </div>
               </Show>
-              <Show when={kind() === "text" && ev().content.body}>
+              <Show when={prefs().linkPreviews && kind() === "text" && ev().content.body}>
                 <For each={firstLinks(ev().content.body)}>
                   {(url) => <LinkPreviewCard url={url} eventKey={ev().id} />}
                 </For>

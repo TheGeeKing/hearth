@@ -5,10 +5,12 @@ import { createSignal } from "solid-js";
 export type Prefs = {
   /** The Rooms view only lists rooms that don't belong to a joined space. */
   hideSpaceRooms: boolean;
+  /** Show a preview card under messages that contain a link. */
+  linkPreviews: boolean;
 };
 
 const KEY = "prefs";
-const DEFAULTS: Prefs = { hideSpaceRooms: false };
+const DEFAULTS: Prefs = { hideSpaceRooms: false, linkPreviews: true };
 
 function load(): Prefs {
   try {
