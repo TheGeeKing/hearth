@@ -266,6 +266,10 @@ a { color: var(--link); }
 }
 .rail-item.drop-before::after { top: -5px; }
 .rail-item.drop-after::after { bottom: -5px; }
+/* Unread direct messages: smaller avatars right under the DM icon. */
+.rail-dm { margin-top: -2px; }
+.rail-dm .rail-button { width: 36px; height: 36px; }
+.rail-dm .rail-badge { right: 14px; bottom: -4px; }
 .rail-separator { width: 32px; height: 2px; border-radius: 1px; background: var(--hover-strong); flex-shrink: 0; }
 
 .sidebar {

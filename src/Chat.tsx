@@ -20,7 +20,7 @@ import {
 import { avatarColor, initials } from "./lib/format";
 import SettingsDialog from "./Settings";
 import ProfileCard from "./ProfileCard";
-import { loadUserNotes, openProfile, profileTarget } from "./lib/people";
+import { loadUserNotes, openProfile, profileTarget, roomName } from "./lib/people";
 import PackStore from "./PackStore";
 import Timeline from "./Timeline";
 import {
@@ -131,6 +131,15 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
     window.addEventListener("pointercancel", up);
   }
   const inSpaces = createMemo(() => roomsInSpaces(rooms));
+  /** Direct messages with something new, shown under the DM icon. */
+  const unreadDms = createMemo(() =>
+    rooms
+      .filter(
+        (r) =>
+          r.is_dm && !r.is_invite && !muted().has(r.room_id) && (r.unread_notifications > 0 || r.marked_unread),
+      )
+      .sort((a, b) => (b.last_activity ?? 0) - (a.last_activity ?? 0)),
+  );
   const muted = createMemo(() => mutedRoomIds(rooms));
   const currentSpace = () => {
     const v = view();
@@ -236,6 +245,26 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
         >
           <ChatIcon size={24} />
         </RailButton>
+        <For each={unreadDms()}>
+          {(room) => (
+            <div class="rail-item rail-dm" classList={{ active: selectedId() === room.room_id }}>
+              <button
+                class="rail-button rail-dm-button"
+                title={roomName(room)}
+                aria-label={`Unread messages from ${roomName(room)}`}
+                onClick={() => {
+                  setView("home");
+                  setSelectedId(room.room_id);
+                }}
+              >
+                <RoomAvatar room={room} class="rail-avatar" />
+              </button>
+              <Show when={room.unread_mentions || room.unread_notifications}>
+                <span class="rail-badge">{room.unread_mentions || room.unread_notifications}</span>
+              </Show>
+            </div>
+          )}
+        </For>
         <RailButton
           label="Rooms"
           active={view() === "rooms"}
