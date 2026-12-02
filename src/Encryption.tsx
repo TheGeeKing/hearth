@@ -231,7 +231,7 @@ export function VerificationDialog(props: { verification: Verification; onClose:
             when={v().emojis.length > 0}
             fallback={<p class="decimals">{v().decimals?.join(" – ")}</p>}
           >
-            <div class="emoji-grid">
+            <div class="sas-grid">
               <For each={v().emojis}>
                 {(e) => (
                   <div class="emoji">
