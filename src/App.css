@@ -659,9 +659,13 @@ a { color: var(--link); }
   inset: 0;
   padding: 0;
   border: none;
+  min-height: 0;
   background: transparent;
+  box-shadow: none;
   cursor: pointer;
 }
+.reply-jump:hover:not(:disabled) { background: transparent; }
+.reply-jump:focus-visible { box-shadow: none; }
 .reply-quote .sender,
 .reply-quote .reply-body { position: relative; }
 .reply-quote .sender { z-index: 1; }
