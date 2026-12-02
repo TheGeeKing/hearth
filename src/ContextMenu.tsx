@@ -8,6 +8,10 @@ export type MenuItem =
   | {
       label: string;
       icon?: () => JSX.Element;
+      /** A count shown at the end of the row (hidden when 0). */
+      badge?: number;
+      /** The badge is red: something mentions you. */
+      badgeAlert?: boolean;
       /** Red: an action that removes or restricts something. */
       danger?: boolean;
       onClick: () => void;
@@ -88,7 +92,12 @@ export default function ContextMenu() {
                     }}
                   >
                     <span class="context-menu-icon">{item.icon?.()}</span>
-                    {item.label}
+                    <span class="context-menu-label">{item.label}</span>
+                    <Show when={item.badge}>
+                      <span class="count-badge" classList={{ alert: item.badgeAlert }}>
+                        {item.badge! > 99 ? "99+" : item.badge}
+                      </span>
+                    </Show>
                   </button>
                 )
               }

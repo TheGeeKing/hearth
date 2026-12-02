@@ -5,6 +5,7 @@ import Login from "./Login";
 import UpdateBanner from "./UpdateBanner";
 import { logout, restoreSession, switchAccount, type UserInfo } from "./lib/api";
 import { checkForUpdate } from "./lib/updater";
+import { clearAccountUnread, listenAccountUnread } from "./lib/accounts";
 // Bundled colour emoji, so emoji the OS font lacks still render.
 import "@fontsource/noto-color-emoji/emoji.css";
 import "./App.css";
@@ -46,6 +47,13 @@ function App() {
     });
     onCleanup(unlisten);
 
+    const unlistenUnread = await listenAccountUnread();
+    onCleanup(unlistenUnread);
+    const unlistenExpired = await listen<string | null>("account-expired", (e) =>
+      setNotice(`${e.payload ?? "An account"} was signed out: its session has ended.`),
+    );
+    onCleanup(unlistenExpired);
+
     // Release builds only: the dev server has no signed update feed.
     if (import.meta.env.PROD) {
       void checkForUpdate(true);
@@ -76,7 +84,9 @@ function App() {
     setNotice("");
     setScreen({ kind: "loading" });
     try {
-      setScreen({ kind: "signed-in", user: await switchAccount(accountId) });
+      const user = await switchAccount(accountId);
+      clearAccountUnread(user.account_id);
+      setScreen({ kind: "signed-in", user });
     } catch (e) {
       // The previous account stays the saved one: reopen it.
       const back = await restoreSession().catch(() => null);

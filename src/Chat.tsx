@@ -21,6 +21,7 @@ import {
 import { avatarColor, initials } from "./lib/format";
 import SettingsDialog from "./Settings";
 import ProfileCard from "./ProfileCard";
+import { accountUnread, unreadElsewhere } from "./lib/accounts";
 import { loadUserNotes, openProfile, profileTarget, roomName } from "./lib/people";
 import PackStore from "./PackStore";
 import Timeline from "./Timeline";
@@ -228,6 +229,9 @@ export default function Chat(props: {
   });
   onCleanup(() => setTrayUnread(0).catch(() => {}));
 
+  /** Unread in the other accounts, for the badge on the user panel. */
+  const elsewhere = unreadElsewhere(() => props.user.account_id);
+
   /** The account switcher, opened above the user panel. */
   async function openAccountMenu(anchor: HTMLElement) {
     let accounts: AccountInfo[] = [];
@@ -240,6 +244,8 @@ export default function Chat(props: {
       { heading: "Accounts" },
       ...accounts.map((a): MenuItem => ({
         label: a.active ? `${a.user_id} (current)` : a.user_id,
+        badge: a.active ? 0 : accountUnread()[a.account_id]?.notifications,
+        badgeAlert: !!accountUnread()[a.account_id]?.mentions,
         onClick: () => {
           if (!a.active) props.onSwitchAccount(a.account_id);
         },
@@ -412,6 +418,11 @@ export default function Chat(props: {
           >
             <strong>{localpart(props.user.user_id)}</strong>
             <span class="muted small">{props.user.user_id}</span>
+            <Show when={elsewhere().notifications}>
+              <span class="count-badge panel-badge" classList={{ alert: !!elsewhere().mentions }}>
+                {elsewhere().notifications > 99 ? "99+" : elsewhere().notifications}
+              </span>
+            </Show>
           </button>
           <button class="icon-button" title="Settings" onClick={() => setSettingsOpen(true)}>
             <GearIcon size={18} />
