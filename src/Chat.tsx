@@ -2,10 +2,10 @@ import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, 
 import { createStore } from "solid-js/store";
 import { listen } from "@tauri-apps/api/event";
 import RoomList, { RoomAvatar, isSpaceView, roomsInSpaces, spaceRoomIds, type View } from "./RoomList";
-import { prefs, setPref } from "./lib/prefs";
+import { prefs, setPref, type RoomSort } from "./lib/prefs";
 import { isMutedNow, loadMutedUsers, loadMutes, mutedRoomIds } from "./lib/mute";
 import RoomMenu, { roomMenuHandler } from "./RoomMenu";
-import ContextMenu from "./ContextMenu";
+import ContextMenu, { openContextMenuAt, type MenuItem } from "./ContextMenu";
 import ForwardDialog from "./Forward";
 import { configureUserActions, ModerationDialog } from "./UserActions";
 import {
@@ -15,6 +15,7 @@ import {
   HashIcon,
   LogOutIcon,
   PlusIcon,
+  SortIcon,
   StickerIcon,
 } from "./icons";
 import { avatarColor, initials } from "./lib/format";
@@ -145,6 +146,21 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
     const v = view();
     return isSpaceView(v) ? rooms.find((r) => r.room_id === v) : undefined;
   };
+  /** "Sort" popup under the sidebar's sort button: pick how rooms are ordered. */
+  function openSortMenu(e: MouseEvent) {
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const choice = (label: string, value: RoomSort): MenuItem => ({
+      label,
+      icon: () => <span class="radio" classList={{ checked: prefs().roomSort === value }} />,
+      onClick: () => setPref("roomSort", value),
+    });
+    openContextMenuAt(rect.left, rect.bottom + 4, [
+      { heading: "Sort" },
+      choice("Latest activity", "recent"),
+      choice("Unread first", "unread"),
+      choice("A–Z", "az"),
+    ]);
+  }
   const sidebarTitle = () =>
     view() === "home" ? "Direct Messages" : view() === "rooms" ? "Rooms" : (currentSpace()?.name ?? "Space");
 
@@ -325,6 +341,9 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
       <aside class="sidebar">
         <header class="sidebar-header">
           <h1>{sidebarTitle()}</h1>
+          <button class="icon-button" title="Sort rooms" onClick={openSortMenu}>
+            <SortIcon size={18} />
+          </button>
           <button
             class="icon-button"
             title={view() === "home" ? "Start a chat" : "Create a room"}

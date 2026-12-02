@@ -4,6 +4,7 @@ import { Portal } from "solid-js/web";
 
 export type MenuItem =
   | "separator"
+  | { heading: string }
   | {
       label: string;
       icon?: () => JSX.Element;
@@ -74,6 +75,8 @@ export default function ContextMenu() {
               {(item) =>
                 item === "separator" ? (
                   <div class="context-menu-separator" role="separator" />
+                ) : "heading" in item ? (
+                  <div class="context-menu-title">{item.heading}</div>
                 ) : (
                   <button
                     role="menuitem"

@@ -70,7 +70,20 @@ type Props = {
 };
 
 function Section(props: Props & { title: string; filter: (r: RoomSummary) => boolean }) {
-  const rooms = () => props.rooms.filter(props.filter);
+  const unreadNow = (r: RoomSummary) =>
+    !props.muted.has(r.room_id) && (r.unread_notifications > 0 || r.marked_unread);
+  const rooms = () => {
+    const list = props.rooms.filter(props.filter);
+    const recent = (a: RoomSummary, b: RoomSummary) => (b.last_activity ?? 0) - (a.last_activity ?? 0);
+    switch (prefs().roomSort) {
+      case "az":
+        return list.sort((a, b) => roomName(a).localeCompare(roomName(b), undefined, { sensitivity: "base" }));
+      case "unread":
+        return list.sort((a, b) => Number(unreadNow(b)) - Number(unreadNow(a)) || recent(a, b));
+      default:
+        return list.sort(recent);
+    }
+  };
   return (
     <Show when={rooms().length > 0}>
       <h3 class="room-section">{props.title}</h3>

@@ -394,6 +394,14 @@ a { color: var(--link); }
 .forward-list { max-height: 280px; margin: 12px 0; overflow-y: auto; }
 .forward-row { display: flex; align-items: center; gap: 12px; padding: 6px 4px; }
 .forward-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.radio {
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border: 2px solid var(--text-muted);
+  border-radius: 50%;
+}
+.radio.checked { border-color: var(--success); background: radial-gradient(var(--success) 45%, transparent 50%); }
 .context-menu-separator { height: 1px; margin: 4px 0; background: var(--border); }
 .context-menu button.context-menu-item {
   display: flex;
