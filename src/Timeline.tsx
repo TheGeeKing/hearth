@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch, untrack } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
@@ -151,9 +151,18 @@ export default function Timeline(props: {
     if (at < 0) return;
     const next = items().slice(at + 1).find((i) => i.type === "event");
     if (!next || next.id === firstUnreadId()) return;
-    if (firstUnreadId() === null || receiptSent) {
+    if (firstUnreadId() === null) {
       setFirstUnreadId(next.id);
-      if (receiptSent) setBarDismissed(false);
+    } else if (receiptSent) {
+      // A receipt we sent moved the marker. Only ever follow it forwards: it
+      // can briefly report an older spot (sending a message, reopening the
+      // room), and the "first unread" target must not jump back hours.
+      const current = untrack(firstUnreadIndex);
+      const target = items().findIndex((i) => i.id === next.id);
+      if (current < 0 || target > current) {
+        setFirstUnreadId(next.id);
+        setBarDismissed(false);
+      }
       receiptSent = false;
     }
   });
