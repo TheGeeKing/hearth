@@ -35,6 +35,8 @@ export type RoomSummary = {
   dm_user: string | null;
   is_invite: boolean;
   is_space: boolean;
+  /** End-to-end encrypted (or not known yet: treated as encrypted). */
+  encrypted: boolean;
   unread_messages: number;
   unread_notifications: number;
   unread_mentions: number;

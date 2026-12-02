@@ -20,7 +20,8 @@ import {
 import { applyDiffs, type ListDiff } from "./lib/listDiff";
 import { formatDay, formatTime } from "./lib/format";
 import Composer from "./Composer";
-import Message, { type MessageActions } from "./Message";
+import Message, { firstLinks, type MessageActions } from "./Message";
+import { prefs, setPref } from "./lib/prefs";
 import { FloatingEmojiPicker } from "./Pickers";
 import { rememberEmoji } from "./lib/emoji";
 import { hasKnownName, openProfile, rememberNames, roomName } from "./lib/people";
@@ -71,6 +72,26 @@ export default function Timeline(props: {
   const [reactPicker, setReactPicker] = createSignal<{ ev: EventItem; anchor: DOMRect } | null>(null);
   let scroller!: HTMLDivElement;
   let readTimer: number | undefined;
+
+  // --- Link previews ------------------------------------------------------
+  // The homeserver fetches each previewed page, so in an encrypted room a
+  // preview would tell it a link the room's messages otherwise hide.
+  const previewsOn = () =>
+    prefs().linkPreviews && (!props.room.encrypted || prefs().encryptedLinkPreviews);
+  /** Previews are off only because the room is encrypted, and a link is on screen. */
+  const previewsHeldBack = createMemo(
+    () =>
+      props.room.encrypted &&
+      prefs().linkPreviews &&
+      !prefs().encryptedLinkPreviews &&
+      !prefs().encryptedPreviewNoticeDismissed &&
+      items.some(
+        (i) =>
+          i.type === "event" &&
+          i.content.kind === "text" &&
+          firstLinks(i.content.body ?? "").length > 0,
+      ),
+  );
 
   // --- Unread state -------------------------------------------------------
   // The summary's count as of opening. The SDK's own marker moves as soon as
@@ -401,6 +422,22 @@ export default function Timeline(props: {
         </div>
       </header>
 
+      <Show when={previewsHeldBack()}>
+        <div class="banner" role="status">
+          <span>
+            Link previews are off in this encrypted room. Your homeserver fetches every preview,
+            so turning them on tells it which links people share here, even though it can't read
+            the messages. The linked sites still don't see your address.
+          </span>
+          <span class="banner-actions">
+            <button onClick={() => setPref("encryptedLinkPreviews", true)}>Turn on previews</button>
+            <button onClick={() => setPref("encryptedPreviewNoticeDismissed", true)}>
+              Dismiss
+            </button>
+          </span>
+        </div>
+      </Show>
+
       <div class="timeline-body">
       <Show when={!barDismissed() && initialUnread > 0}>
         <div class="unread-bar" role="status">
@@ -438,7 +475,12 @@ export default function Timeline(props: {
                           <span>New</span>
                         </div>
                       </Show>
-                      <Message event={ev()} showSender={startsGroup(index())} actions={actions} />
+                      <Message
+                        event={ev()}
+                        showSender={startsGroup(index())}
+                        actions={actions}
+                        linkPreviews={previewsOn()}
+                      />
                     </>
                   )}
                 </Match>

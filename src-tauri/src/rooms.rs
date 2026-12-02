@@ -97,6 +97,9 @@ pub struct RoomSummary {
     is_invite: bool,
     /// Spaces aren't chat rooms: the room list hides them.
     is_space: bool,
+    /// Messages are end-to-end encrypted. Unknown counts as encrypted: the
+    /// frontend uses this to avoid leaking what the room says.
+    encrypted: bool,
     unread_messages: u64,
     unread_notifications: u64,
     unread_mentions: u64,
@@ -123,6 +126,10 @@ impl RoomSummary {
             dm_user: dm_user(room),
             is_invite: room.state() == RoomState::Invited,
             is_space: room.is_space(),
+            encrypted: !matches!(
+                room.encryption_state(),
+                matrix_sdk::EncryptionState::NotEncrypted
+            ),
             unread_messages: room.num_unread_messages(),
             unread_notifications: room.num_unread_notifications(),
             unread_mentions: room.num_unread_mentions(),

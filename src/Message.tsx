@@ -17,7 +17,6 @@ import {
 } from "./lib/format";
 import { userName } from "./lib/people";
 import { frequentEmoji } from "./lib/emoji";
-import { prefs } from "./lib/prefs";
 import { LinkPreviewCard } from "./LinkPreview";
 import { PencilIcon, ReplyIcon, SmileIcon, TrashIcon } from "./icons";
 
@@ -90,7 +89,7 @@ function splitLinks(text: string): (string | { url: string })[] {
 }
 
 /** The first few distinct links of a message, the ones that get a preview card. */
-function firstLinks(body: string): string[] {
+export function firstLinks(body: string): string[] {
   const urls = splitLinks(body).flatMap((p) => (typeof p === "string" ? [] : [p.url]));
   return [...new Set(urls)].slice(0, 2);
 }
@@ -272,6 +271,8 @@ export default function Message(props: {
   event: EventItem;
   showSender: boolean;
   actions: MessageActions;
+  /** Show preview cards for links (the room and the settings decide). */
+  linkPreviews: boolean;
 }) {
   const ev = () => props.event;
   const kind = () => ev().content.kind;
@@ -382,7 +383,7 @@ export default function Message(props: {
                   </Show>
                 </div>
               </Show>
-              <Show when={prefs().linkPreviews && kind() === "text" && ev().content.body}>
+              <Show when={props.linkPreviews && kind() === "text" && ev().content.body}>
                 <For each={firstLinks(ev().content.body)}>
                   {(url) => <LinkPreviewCard url={url} eventKey={ev().id} />}
                 </For>

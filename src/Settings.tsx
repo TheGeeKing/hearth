@@ -359,6 +359,12 @@ export default function SettingsDialog(props: {
                 checked={prefs().linkPreviews}
                 onChange={(v) => setPref("linkPreviews", v)}
               />
+              <Toggle
+                title="Link previews in encrypted rooms"
+                description="Off by default. Your homeserver can't read encrypted messages, but a preview makes it fetch the link, so it learns every link shared in the room (and who views it). Turn this on only if you trust your homeserver with that."
+                checked={prefs().encryptedLinkPreviews}
+                onChange={(v) => setPref("encryptedLinkPreviews", v)}
+              />
             </SettingsPage>
           </Show>
 

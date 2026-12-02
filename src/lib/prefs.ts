@@ -7,10 +7,23 @@ export type Prefs = {
   hideSpaceRooms: boolean;
   /** Show a preview card under messages that contain a link. */
   linkPreviews: boolean;
+  /**
+   * Also preview links in end-to-end encrypted rooms. Off by default: the
+   * homeserver fetches each preview, so it would learn the links of messages
+   * it otherwise can't read.
+   */
+  encryptedLinkPreviews: boolean;
+  /** The "previews are off in encrypted rooms" notice was closed. */
+  encryptedPreviewNoticeDismissed: boolean;
 };
 
 const KEY = "prefs";
-const DEFAULTS: Prefs = { hideSpaceRooms: false, linkPreviews: true };
+const DEFAULTS: Prefs = {
+  hideSpaceRooms: false,
+  linkPreviews: true,
+  encryptedLinkPreviews: false,
+  encryptedPreviewNoticeDismissed: false,
+};
 
 function load(): Prefs {
   try {
