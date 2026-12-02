@@ -284,20 +284,26 @@ fn event_view(id: String, ev: &EventTimelineItem, own_user_id: &UserId) -> Timel
     };
 
     let thread = match ev.content() {
-        TimelineItemContent::MsgLike(msg_like) => msg_like.thread_summary.as_ref().map(|summary| {
-            let mut view = ThreadView {
-                reply_count: summary.num_replies,
-                latest_sender: None,
-                latest_sender_name: None,
-                latest_body: None,
-            };
-            if let TimelineDetails::Ready(latest) = &summary.latest_event {
-                view.latest_sender = Some(latest.sender.to_string());
-                view.latest_sender_name = profile_name(&latest.sender_profile);
-                view.latest_body = Some(content_view(&latest.content).0.body);
-            }
-            view
-        }),
+        // A thread exists once it has a reply: opening an empty one to write the
+        // first reply (or closing it unused) must leave no trace on the root.
+        TimelineItemContent::MsgLike(msg_like) => msg_like
+            .thread_summary
+            .as_ref()
+            .filter(|summary| summary.num_replies > 0)
+            .map(|summary| {
+                let mut view = ThreadView {
+                    reply_count: summary.num_replies,
+                    latest_sender: None,
+                    latest_sender_name: None,
+                    latest_body: None,
+                };
+                if let TimelineDetails::Ready(latest) = &summary.latest_event {
+                    view.latest_sender = Some(latest.sender.to_string());
+                    view.latest_sender_name = profile_name(&latest.sender_profile);
+                    view.latest_body = Some(content_view(&latest.content).0.body);
+                }
+                view
+            }),
         _ => None,
     };
 
