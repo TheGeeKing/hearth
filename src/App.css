@@ -512,10 +512,12 @@ a { color: var(--link); }
   overflow-y: auto;
   display: flex;
   flex-direction: column-reverse;
+  /* Scroll anchoring is done by hand (see Timeline.tsx). */
+  overflow-anchor: none;
 }
 .timeline-items { padding: 0 0 24px; }
-/* Contains the message's own margins, so the unloaded box measures the same. */
-.offscreen { display: flow-root; }
+/* Contains the message's own margins, so rows measure what they show. */
+.timeline-row { display: flow-root; }
 
 .timeline-start { margin: 16px 16px 8px; }
 .timeline-start-icon {

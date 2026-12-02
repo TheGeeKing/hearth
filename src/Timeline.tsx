@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch, untrack } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch, untrack } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
@@ -19,9 +19,9 @@ import {
   type TimelineItem,
 } from "./lib/api";
 import { applyDiffsPlain, type ListDiff } from "./lib/listDiff";
+import { shiftSpan, type Span } from "./lib/timelineWindow";
 import { formatDay, formatTime } from "./lib/format";
 import Composer from "./Composer";
-import { Offscreen } from "./Offscreen";
 import Message, { firstLinks, type MessageActions } from "./Message";
 import { prefs, setPref } from "./lib/prefs";
 import { FloatingEmojiPicker } from "./Pickers";
@@ -32,8 +32,19 @@ import { ArrowDownIcon, AtIcon, HashIcon, LogOutIcon, UserPlusIcon } from "./ico
 
 type TimelineUpdate = { room_id: string; diffs: ListDiff<TimelineItem>[] };
 
-/** How close to the top (px) before older messages are loaded. */
-const LOAD_OLDER_THRESHOLD = 300;
+/**
+ * How close (px) the view may get to the top or bottom of the rendered rows
+ * before more are rendered, or older messages are fetched.
+ */
+const EDGE_THRESHOLD = 600;
+/**
+ * Rows in the DOM at most. Loaded history beyond this is kept as plain data
+ * and rendered again when the view scrolls towards it, so the page (DOM nodes,
+ * decoded images) stays the same size however far back the user goes.
+ */
+const MAX_ROWS = 120;
+/** Rows rendered or dropped at a time while scrolling. */
+const ROW_CHUNK = 30;
 /** Messages from the same sender further apart than this start a new group. */
 const GROUP_GAP_MS = 7 * 60 * 1000;
 /**
@@ -68,6 +79,11 @@ export default function Timeline(props: {
   // every item and field in a reactive proxy, which is a lot of memory for a
   // long history, and rows already re-render whole when their item changes.
   const [items, setItems] = createSignal<TimelineItem[]>([]);
+  /** The slice of `items` that is rendered. */
+  const [span, setSpan] = createSignal<Span>({ lo: 0, hi: 0 });
+  const rows = createMemo(() => items().slice(span().lo, span().hi));
+  /** The newest loaded message is rendered (not reading a window of history). */
+  const atPresent = () => span().hi >= items().length;
   const [loadingOlder, setLoadingOlder] = createSignal(false);
   const [reachedStart, setReachedStart] = createSignal(false);
   const [error, setError] = createSignal("");
@@ -78,6 +94,7 @@ export default function Timeline(props: {
   const [dragging, setDragging] = createSignal(false);
   const [reactPicker, setReactPicker] = createSignal<{ ev: EventItem; anchor: DOMRect } | null>(null);
   let scroller!: HTMLDivElement;
+  let list!: HTMLDivElement;
   let readTimer: number | undefined;
   /** The view is on the very bottom and should stay there as content grows. */
   let stick = true;
@@ -174,8 +191,69 @@ export default function Timeline(props: {
     return scroller.scrollHeight - scroller.clientHeight + scroller.scrollTop;
   }
 
+  /** The newest message is on screen. */
   function atBottom() {
-    return -scroller.scrollTop <= AT_BOTTOM_THRESHOLD;
+    return atPresent() && -scroller.scrollTop <= AT_BOTTOM_THRESHOLD;
+  }
+
+  // --- Scroll anchoring ---------------------------------------------------
+  // Rows change size or come and go above and below the view (history
+  // arriving, rows dropped from the rendered span, images loading). The
+  // browser's own scroll anchoring is off: it is unreliable with
+  // column-reverse. Instead a visible row is remembered with its offset, and
+  // after every change the view is scrolled so that row is back in place.
+  let anchor: { key: string; top: number } | null = null;
+
+  function captureAnchor() {
+    anchor = null;
+    const top = scroller.getBoundingClientRect().top;
+    for (const el of list.children) {
+      const key = (el as HTMLElement).dataset.key;
+      if (!key) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.bottom > top) {
+        anchor = { key, top: rect.top - top };
+        return;
+      }
+    }
+  }
+
+  function restoreAnchor() {
+    if (stick) {
+      if (scroller.scrollTop !== 0) scroller.scrollTop = 0;
+      return;
+    }
+    const el = anchor && list.querySelector(`[data-key="${CSS.escape(anchor.key)}"]`);
+    if (el && anchor) {
+      const delta = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.top;
+      if (Math.abs(delta) >= 1) scroller.scrollTop += delta;
+    }
+    captureAnchor();
+  }
+
+  /** Change the rendered span without moving what is on screen. */
+  function moveSpan(next: Span) {
+    captureAnchor();
+    // Dropping the newest rows means the view no longer follows the bottom.
+    if (next.hi < items().length) stick = false;
+    setSpan(next);
+    restoreAnchor();
+  }
+
+  /** Render more rows when the view nears an edge of the rendered ones. */
+  function extendSpan() {
+    const { lo, hi } = span();
+    const len = items().length;
+    if (lo > 0 && distanceFromTop() < EDGE_THRESHOLD) {
+      const nlo = Math.max(0, lo - ROW_CHUNK);
+      moveSpan({ lo: nlo, hi: Math.min(hi, nlo + MAX_ROWS) });
+    } else if (hi < len && -scroller.scrollTop < EDGE_THRESHOLD) {
+      const nhi = Math.min(len, hi + ROW_CHUNK);
+      moveSpan({ lo: Math.max(lo, nhi - MAX_ROWS), hi: nhi });
+    } else {
+      return;
+    }
+    requestAnimationFrame(extendSpan);
   }
 
   function lastItemId() {
@@ -221,20 +299,32 @@ export default function Timeline(props: {
     lastScrollAt = Date.now();
     // Remember whether the view sits on the very bottom, so content that
     // grows afterwards (new messages, media loading) keeps it there.
-    stick = headingToPresent || -scroller.scrollTop <= 2;
+    stick = atPresent() && (headingToPresent || -scroller.scrollTop <= 2);
     if (headingToPresent && scroller.scrollTop === 0) headingToPresent = false;
+    captureAnchor();
     if (!atBottom()) cancelTrim();
     setAway(-scroller.scrollTop > AWAY_THRESHOLD);
     if (atBottom()) {
       setSeenNewestId(lastItemId());
       scheduleMarkRead();
     }
+    extendSpan();
     maybeLoadOlder();
     scheduleTrim();
   }
 
   function jumpToPresent() {
     jumpCancelled = true;
+    if (!atPresent()) {
+      // The newest rows are not rendered: swap them in at once, there is
+      // nothing in between worth scrolling through.
+      const len = items().length;
+      headingToPresent = false;
+      stick = true;
+      setSpan({ lo: Math.max(0, len - MAX_ROWS), hi: len });
+      scroller.scrollTop = 0;
+      return;
+    }
     scroller.scrollTo({ top: 0, behavior: "smooth" });
     // Content may still grow below the view while it scrolls (messages
     // arriving, media loading): keep following the bottom until it is reached.
@@ -268,10 +358,20 @@ export default function Timeline(props: {
         await sleep(80); // let the timeline update reach us
       }
       if (jumpCancelled) return;
+      const index = firstUnreadIndex() >= 0 ? firstUnreadIndex() : 0;
+      const { lo, hi } = span();
+      let behavior: ScrollBehavior = "smooth";
+      if (index < lo || index >= hi) {
+        // Not rendered: render the rows around it and go there directly.
+        const nlo = Math.max(0, index - ROW_CHUNK);
+        stick = false;
+        setSpan({ lo: nlo, hi: Math.min(items().length, nlo + MAX_ROWS) });
+        behavior = "instant";
+      }
       const target = scroller.querySelector(
         firstUnreadIndex() >= 0 ? ".unread-divider" : ".timeline-start",
       );
-      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+      if (target) target.scrollIntoView({ behavior, block: "start" });
       else setError("Could not find the first unread message.");
     } catch (e) {
       setError(String(e));
@@ -290,9 +390,10 @@ export default function Timeline(props: {
     }
   }
 
+  /** Fetch older history once every loaded row above is rendered. */
   async function maybeLoadOlder() {
-    if (trimming || loadingOlder() || reachedStart()) return;
-    if (distanceFromTop() > LOAD_OLDER_THRESHOLD) return;
+    if (trimming || loadingOlder() || reachedStart() || span().lo > 0) return;
+    if (distanceFromTop() > EDGE_THRESHOLD) return;
     setLoadingOlder(true);
     try {
       setReachedStart(await paginateBack(roomId));
@@ -377,12 +478,22 @@ export default function Timeline(props: {
   onMount(async () => {
     const unlistenTimeline = await listen<TimelineUpdate>("timeline", (e) => {
       if (e.payload.room_id !== roomId) return;
-      setItems(applyDiffsPlain(items(), e.payload.diffs));
+      const old = items();
+      captureAnchor();
+      batch(() => {
+        setSpan(shiftSpan(span(), old.length, e.payload.diffs, MAX_ROWS));
+        setItems(applyDiffsPlain(old, e.payload.diffs));
+      });
+      restoreAnchor();
       if (items().some((i) => i.type === "timelineStart")) setReachedStart(true);
       if (atBottom()) setSeenNewestId(lastItemId());
       scheduleMarkRead();
       scheduleTrim();
-      requestAnimationFrame(maybeLoadOlder);
+      // Not enough rendered to fill the screen? Render or fetch more.
+      requestAnimationFrame(() => {
+        extendSpan();
+        maybeLoadOlder();
+      });
     });
     // Files dragged from Explorer arrive as paths through Tauri, not the DOM.
     const unlistenDrop = await getCurrentWebview().onDragDropEvent((e) => {
@@ -428,12 +539,11 @@ export default function Timeline(props: {
       clearTimeout(trimTimer);
       resizeObserver.disconnect();
     });
-    // Content growing while the view is on the bottom (a newer page arriving,
-    // an image loading) would otherwise leave it short of the real bottom.
-    const resizeObserver = new ResizeObserver(() => {
-      if (stick && scroller.scrollTop !== 0) scroller.scrollTop = 0;
-    });
-    resizeObserver.observe(scroller.firstElementChild!);
+    // Content changing size (an image loading, the composer growing): stay on
+    // the bottom, or keep the row being read where it was.
+    const resizeObserver = new ResizeObserver(restoreAnchor);
+    resizeObserver.observe(list);
+    resizeObserver.observe(scroller);
 
     try {
       await openRoom(roomId);
@@ -537,12 +647,13 @@ export default function Timeline(props: {
           headingToPresent = false;
         }}
       >
-        <div class="timeline-items">
+        <div class="timeline-items" ref={list}>
           <Show when={loadingOlder()}>
             <p class="muted center">Loading older messages…</p>
           </Show>
-          <For each={items()}>
+          <For each={rows()}>
             {(item, index) => (
+              <div class="timeline-row" data-key={item.id}>
               <Switch>
                 <Match when={item.type === "event" && item}>
                   {(ev) => (
@@ -552,14 +663,12 @@ export default function Timeline(props: {
                           <span>New</span>
                         </div>
                       </Show>
-                      <Offscreen id={ev().id}>
-                        <Message
-                          event={ev()}
-                          showSender={startsGroup(index())}
-                          actions={actions}
-                          linkPreviews={previewsOn()}
-                        />
-                      </Offscreen>
+                      <Message
+                        event={ev()}
+                        showSender={startsGroup(span().lo + index())}
+                        actions={actions}
+                        linkPreviews={previewsOn()}
+                      />
                     </>
                   )}
                 </Match>
@@ -583,11 +692,12 @@ export default function Timeline(props: {
                   </div>
                 </Match>
               </Switch>
+              </div>
             )}
           </For>
         </div>
       </div>
-      <Show when={away()}>
+      <Show when={away() || !atPresent()}>
         <button class="jump-present" onClick={jumpToPresent}>
           {newSinceAway() > 0
             ? `${newSinceAway()} new message${newSinceAway() === 1 ? "" : "s"}`
