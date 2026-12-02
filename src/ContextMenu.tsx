@@ -56,8 +56,13 @@ export default function ContextMenu() {
     menu = el;
     const o = open();
     if (!o) return;
-    el.style.left = `${Math.max(4, Math.min(o.x, window.innerWidth - el.offsetWidth - 4))}px`;
-    el.style.top = `${Math.max(4, Math.min(o.y, window.innerHeight - el.offsetHeight - 4))}px`;
+    // `ref` runs before the items are inserted: measure once they are in.
+    const fit = () => {
+      el.style.left = `${Math.max(4, Math.min(o.x, window.innerWidth - el.offsetWidth - 4))}px`;
+      el.style.top = `${Math.max(4, Math.min(o.y, window.innerHeight - el.offsetHeight - 4))}px`;
+    };
+    fit();
+    queueMicrotask(fit);
   };
 
   return (
