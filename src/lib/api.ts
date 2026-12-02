@@ -158,8 +158,8 @@ export const editMessage = (
   threadId: string | null = null,
 ) => invoke<void>("edit_message", { roomId, itemRef, body, threadId });
 
-export const deleteMessage = (roomId: string, itemRef: string) =>
-  invoke<void>("delete_message", { roomId, itemRef });
+export const deleteMessage = (roomId: string, itemRef: string, threadId: string | null = null) =>
+  invoke<void>("delete_message", { roomId, itemRef, threadId });
 
 export const toggleReaction = (
   roomId: string,

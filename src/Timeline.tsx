@@ -2,7 +2,6 @@ import { batch, createEffect, createMemo, createSignal, For, Match, onCleanup, o
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
-  deleteMessage,
   markRead,
   isAnimatable,
   mediaUrl,
@@ -23,12 +22,13 @@ import { shiftSpan, type Span } from "./lib/timelineWindow";
 import { formatDay, formatTime } from "./lib/format";
 import Composer from "./Composer";
 import Message, { firstLinks, type MessageActions } from "./Message";
+import DeleteDialog from "./DeleteDialog";
 import Thread from "./Thread";
 import { prefs, setPref } from "./lib/prefs";
 import { FloatingEmojiPicker } from "./Pickers";
 import { rememberEmoji } from "./lib/emoji";
 import { hasKnownName, openProfile, rememberNames, roomName } from "./lib/people";
-import { Modal, useAction } from "./ui";
+import { useAction } from "./ui";
 import { ArrowDownIcon, AtIcon, HashIcon, LogOutIcon, UserPlusIcon } from "./icons";
 
 type TimelineUpdate = { room_id: string; diffs: ListDiff<TimelineItem>[] };
@@ -796,32 +796,6 @@ export default function Timeline(props: {
       )}
     </Show>
     </div>
-  );
-}
-
-function DeleteDialog(props: { roomId: string; event: EventItem; onClose: () => void }) {
-  const { busy, error, run } = useAction();
-
-  async function remove() {
-    await run(() => deleteMessage(props.roomId, props.event.item_ref!));
-    if (!error()) props.onClose();
-  }
-
-  return (
-    <Modal title="Delete message?" onClose={props.onClose}>
-      <p class="muted">It will be removed for everyone in the room.</p>
-      <Show when={error()}>
-        <p class="error small">{error()}</p>
-      </Show>
-      <div class="modal-actions">
-        <button class="link" onClick={props.onClose} disabled={busy()}>
-          Cancel
-        </button>
-        <button class="danger" onClick={remove} disabled={busy()}>
-          {busy() ? "Deleting…" : "Delete"}
-        </button>
-      </div>
-    </Modal>
   );
 }
 

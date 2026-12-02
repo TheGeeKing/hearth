@@ -9,6 +9,7 @@ import {
 } from "./lib/api";
 import { rememberEmoji } from "./lib/emoji";
 import Composer from "./Composer";
+import DeleteDialog from "./DeleteDialog";
 import { FloatingEmojiPicker } from "./Pickers";
 import { applyDiffsPlain, type ListDiff } from "./lib/listDiff";
 import Message, { type MessageActions } from "./Message";
@@ -39,13 +40,14 @@ export default function Thread(props: {
   const [reactPicker, setReactPicker] = createSignal<{ ev: EventItem; anchor: DOMRect } | null>(
     null,
   );
+  const [deleting, setDeleting] = createSignal<EventItem | null>(null);
   let scroller!: HTMLDivElement;
 
   // No reply or delete here, and reactions/edits go to the thread's timeline.
   const actions: MessageActions = {
     ...props.actions,
     onReply: undefined,
-    onDelete: undefined,
+    onDelete: (ev) => setDeleting(ev),
     onOpenThread: undefined,
     onEdit: (ev) => setEditing(ev),
     onReact: (ev, key) => {
@@ -155,6 +157,16 @@ export default function Thread(props: {
         onOpenStore={props.onOpenStore}
       />
 
+      <Show when={deleting()}>
+        {(ev) => (
+          <DeleteDialog
+            roomId={props.roomId}
+            threadId={props.threadId}
+            event={ev()}
+            onClose={() => setDeleting(null)}
+          />
+        )}
+      </Show>
       <Show when={reactPicker()}>
         {(r) => (
           <FloatingEmojiPicker
