@@ -11,7 +11,8 @@
     "serve": "vite preview",
     "tauri": "tauri",
     "app:dev": "tauri dev -- --config .cargo/dev.toml",
-    "app:build": "tauri build -- --config .cargo/release.toml"
+    "app:build": "tauri build -- --config .cargo/release.toml",
+    "prepare": "git config core.hooksPath .githooks"
   },
   "license": "GPL-3.0-only",
   "dependencies": {

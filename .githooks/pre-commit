@@ -1,0 +1,8 @@
+#!/bin/sh
+# Format staged Rust files with rustfmt and re-stage them, so CI's
+# `cargo fmt --check` never fails on a commit.
+staged=$(git diff --cached --name-only --diff-filter=ACM -- 'src-tauri/*.rs')
+[ -z "$staged" ] && exit 0
+
+cargo fmt --manifest-path src-tauri/Cargo.toml || exit 1
+echo "$staged" | xargs git add --
