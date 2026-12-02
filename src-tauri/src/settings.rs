@@ -12,9 +12,9 @@ use std::{
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, State};
 
-use crate::gifs;
+use crate::{auth::AppState, gifs};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -75,11 +75,35 @@ pub struct Settings {
     pub notifications: bool,
     /// Closing the window keeps the app running in the system tray.
     pub close_to_tray: bool,
+    /// Mutes of each account, by Matrix user ID.
+    pub account_mutes: HashMap<String, AccountMutes>,
+    /// Mutes from before accounts had their own: moved into `account_mutes` the
+    /// first time they can be, then left empty.
+    pub muted_rooms: HashMap<String, u64>,
+    pub muted_users: BTreeSet<String>,
+}
+
+/// What one account has muted.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct AccountMutes {
     /// Rooms and spaces whose notifications are muted, with the time (ms since
     /// the Unix epoch) the mute ends. A far-future time means until unmuted.
-    pub muted_rooms: HashMap<String, u64>,
+    pub rooms: HashMap<String, u64>,
     /// People whose messages never raise a desktop notification.
-    pub muted_users: BTreeSet<String>,
+    pub users: BTreeSet<String>,
+}
+
+impl AccountMutes {
+    /// IDs of rooms and spaces that are muted right now.
+    pub fn active_rooms(&self) -> Vec<String> {
+        let now = now_ms();
+        self.rooms
+            .iter()
+            .filter(|(_, until)| **until > now)
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
 }
 
 pub fn now_ms() -> u64 {
@@ -89,14 +113,29 @@ pub fn now_ms() -> u64 {
 }
 
 impl Settings {
-    /// IDs of rooms and spaces that are muted right now.
-    pub fn active_mutes(&self) -> Vec<String> {
-        let now = now_ms();
-        self.muted_rooms
-            .iter()
-            .filter(|(_, until)| **until > now)
-            .map(|(id, _)| id.clone())
-            .collect()
+    /// The mutes of an account (none if it never muted anything).
+    pub fn mutes_of(&self, user_id: &str) -> AccountMutes {
+        self.account_mutes.get(user_id).cloned().unwrap_or_default()
+    }
+
+    fn mutes_mut(&mut self, user_id: &str) -> &mut AccountMutes {
+        self.account_mutes.entry(user_id.to_owned()).or_default()
+    }
+
+    /// Give mutes from before accounts had their own to every signed-in account,
+    /// which keeps what each of them did. Returns whether anything moved.
+    fn migrate_mutes(&mut self, accounts: &[String]) -> bool {
+        if accounts.is_empty() || (self.muted_rooms.is_empty() && self.muted_users.is_empty()) {
+            return false;
+        }
+        let rooms = std::mem::take(&mut self.muted_rooms);
+        let users = std::mem::take(&mut self.muted_users);
+        for account in accounts {
+            let mutes = self.mutes_mut(account);
+            mutes.rooms.extend(rooms.clone());
+            mutes.users.extend(users.clone());
+        }
+        true
     }
 }
 
@@ -104,6 +143,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             notifications: true,
+            account_mutes: HashMap::new(),
             muted_rooms: HashMap::new(),
             muted_users: BTreeSet::new(),
             close_to_tray: true,
@@ -136,6 +176,12 @@ pub fn load(app: &AppHandle) -> Settings {
                     .iter()
                     .map(|s| s.to_string())
                     .collect();
+                let _ = save(app, &settings);
+            }
+            let accounts: Vec<String> = crate::session::load_index()
+                .map(|i| i.accounts.into_iter().map(|a| a.user_id).collect())
+                .unwrap_or_default();
+            if settings.migrate_mutes(&accounts) {
                 let _ = save(app, &settings);
             }
             settings
@@ -225,56 +271,85 @@ pub fn update_desktop_settings(
     Ok(view(&settings))
 }
 
-/// Muted rooms and spaces that are still muted, with the end of each mute.
+/// The signed-in account's Matrix user ID: mutes belong to it.
+async fn active_user(auth: &AppState) -> CmdResult<String> {
+    let client = auth.client.lock().await.clone().ok_or("Not signed in")?;
+    client
+        .user_id()
+        .map(|id| id.to_string())
+        .ok_or_else(|| "Not signed in".to_owned())
+}
+
+/// Muted rooms and spaces of this account that are still muted, with the end of each mute.
 #[tauri::command]
-pub fn get_muted_rooms(app: AppHandle) -> HashMap<String, u64> {
-    let settings = load(&app);
+pub async fn get_muted_rooms(
+    app: AppHandle,
+    auth: State<'_, AppState>,
+) -> CmdResult<HashMap<String, u64>> {
+    let user = active_user(&auth).await?;
     let now = now_ms();
-    settings
-        .muted_rooms
+    Ok(load(&app)
+        .mutes_of(&user)
+        .rooms
         .into_iter()
         .filter(|(_, until)| *until > now)
-        .collect()
+        .collect())
 }
 
 /// Mute a room or space until `until` (ms since the Unix epoch, a far-future
 /// time for good), or unmute it with `None`. Returns the mutes still in effect.
 #[tauri::command]
-pub fn set_room_mute(
+pub async fn set_room_mute(
     app: AppHandle,
+    auth: State<'_, AppState>,
     room_id: String,
     until: Option<u64>,
 ) -> CmdResult<HashMap<String, u64>> {
+    let user = active_user(&auth).await?;
     let mut settings = load(&app);
+    let mutes = settings.mutes_mut(&user);
     match until {
-        Some(until) => settings.muted_rooms.insert(room_id, until),
-        None => settings.muted_rooms.remove(&room_id),
+        Some(until) => mutes.rooms.insert(room_id, until),
+        None => mutes.rooms.remove(&room_id),
     };
     // Forget the mutes that have run out.
     let now = now_ms();
-    settings.muted_rooms.retain(|_, until| *until > now);
+    mutes.rooms.retain(|_, until| *until > now);
+    let rooms = mutes.rooms.clone();
     save(&app, &settings).map_err(|e| format!("{e:#}"))?;
-    Ok(settings.muted_rooms)
+    Ok(rooms)
 }
 
-/// People muted from notifications.
+/// People this account muted from notifications.
 #[tauri::command]
-pub fn get_muted_users(app: AppHandle) -> BTreeSet<String> {
-    load(&app).muted_users
+pub async fn get_muted_users(
+    app: AppHandle,
+    auth: State<'_, AppState>,
+) -> CmdResult<BTreeSet<String>> {
+    let user = active_user(&auth).await?;
+    Ok(load(&app).mutes_of(&user).users)
 }
 
-/// Stop (or resume) desktop notifications for messages from this person.
-/// Returns everyone muted.
+/// Stop (or resume) desktop notifications for messages from this person, for
+/// this account. Returns everyone it muted.
 #[tauri::command]
-pub fn set_user_muted(app: AppHandle, user_id: String, muted: bool) -> CmdResult<BTreeSet<String>> {
+pub async fn set_user_muted(
+    app: AppHandle,
+    auth: State<'_, AppState>,
+    user_id: String,
+    muted: bool,
+) -> CmdResult<BTreeSet<String>> {
+    let user = active_user(&auth).await?;
     let mut settings = load(&app);
+    let mutes = settings.mutes_mut(&user);
     if muted {
-        settings.muted_users.insert(user_id);
+        mutes.users.insert(user_id);
     } else {
-        settings.muted_users.remove(&user_id);
+        mutes.users.remove(&user_id);
     }
+    let users = mutes.users.clone();
     save(&app, &settings).map_err(|e| format!("{e:#}"))?;
-    Ok(settings.muted_users)
+    Ok(users)
 }
 
 /// Save a provider's API key after checking it works, or remove it (`None`).
@@ -297,4 +372,34 @@ pub async fn set_gif_key(
         },
     }
     Ok(view(&load(&app)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_mutes_move_to_every_account_once() {
+        let mut settings = Settings::default();
+        settings.muted_rooms.insert("!room:x".into(), u64::MAX);
+        settings.muted_users.insert("@spam:x".into());
+
+        // Not signed in anywhere yet: nothing to attach them to.
+        assert!(!settings.migrate_mutes(&[]));
+        assert!(!settings.muted_rooms.is_empty());
+
+        let accounts = ["@a:x".to_owned(), "@b:x".to_owned()];
+        assert!(settings.migrate_mutes(&accounts));
+        assert!(settings.muted_rooms.is_empty() && settings.muted_users.is_empty());
+        for account in &accounts {
+            let mutes = settings.mutes_of(account);
+            assert!(mutes.rooms.contains_key("!room:x"));
+            assert!(mutes.users.contains("@spam:x"));
+        }
+        assert!(!settings.migrate_mutes(&accounts));
+
+        // Muting on one account leaves the other alone.
+        settings.mutes_mut("@a:x").rooms.remove("!room:x");
+        assert!(settings.mutes_of("@b:x").rooms.contains_key("!room:x"));
+    }
 }

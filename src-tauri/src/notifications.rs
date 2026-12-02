@@ -76,7 +76,12 @@ async fn handle(
     if !settings.notifications {
         return;
     }
-    if is_muted(&client, room.room_id(), &settings.active_mutes()).await {
+    let me = client
+        .user_id()
+        .map(|id| id.to_string())
+        .unwrap_or_default();
+    let mutes = settings.mutes_of(&me);
+    if is_muted(&client, room.room_id(), &mutes.active_rooms()).await {
         return;
     }
     // Someone looking at the room doesn't need a toast for it.
@@ -88,12 +93,7 @@ async fn handle(
         return;
     }
 
-    let me = client
-        .user_id()
-        .map(|id| id.to_string())
-        .unwrap_or_default();
-    let Some((mut title, body)) =
-        describe(&app, &me, &notification, &room, &settings.muted_users).await
+    let Some((mut title, body)) = describe(&app, &me, &notification, &room, &mutes.users).await
     else {
         return;
     };

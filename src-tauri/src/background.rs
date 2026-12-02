@@ -124,7 +124,9 @@ async fn count_task(app: AppHandle, id: String, client: Client) {
 }
 
 async fn count(app: &AppHandle, id: &str, client: &Client) -> AccountUnread {
-    let muted = settings::load(app).active_mutes();
+    let muted = settings::load(app)
+        .mutes_of(client.user_id().map_or("", |id| id.as_str()))
+        .active_rooms();
     let (mut notifications, mut mentions) = (0, 0);
     for room in client.rooms() {
         if room.state() == matrix_sdk::RoomState::Invited {
