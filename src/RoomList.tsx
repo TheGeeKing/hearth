@@ -89,7 +89,7 @@ function Section(props: Props & { title: string; filter: (r: RoomSummary) => boo
                 muted: muted(),
               }}
               onClick={() => props.onSelect(room.room_id)}
-              onContextMenu={room.is_invite ? undefined : roomMenuHandler(room.room_id, roomName(room))}
+              onContextMenu={room.is_invite ? undefined : roomMenuHandler(room.room_id, roomName(room), room)}
               title={room.room_id}
             >
               <Show

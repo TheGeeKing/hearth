@@ -1,17 +1,21 @@
 // Right-click menu of a room or space: mute its notifications.
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
+import { setRoomUnread, type RoomSummary } from "./lib/api";
 import { describeMute, isMutedNow, MUTE_CHOICES, muteEnd, muteRoom, unmuteRoom } from "./lib/mute";
 
-type Open = { roomId: string; name: string; x: number; y: number };
+type Open = { roomId: string; name: string; room?: RoomSummary; x: number; y: number };
 
 const [open, setOpen] = createSignal<Open | null>(null);
 
-/** `onContextMenu` handler for a room or space button. */
-export function roomMenuHandler(roomId: string, name: string) {
+/**
+ * `onContextMenu` handler for a room or space button. Pass the room itself
+ * (not a space) to offer "Mark as unread / read".
+ */
+export function roomMenuHandler(roomId: string, name: string, room?: RoomSummary) {
   return (e: MouseEvent) => {
     e.preventDefault();
-    setOpen({ roomId, name, x: e.clientX, y: e.clientY });
+    setOpen({ roomId, name, room, x: e.clientX, y: e.clientY });
   };
 }
 
@@ -52,6 +56,27 @@ export default function RoomMenu() {
       {(o) => (
         <Portal>
           <div class="context-menu" role="menu" ref={place}>
+            <Show when={o().room}>
+              {(room) => {
+                const unread = () => room().marked_unread || room().unread_notifications > 0;
+                return (
+                  <>
+                    <button
+                      role="menuitem"
+                      onClick={() => {
+                        setRoomUnread(o().roomId, !unread()).catch((e) =>
+                          console.warn("could not change the unread state", e),
+                        );
+                        close();
+                      }}
+                    >
+                      {unread() ? "Mark as read" : "Mark as unread"}
+                    </button>
+                    <div class="context-menu-separator" role="separator" />
+                  </>
+                );
+              }}
+            </Show>
             <Show
               when={isMutedNow(o().roomId)}
               fallback={

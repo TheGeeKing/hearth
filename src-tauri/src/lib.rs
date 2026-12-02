@@ -71,6 +71,7 @@ pub fn run() {
             rooms::send_message,
             profile::list_room_members,
             rooms::mark_read,
+            rooms::set_room_unread,
             rooms::edit_message,
             rooms::delete_message,
             rooms::room_permissions,

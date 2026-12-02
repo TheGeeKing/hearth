@@ -151,6 +151,10 @@ export const closeThread = () => invoke<void>("close_thread");
 
 export const markRead = (roomId: string) => invoke<void>("mark_read", { roomId });
 
+/** Mark any room unread (a dot), or read. */
+export const setRoomUnread = (roomId: string, unread: boolean) =>
+  invoke<void>("set_room_unread", { roomId, unread });
+
 export const editMessage = (
   roomId: string,
   itemRef: string,

@@ -851,6 +851,30 @@ pub(crate) async fn timeline_for(chat: &ChatState, room_id: &str) -> CmdResult<A
     open_timeline(chat, room_id).await
 }
 
+/// Mark a room unread (a dot in the room list), or read: the flag is cleared
+/// and a read receipt is sent up to its latest event. Works on any joined room,
+/// open or not.
+#[tauri::command]
+pub async fn set_room_unread(
+    auth: State<'_, AppState>,
+    room_id: String,
+    unread: bool,
+) -> CmdResult<()> {
+    let client = current_client(&auth).await?;
+    let room_id = RoomId::parse(&room_id).map_err(err)?;
+    let room = client.get_room(&room_id).ok_or("Unknown room")?;
+    if unread {
+        return room.set_unread_flag(true).await.map_err(err);
+    }
+    room.set_unread_flag(false).await.map_err(err)?;
+    let timeline = room.timeline().await.map_err(err)?;
+    timeline
+        .mark_as_read(ReceiptType::Read)
+        .await
+        .map_err(err)?;
+    Ok(())
+}
+
 /// Mark the open room as read up to its latest event. The UI only calls this
 /// when the newest message is on screen and the window is focused, or when the
 /// user asks for it with "Mark as read".

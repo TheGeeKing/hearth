@@ -252,6 +252,7 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
                 class="rail-button rail-dm-button"
                 title={roomName(room)}
                 aria-label={`Unread messages from ${roomName(room)}`}
+                onContextMenu={roomMenuHandler(room.room_id, roomName(room), room)}
                 onClick={() => {
                   setView("home");
                   setSelectedId(room.room_id);
