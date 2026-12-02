@@ -84,7 +84,9 @@ jobs:
           args: --bundles nsis
 
   publish:
-    needs: build
+    # release-please is listed too: `needs.release-please.outputs` (the tag
+    # below) is only available to jobs that depend on it directly.
+    needs: [release-please, build]
     if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
