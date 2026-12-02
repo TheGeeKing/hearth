@@ -78,6 +78,33 @@ enum Server<'a> {
     Resolved(&'a str),
 }
 
+/// Passwords and tokens must not cross the network in the clear: only https
+/// homeservers are accepted, plus plain http on this machine for development.
+pub(crate) fn ensure_secure(url: &Url) -> Result<(), String> {
+    let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']);
+    let local = host == "localhost"
+        || host.ends_with(".localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback());
+    match url.scheme() {
+        "https" => Ok(()),
+        "http" if local => Ok(()),
+        _ => Err("This server doesn't use a secure (https) connection, so it can't be used.".into()),
+    }
+}
+
+/// Check what the user typed: a full URL must be secure. A bare server name
+/// ("matrix.org") is looked up over https.
+pub(crate) fn ensure_secure_input(input: &str) -> Result<(), String> {
+    let input = input.trim();
+    if !input.contains("://") {
+        return Ok(());
+    }
+    let url = Url::parse(input).map_err(|_| "That isn't a valid server address.".to_owned())?;
+    ensure_secure(&url)
+}
+
 /// Build a client backed by an encrypted SQLite store in the app data folder.
 async fn build_client(
     app: &AppHandle,
@@ -113,6 +140,8 @@ async fn build_client(
 /// Start a fresh login: wipe any previous local store (it belongs to another
 /// device/session) and build a client with a new store passphrase.
 async fn fresh_client(app: &AppHandle, server: &str) -> anyhow::Result<(Client, String)> {
+    // Before anything is wiped: an insecure server must not cost the old session.
+    ensure_secure_input(server).map_err(anyhow::Error::msg)?;
     let store = session::store_dir(app.path().app_data_dir()?);
     if store.exists() {
         std::fs::remove_dir_all(&store)?;
@@ -120,6 +149,8 @@ async fn fresh_client(app: &AppHandle, server: &str) -> anyhow::Result<(Client, 
     session::clear()?;
     let passphrase = session::new_passphrase();
     let client = build_client(app, Server::UserInput(server), Some(&passphrase)).await?;
+    // .well-known discovery can point a secure name at an insecure server.
+    ensure_secure(&client.homeserver()).map_err(anyhow::Error::msg)?;
     Ok((client, passphrase))
 }
 
@@ -168,11 +199,13 @@ async fn activate(app: &AppHandle, state: &AppState, client: Client) -> CmdResul
 /// Resolve a server name (e.g. "matrix.org") or URL and list how users can sign in.
 #[tauri::command]
 pub async fn check_homeserver(server: String) -> CmdResult<HomeserverInfo> {
+    ensure_secure_input(&server)?;
     let client = Client::builder()
         .server_name_or_homeserver_url(server.trim())
         .build()
         .await
         .map_err(|e| format!("Could not reach homeserver: {e}"))?;
+    ensure_secure(&client.homeserver())?;
 
     let login_flows = client
         .matrix_auth()

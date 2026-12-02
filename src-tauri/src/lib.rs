@@ -112,6 +112,22 @@ pub fn run() {
 mod tests {
     use crate::auth::check_homeserver;
 
+    #[test]
+    fn only_secure_homeservers_are_accepted() {
+        use crate::auth::{ensure_secure, ensure_secure_input};
+        let url = |s: &str| matrix_sdk::reqwest::Url::parse(s).unwrap();
+        assert!(ensure_secure(&url("https://matrix.example.org")).is_ok());
+        assert!(ensure_secure(&url("http://localhost:8008")).is_ok());
+        assert!(ensure_secure(&url("http://127.0.0.1:8008")).is_ok());
+        assert!(ensure_secure(&url("http://[::1]:8008")).is_ok());
+        assert!(ensure_secure(&url("http://matrix.example.org")).is_err());
+        assert!(ensure_secure(&url("http://localhost.evil.com")).is_err());
+        assert!(ensure_secure_input("matrix.org").is_ok());
+        assert!(ensure_secure_input(" https://matrix.org ").is_ok());
+        assert!(ensure_secure_input("http://matrix.org").is_err());
+        assert!(ensure_secure_input("ftp://matrix.org").is_err());
+    }
+
     /// Hits the real matrix.org server: run with `cargo test -- --ignored`.
     #[tokio::test]
     #[ignore = "needs network"]
