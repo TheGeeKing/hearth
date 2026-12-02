@@ -29,5 +29,5 @@ Requires [Node.js](https://nodejs.org), [pnpm](https://pnpm.io) and the
 
 ```sh
 pnpm install
-pnpm tauri dev
+pnpm app:dev
 ```

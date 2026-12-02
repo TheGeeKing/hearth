@@ -9,7 +9,9 @@
     "dev": "vite",
     "build": "vite build",
     "serve": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "app:dev": "tauri dev -- --config .cargo/dev.toml",
+    "app:build": "tauri build -- --config .cargo/release.toml"
   },
   "license": "GPL-3.0-only",
   "dependencies": {

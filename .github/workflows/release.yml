@@ -81,7 +81,7 @@ jobs:
           releaseDraft: true
           uploadUpdaterJson: true
           updaterJsonPreferNsis: true
-          args: --bundles nsis
+          args: --bundles nsis -- --config .cargo/release.toml
 
   publish:
     # release-please is listed too: `needs.release-please.outputs` (the tag
