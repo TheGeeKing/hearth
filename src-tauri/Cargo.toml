@@ -1,6 +1,6 @@
 [package]
 name = "hearth"
-version = "1.3.0"
+version = "1.4.0"
 description = "A warm place to gather on Matrix."
 authors = ["TheGeeKing"]
 license = "GPL-3.0-only"

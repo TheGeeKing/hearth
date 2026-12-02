@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.4.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.3.0...hearth-v1.4.0) (2026-12-02)
+
+
+### Features
+
+* **nav:** open the latest DM or room when switching views ([0fdbfb3](https://github.com/TheGeeKing/hearth/commit/0fdbfb39eabfa9f1249a2308ec22b35d8dc31289))
+* **notifications:** show private aliases in toasts ([54f5b1d](https://github.com/TheGeeKing/hearth/commit/54f5b1dbccdeecca00bd01da5eb4df0a9bfbf11d))
+* **threads:** create and read threads in a side panel ([55edbb2](https://github.com/TheGeeKing/hearth/commit/55edbb234cef8256d623696a8ff59b9c690af7ce))
+* **threads:** delete messages from the thread panel ([bcb147f](https://github.com/TheGeeKing/hearth/commit/bcb147fb8ae9d3e0ed9d804c4a20c115723d82db))
+* **threads:** edit, react and attach files in the thread panel ([ae8cc73](https://github.com/TheGeeKing/hearth/commit/ae8cc739f7672c2d57d3d04dc850e5aec5bf847b))
+* **threads:** expose thread summaries and a thread timeline ([a7bf763](https://github.com/TheGeeKing/hearth/commit/a7bf7632b99607665de3d7ebaf007727563b17db))
+* **timeline:** click a reply quote to scroll to the original message ([0b48689](https://github.com/TheGeeKing/hearth/commit/0b48689d1373edccb3e01fa8bf0d18943ab2b4a5))
+
+
+### Bug Fixes
+
+* **emoji:** rank shortcodes first in :completion and show names ([b92fc0d](https://github.com/TheGeeKing/hearth/commit/b92fc0d1e0e890855a9a50a09e2aa6f61d2cc60e))
+* **threads:** only show a thread once it has a reply ([68925ee](https://github.com/TheGeeKing/hearth/commit/68925ee673f8f8c6439ccf62786cc5070acc2873))
+* **timeline:** flash the message instead of its row when jumping to a reply ([672bbfb](https://github.com/TheGeeKing/hearth/commit/672bbfbf08a2b4d1ea4460df847a55fa826a82f8))
+* **timeline:** hide the focus ring and hover fill on the reply jump overlay ([9323451](https://github.com/TheGeeKing/hearth/commit/932345102df197d6bdfebf6b7803512cf36ff679))
+* **timeline:** render a bounded window of rows with manual scroll anchoring ([35ac425](https://github.com/TheGeeKing/hearth/commit/35ac425d6c68ff0dc2a24b6bae017b760d0fbcc6))
+
 ## [1.3.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.2.0...hearth-v1.3.0) (2026-12-02)
 
 
