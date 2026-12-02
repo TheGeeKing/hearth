@@ -100,6 +100,19 @@ fn text_response(status: StatusCode, message: &str) -> Response<Vec<u8>> {
         .unwrap_or_default()
 }
 
+/// The content type to serve for a requested `mime`. It comes from the
+/// sender's event, so only plain image, video and audio types are honored:
+/// anything else (`text/html`, junk) is served as opaque bytes.
+fn served_mime(requested: Option<&str>) -> String {
+    requested
+        .and_then(|m| m.parse::<Mime>().ok())
+        .filter(|m| {
+            m.params().next().is_none()
+                && [mime::IMAGE, mime::VIDEO, mime::AUDIO].contains(&m.type_())
+        })
+        .map_or_else(|| "application/octet-stream".to_owned(), |m| m.to_string())
+}
+
 /// Handler for the `media://` URI scheme.
 pub async fn serve(app: AppHandle, request: Request<Vec<u8>>) -> Response<Vec<u8>> {
     let uri = request.uri();
@@ -126,10 +139,11 @@ pub async fn serve(app: AppHandle, request: Request<Vec<u8>>) -> Response<Vec<u8
     };
     match fetch(&client, source, thumbnail).await {
         Ok(bytes) => Response::builder()
-            .header(
-                header::CONTENT_TYPE,
-                mime.unwrap_or_else(|| "application/octet-stream".to_owned()),
-            )
+            .header(header::CONTENT_TYPE, served_mime(mime.as_deref()))
+            // Whatever the content type says is what it is, and if it is ever
+            // opened as a page it gets no scripts and no origin.
+            .header("X-Content-Type-Options", "nosniff")
+            .header("Content-Security-Policy", "sandbox; default-src 'none'")
             // Matrix media never changes for a given source.
             .header(
                 header::CACHE_CONTROL,
@@ -496,6 +510,24 @@ mod tests {
         assert_eq!(thumbnail_size("99999"), Some((1024, 1024)));
         assert_eq!(thumbnail_size("0"), None);
         assert_eq!(thumbnail_size("yes"), None);
+    }
+
+    #[test]
+    fn serves_only_media_types() {
+        assert_eq!(served_mime(Some("image/png")), "image/png");
+        assert_eq!(served_mime(Some("video/mp4")), "video/mp4");
+        assert_eq!(served_mime(Some("audio/ogg")), "audio/ogg");
+        assert_eq!(served_mime(Some("text/html")), "application/octet-stream");
+        assert_eq!(
+            served_mime(Some("image/png\r\nX: y")),
+            "application/octet-stream"
+        );
+        assert_eq!(
+            served_mime(Some("image/png; charset=x")),
+            "application/octet-stream"
+        );
+        assert_eq!(served_mime(Some("nonsense")), "application/octet-stream");
+        assert_eq!(served_mime(None), "application/octet-stream");
     }
 
     #[test]
