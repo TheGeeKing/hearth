@@ -445,7 +445,32 @@ export default function Timeline(props: {
     onOpenImage: (media) => setViewing(media),
     onPickReaction: (ev, anchor) => setReactPicker({ ev, anchor }),
     onOpenProfile: (userId, anchor) => openProfile(userId, anchor, roomId),
+    onJumpToEvent: (eventId) => jumpToEvent(eventId),
   };
+
+  /** Scroll to a loaded message and flash it. Does nothing if it isn't loaded. */
+  function jumpToEvent(eventId: string) {
+    const index = items().findIndex((i) => i.type === "event" && i.event_id === eventId);
+    if (index < 0) return;
+    const key = items()[index].id;
+    jumpCancelled = true;
+    const { lo, hi } = span();
+    let behavior: ScrollBehavior = "smooth";
+    if (index < lo || index >= hi) {
+      // Not rendered: render the rows around it and go there directly.
+      const nlo = Math.max(0, index - ROW_CHUNK);
+      stick = false;
+      setSpan({ lo: nlo, hi: Math.min(items().length, nlo + MAX_ROWS) });
+      behavior = "instant";
+    }
+    const el = list.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
+    if (!el) return;
+    el.scrollIntoView({ behavior, block: "center" });
+    el.classList.remove("flash");
+    void el.offsetWidth; // restart the animation if it is already running
+    el.classList.add("flash");
+    setTimeout(() => el.classList.remove("flash"), 2000);
+  }
 
   // Reaction tooltips need the reactors' display names: fetch the ones we
   // don't know yet (each user once per timeline).

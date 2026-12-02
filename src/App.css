@@ -653,6 +653,25 @@ a { color: var(--link); }
   opacity: 0.6;
 }
 .reply-quote .sender { font-size: 0.875rem; flex-shrink: 0; }
+/* Covers the quote so a click anywhere on it jumps to the original. */
+.reply-jump {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+.reply-quote .sender,
+.reply-quote .reply-body { position: relative; }
+.reply-quote .sender { z-index: 1; }
+.reply-quote .reply-body { pointer-events: none; }
+.reply-quote:hover .reply-body { color: var(--text-strong); }
+.timeline-row.flash { animation: row-flash 2s ease-out; }
+@keyframes row-flash {
+  0%, 40% { background: var(--accent-soft); }
+  100% { background: transparent; }
+}
 .reply-body {
   color: var(--text-muted);
   overflow: hidden;

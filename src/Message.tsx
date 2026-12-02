@@ -31,6 +31,8 @@ export type MessageActions = {
   onPickReaction: (ev: EventItem, anchor: DOMRect) => void;
   /** Open the profile card of `userId` next to the clicked element. */
   onOpenProfile: (userId: string, anchor: Element) => void;
+  /** Scroll to the message with this event ID, if it is loaded. */
+  onJumpToEvent: (eventId: string) => void;
 };
 
 export function displayName(ev: {
@@ -277,10 +279,18 @@ function MediaContent(props: {
 function ReplyQuote(props: {
   reply: NonNullable<EventItem["in_reply_to"]>;
   onOpenProfile: MessageActions["onOpenProfile"];
+  onJump: MessageActions["onJumpToEvent"];
 }) {
   const r = () => props.reply;
   return (
     <div class="reply-quote">
+      <Show when={r().sender}>
+        <button
+          class="reply-jump"
+          aria-label="Jump to replied message"
+          onClick={() => props.onJump(r().event_id)}
+        />
+      </Show>
       <Show
         when={r().sender}
         fallback={<span class="muted small">Loading reply…</span>}
@@ -328,6 +338,7 @@ export default function Message(props: {
             <ReplyQuote
               reply={reply()}
               onOpenProfile={props.actions.onOpenProfile}
+              onJump={props.actions.onJumpToEvent}
             />
           )}
         </Show>
