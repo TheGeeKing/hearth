@@ -253,6 +253,7 @@ a { color: var(--link); }
 .avatar-img { object-fit: cover; }
 /* Dragging a space: the icon fades, a bar shows where it will land. */
 .rail-item[data-space-id] { touch-action: none; }
+.rail-item img { -webkit-user-drag: none; user-select: none; }
 .rail-item.dragging { opacity: 0.4; }
 .rail-item.drop-before::after,
 .rail-item.drop-after::after {

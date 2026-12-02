@@ -493,6 +493,8 @@ function RailButton(props: {
         "drop-after": props.dropMark === "after",
       }}
       data-space-id={props.spaceId}
+      // An <img> would start the browser's own image drag and cancel ours.
+      onDragStart={(e) => e.preventDefault()}
       onPointerDown={props.onPointerDown}
     >
       <button
