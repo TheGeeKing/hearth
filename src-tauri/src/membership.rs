@@ -226,8 +226,9 @@ pub async fn search_public_rooms(
 // Moderation
 // ---------------------------------------------------------------------------
 
-/// Power levels people can be given from the profile card.
-const RANKS: [i32; 3] = [0, 50, 100];
+/// Power levels people can be given from the profile card. -1 mutes: with the
+/// usual `events_default` of 0, the person can read but not write.
+const RANKS: [i32; 4] = [-1, 0, 50, 100];
 
 #[derive(Serialize)]
 pub struct UserPermissions {

@@ -64,7 +64,7 @@ export default function ProfileCard(props: {
     refetchPerms();
   }
 
-  const RANK_NAMES: Record<number, string> = { 0: "Default", 50: "Moderator", 100: "Admin" };
+  const RANK_NAMES: Record<number, string> = { [-1]: "Muted (can't write)", 0: "Default", 50: "Moderator", 100: "Admin" };
   /** Levels offered: the ones we may give, plus the current one. */
   const rankOptions = () => {
     const p = perms();

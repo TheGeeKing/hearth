@@ -2,13 +2,13 @@
 // profile, and (with the right power level) remove them from the room. The
 // same list shows on the profile card and in the right-click menu on a name.
 import { createSignal, Show } from "solid-js";
-import { banUser, kickUser, setUserIgnored, startDm, userPermissions, type UserPermissions } from "./lib/api";
+import { banUser, kickUser, setUserIgnored, setUserRank, startDm, userPermissions, type UserPermissions } from "./lib/api";
 import { copyText, profileLink } from "./lib/share";
 import { requestMention } from "./lib/mentions";
 import { isUserMuted, muteUser } from "./lib/mute";
 import { closeProfile, localpart, notes } from "./lib/people";
 import { openContextMenuAt, type MenuItem } from "./ContextMenu";
-import { BanIcon, CopyAtIcon, DoorIcon, EyeOffIcon, MessageIcon, ShareIcon } from "./icons";
+import { BanIcon, BellOffIcon, CopyAtIcon, DoorIcon, EyeOffIcon, MessageIcon, ShareIcon } from "./icons";
 import { Modal, useAction } from "./ui";
 
 type Config = { ownUserId: string; onOpenRoom: (roomId: string) => void };
@@ -74,10 +74,24 @@ export function userMenuItems(
     });
   }
   const risky: MenuItem[] = [];
+  // Power level -1: the person stays in the room but can't write in it.
+  if (roomId && perms?.assignable_ranks.includes(-1)) {
+    const silenced = perms.rank === -1;
+    risky.push({
+      label: silenced ? "Unmute in room" : "Mute in room",
+      icon: () => <EyeOffIcon size={18} />,
+      danger: !silenced,
+      onClick: () => {
+        setUserRank(roomId, userId, silenced ? 0 : -1).catch((e) => console.warn("could not change the rank", e));
+        closeProfile();
+        after();
+      },
+    });
+  }
   if (!isMe) {
     risky.push({
       label: isUserMuted(userId) ? "Unmute notifications" : "Mute notifications",
-      icon: () => <EyeOffIcon size={18} />,
+      icon: () => <BellOffIcon size={18} />,
       danger: !isUserMuted(userId),
       onClick: () => {
         muteUser(userId, !isUserMuted(userId));

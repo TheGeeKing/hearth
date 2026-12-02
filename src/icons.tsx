@@ -130,6 +130,11 @@ export const DoorIcon = (p: P) => (
     <path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h8M14 3l5 2v14l-5 2zM11 12h.01" />
   </Icon>
 );
+export const BellOffIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="M8.7 3A6 6 0 0 1 18 8c0 3 .6 5 1.4 6.4M6.3 6.3A6 6 0 0 0 6 8c0 7-3 9-3 9h14M10.3 21a2 2 0 0 0 3.4 0M2 2l20 20" />
+  </Icon>
+);
 export const EyeOffIcon = (p: P) => (
   <Icon size={p.size}>
     <path d="M17.9 17.9A10.1 10.1 0 0 1 12 20c-7 0-10-8-10-8a18 18 0 0 1 4.1-5.9M9.9 4.2A9.8 9.8 0 0 1 12 4c7 0 10 8 10 8a18 18 0 0 1-2.2 3.2M1 1l22 22M14.1 14.1a3 3 0 1 1-4.2-4.2" />
