@@ -82,6 +82,14 @@ export type ReplyPreview = {
   body: string | null;
 };
 
+/** The thread a message starts. */
+export type ThreadSummary = {
+  reply_count: number;
+  latest_sender: string | null;
+  latest_sender_name: string | null;
+  latest_body: string | null;
+};
+
 export type TimelineItem =
   | {
       type: "event";
@@ -101,6 +109,8 @@ export type TimelineItem =
       send_state: "sending" | "failed" | "sent" | null;
       reactions: Reaction[];
       in_reply_to: ReplyPreview | null;
+      /** Set when this message is the root of a thread. */
+      thread: ThreadSummary | null;
       can_edit: boolean;
       can_reply: boolean;
       /** User links of the formatted body: `text` is what the link says. */
@@ -131,6 +141,15 @@ export const sendMessage = (
   mentions: MentionInput[] = [],
   roomMention = false,
 ) => invoke<void>("send_message", { roomId, body, replyTo, mentions, roomMention });
+
+/** Show a thread (a message with no replies yet starts one) as `thread-timeline` events. */
+export const openThread = (roomId: string, threadId: string) =>
+  invoke<void>("open_thread", { roomId, threadId });
+
+export const closeThread = () => invoke<void>("close_thread");
+
+export const sendThreadMessage = (roomId: string, threadId: string, body: string) =>
+  invoke<void>("send_thread_message", { roomId, threadId, body });
 
 export const markRead = (roomId: string) => invoke<void>("mark_read", { roomId });
 

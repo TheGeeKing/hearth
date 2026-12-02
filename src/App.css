@@ -1296,3 +1296,75 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 }
 .link-preview-close:hover:not(:disabled) { background: var(--hover-strong); color: var(--text-strong); }
 .link-preview-close svg { width: 0.875rem; height: 0.875rem; }
+
+/* --- Threads --------------------------------------------------------- */
+
+.timeline-split { flex: 1; min-height: 0; min-width: 0; display: flex; }
+.timeline-split > .timeline { min-width: 0; }
+
+.thread-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(100%, 420px);
+  min-height: 0;
+  height: 26px;
+  margin: 4px 0 2px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--raised);
+  color: var(--link);
+  font-size: 0.9em;
+}
+.thread-chip:hover:not(:disabled) { background: var(--raised); border-color: var(--hover-strong); }
+.thread-chip-latest {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.thread-panel {
+  width: 380px;
+  flex-shrink: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+}
+.thread-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  flex-shrink: 0;
+  padding: 0 8px 0 16px;
+  box-shadow: 0 1px 0 rgb(4 4 5 / 0.2);
+}
+.thread-title { flex: 1; color: var(--text-strong); }
+.thread-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 0; }
+.thread-divider {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 16px;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.thread-divider::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
+.thread-composer { flex-shrink: 0; padding: 0 16px 20px; }
+.thread-composer textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: none;
+  padding: 11px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--input);
+  color: var(--text);
+  font: inherit;
+}

@@ -98,6 +98,12 @@ export const ReplyIcon = (p: P) => (
     <path d="M20 18v-2a4 4 0 0 0-4-4H4" />
   </Icon>
 );
+export const ThreadIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="M4 5h16M4 10h10M4 15h6" />
+    <path d="M14 17a3 3 0 0 0 3 3h3m0 0-2.5-2.5M20 20l-2.5 2.5" />
+  </Icon>
+);
 export const PencilIcon = (p: P) => (
   <Icon size={p.size}>
     <path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z" />

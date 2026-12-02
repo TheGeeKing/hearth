@@ -19,7 +19,7 @@ import {
 import { userName } from "./lib/people";
 import { frequentEmoji } from "./lib/emoji";
 import { LinkPreviewCard } from "./LinkPreview";
-import { PencilIcon, ReplyIcon, SmileIcon, TrashIcon } from "./icons";
+import { PencilIcon, ReplyIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
 
 export type MessageActions = {
   onReply: (ev: EventItem) => void;
@@ -33,6 +33,8 @@ export type MessageActions = {
   onOpenProfile: (userId: string, anchor: Element) => void;
   /** Scroll to the message with this event ID, if it is loaded. */
   onJumpToEvent: (eventId: string) => void;
+  /** Open (or start) the thread of this message. Absent inside a thread. */
+  onOpenThread?: (ev: EventItem) => void;
 };
 
 export function displayName(ev: {
@@ -313,6 +315,8 @@ export default function Message(props: {
   actions: MessageActions;
   /** Show preview cards for links (the room and the settings decide). */
   linkPreviews: boolean;
+  /** Read-only display (the thread panel): no hover toolbar. */
+  bare?: boolean;
 }) {
   const ev = () => props.event;
   const kind = () => ev().content.kind;
@@ -321,7 +325,11 @@ export default function Message(props: {
   const canDelete = () =>
     ev().is_own && !["redacted", "state"].includes(kind()) && !!ev().item_ref;
   const canReact = () =>
-    !!ev().item_ref && !["redacted", "utd"].includes(kind());
+    !props.bare && !!ev().item_ref && !["redacted", "utd"].includes(kind());
+  const canThread = () =>
+    !!props.actions.onOpenThread &&
+    !!ev().event_id &&
+    !["redacted", "utd", "state"].includes(kind());
 
   return (
     <Show
@@ -434,6 +442,29 @@ export default function Message(props: {
               </Show>
             </div>
 
+            <Show when={ev().thread}>
+              {(t) => (
+                <button
+                  class="thread-chip"
+                  title="Open thread"
+                  onClick={() => props.actions.onOpenThread?.(ev())}
+                >
+                  <ThreadIcon size={14} />
+                  <strong>
+                    {t().reply_count} {t().reply_count === 1 ? "reply" : "replies"}
+                  </strong>
+                  <Show when={t().latest_body}>
+                    <span class="thread-chip-latest">
+                      {t().latest_sender
+                        ? userName(t().latest_sender!, t().latest_sender_name)
+                        : ""}
+                      : {t().latest_body}
+                    </span>
+                  </Show>
+                </button>
+              )}
+            </Show>
+
             <Show when={ev().reactions.length > 0}>
               <div class="reactions">
                 <For each={ev().reactions}>
@@ -467,6 +498,7 @@ export default function Message(props: {
           </div>
         </div>
 
+        <Show when={!props.bare}>
         <div class="message-actions">
           <Show when={canReact()}>
             <For each={quick()}>
@@ -492,6 +524,14 @@ export default function Message(props: {
               <SmileIcon />
             </button>
           </Show>
+          <Show when={canThread()}>
+            <button
+              title={ev().thread ? "Open thread" : "Create thread"}
+              onClick={() => props.actions.onOpenThread?.(ev())}
+            >
+              <ThreadIcon />
+            </button>
+          </Show>
           <Show when={ev().can_reply}>
             <button title="Reply" onClick={() => props.actions.onReply(ev())}>
               <ReplyIcon />
@@ -512,6 +552,7 @@ export default function Message(props: {
             </button>
           </Show>
         </div>
+        </Show>
       </article>
     </Show>
   );

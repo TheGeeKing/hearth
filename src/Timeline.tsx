@@ -23,6 +23,7 @@ import { shiftSpan, type Span } from "./lib/timelineWindow";
 import { formatDay, formatTime } from "./lib/format";
 import Composer from "./Composer";
 import Message, { firstLinks, type MessageActions } from "./Message";
+import Thread from "./Thread";
 import { prefs, setPref } from "./lib/prefs";
 import { FloatingEmojiPicker } from "./Pickers";
 import { rememberEmoji } from "./lib/emoji";
@@ -87,6 +88,7 @@ export default function Timeline(props: {
   const [loadingOlder, setLoadingOlder] = createSignal(false);
   const [reachedStart, setReachedStart] = createSignal(false);
   const [error, setError] = createSignal("");
+  const [threadId, setThreadId] = createSignal<string | null>(null);
   const [replyTo, setReplyTo] = createSignal<EventItem | null>(null);
   const [editing, setEditing] = createSignal<EventItem | null>(null);
   const [deleting, setDeleting] = createSignal<EventItem | null>(null);
@@ -446,6 +448,14 @@ export default function Timeline(props: {
     onPickReaction: (ev, anchor) => setReactPicker({ ev, anchor }),
     onOpenProfile: (userId, anchor) => openProfile(userId, anchor, roomId),
     onJumpToEvent: (eventId) => jumpToEvent(eventId),
+    onOpenThread: (ev) => ev.event_id && setThreadId(ev.event_id),
+  };
+  // The thread panel shows replies the main timeline doesn't hold: reactions
+  // and nested threads stay out of it.
+  const threadActions: MessageActions = {
+    ...actions,
+    onReact: () => {},
+    onOpenThread: undefined,
   };
 
   /** Scroll to a loaded message and flash it. Does nothing if it isn't loaded. */
@@ -596,6 +606,7 @@ export default function Timeline(props: {
   }
 
   return (
+    <div class="timeline-split">
     <section class="timeline" classList={{ dragging: dragging() }}>
       <header class="timeline-header">
         <span class="header-icon">
@@ -777,6 +788,18 @@ export default function Timeline(props: {
         {(media) => <ImageViewer media={media()} onClose={() => setViewing(null)} />}
       </Show>
     </section>
+    <Show when={threadId()} keyed>
+      {(id) => (
+        <Thread
+          roomId={roomId}
+          threadId={id}
+          root={items().find((i): i is EventItem => i.type === "event" && i.event_id === id) ?? null}
+          actions={threadActions}
+          onClose={() => setThreadId(null)}
+        />
+      )}
+    </Show>
+    </div>
   );
 }
 
