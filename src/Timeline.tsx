@@ -42,6 +42,8 @@ const GROUP_GAP_MS = 7 * 60 * 1000;
  */
 const MAX_LOADED_ITEMS = 300;
 const TRIM_DELAY_MS = 5000;
+/** A trim waits until the user has not scrolled for this long. */
+const TRIM_IDLE_MS = 1500;
 /** How close to the bottom (px) counts as "at the newest messages". */
 const AT_BOTTOM_THRESHOLD = 50;
 /** Farther than this from the bottom (px), the "Jump to present" pill shows. */
@@ -73,6 +75,10 @@ export default function Timeline(props: {
   const [reactPicker, setReactPicker] = createSignal<{ ev: EventItem; anchor: DOMRect } | null>(null);
   let scroller!: HTMLDivElement;
   let readTimer: number | undefined;
+  /** The view is on the very bottom and should stay there as content grows. */
+  let stick = true;
+  /** A "Jump to present" scroll is under way. */
+  let headingToPresent = false;
 
   // --- Link previews ------------------------------------------------------
   // The homeserver fetches each previewed page, so in an encrypted room a
@@ -164,6 +170,7 @@ export default function Timeline(props: {
   }
 
   let trimTimer: number | undefined;
+  let lastScrollAt = 0;
   /** The room is being reopened: the Rust timeline is briefly gone. */
   let trimming = false;
 
@@ -172,8 +179,16 @@ export default function Timeline(props: {
     if (trimTimer !== undefined || items.length <= MAX_LOADED_ITEMS || !atBottom()) return;
     trimTimer = window.setTimeout(() => {
       trimTimer = undefined;
+      // Reopening swaps the whole list: never do it while the user is
+      // scrolling, or the view jumps to wherever the shorter list clamps it.
+      if (Date.now() - lastScrollAt < TRIM_IDLE_MS) return scheduleTrim();
       trim();
     }, TRIM_DELAY_MS);
+  }
+
+  function cancelTrim() {
+    clearTimeout(trimTimer);
+    trimTimer = undefined;
   }
 
   async function trim() {
@@ -190,6 +205,12 @@ export default function Timeline(props: {
   }
 
   function onScroll() {
+    lastScrollAt = Date.now();
+    // Remember whether the view sits on the very bottom, so content that
+    // grows afterwards (new messages, media loading) keeps it there.
+    stick = headingToPresent || -scroller.scrollTop <= 2;
+    if (headingToPresent && scroller.scrollTop === 0) headingToPresent = false;
+    if (!atBottom()) cancelTrim();
     setAway(-scroller.scrollTop > AWAY_THRESHOLD);
     if (atBottom()) {
       setSeenNewestId(lastItemId());
@@ -202,6 +223,10 @@ export default function Timeline(props: {
   function jumpToPresent() {
     jumpCancelled = true;
     scroller.scrollTo({ top: 0, behavior: "smooth" });
+    // Content may still grow below the view while it scrolls (messages
+    // arriving, media loading): keep following the bottom until it is reached.
+    headingToPresent = true;
+    stick = true;
   }
 
   /**
@@ -363,7 +388,14 @@ export default function Timeline(props: {
       unlistenDrop();
       clearTimeout(readTimer);
       clearTimeout(trimTimer);
+      resizeObserver.disconnect();
     });
+    // Content growing while the view is on the bottom (a newer page arriving,
+    // an image loading) would otherwise leave it short of the real bottom.
+    const resizeObserver = new ResizeObserver(() => {
+      if (stick && scroller.scrollTop !== 0) scroller.scrollTop = 0;
+    });
+    resizeObserver.observe(scroller.firstElementChild!);
 
     try {
       await openRoom(roomId);
@@ -458,8 +490,14 @@ export default function Timeline(props: {
         class="timeline-scroll"
         ref={scroller}
         onScroll={onScroll}
-        onWheel={() => (jumpCancelled = true)}
-        onTouchMove={() => (jumpCancelled = true)}
+        onWheel={() => {
+          jumpCancelled = true;
+          headingToPresent = false;
+        }}
+        onTouchMove={() => {
+          jumpCancelled = true;
+          headingToPresent = false;
+        }}
       >
         <div class="timeline-items">
           <Show when={loadingOlder()}>
