@@ -5,7 +5,6 @@ import { prefs } from "./lib/prefs";
 import { avatarColor, initials } from "./lib/format";
 import { HashIcon } from "./icons";
 import { roomName } from "./lib/people";
-import { isRoomMuted } from "./lib/mute";
 import { roomMenuHandler } from "./RoomMenu";
 
 /** "home" lists people, "rooms" lists group rooms, a space ID lists that space's rooms. */
@@ -63,6 +62,8 @@ export function RoomAvatar(props: { room: RoomSummary; class?: string }) {
 
 type Props = {
   rooms: RoomSummary[];
+  /** IDs of the rooms and spaces muted right now. */
+  muted: Set<string>;
   view: View;
   selected: string | null;
   onSelect: (roomId: string) => void;
@@ -75,7 +76,7 @@ function Section(props: Props & { title: string; filter: (r: RoomSummary) => boo
       <h3 class="room-section">{props.title}</h3>
       <For each={rooms()}>
         {(room) => {
-          const muted = () => isRoomMuted(props.rooms, room);
+          const muted = () => props.muted.has(room.room_id);
           const unread = () => (muted() ? 0 : room.unread_notifications || (room.marked_unread ? 1 : 0));
           const usesAvatar = () => room.is_dm || room.is_invite;
           return (

@@ -3,7 +3,7 @@ import { createStore } from "solid-js/store";
 import { listen } from "@tauri-apps/api/event";
 import RoomList, { RoomAvatar, isSpaceView, roomsInSpaces, spaceRoomIds, type View } from "./RoomList";
 import { prefs } from "./lib/prefs";
-import { isMutedNow, isRoomMuted, loadMutes } from "./lib/mute";
+import { isMutedNow, loadMutes, mutedRoomIds } from "./lib/mute";
 import RoomMenu, { roomMenuHandler } from "./RoomMenu";
 import {
   ChatIcon,
@@ -70,12 +70,30 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
     return spaces.filter((s) => !nested.has(s.room_id));
   };
   const inSpaces = createMemo(() => roomsInSpaces(rooms));
+  const muted = createMemo(() => mutedRoomIds(rooms));
   const currentSpace = () => {
     const v = view();
     return isSpaceView(v) ? rooms.find((r) => r.room_id === v) : undefined;
   };
   const sidebarTitle = () =>
     view() === "home" ? "Direct Messages" : view() === "rooms" ? "Rooms" : (currentSpace()?.name ?? "Space");
+
+  /** The last room opened from each space, by space ID. */
+  const lastRoomInSpace = new Map<string, string>();
+
+  /** A room picked in the list; remembered for the space being viewed. */
+  function selectRoom(roomId: string) {
+    const v = view();
+    if (isSpaceView(v)) lastRoomInSpace.set(v, roomId);
+    setSelectedId(roomId);
+  }
+
+  /** Switch to a space and reopen the room it was last on, if still there. */
+  function openSpace(spaceId: string) {
+    setView(spaceId as View);
+    const last = lastRoomInSpace.get(spaceId);
+    if (last && spaceRoomIds(rooms, spaceId).has(last)) setSelectedId(last);
+  }
 
   /** A dialog created/joined/found a room: show it. */
   function openRoom(roomId: string) {
@@ -85,7 +103,7 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
 
   /** Unread state of a rail entry: a count of mentions, a dot, or nothing. */
   function unreadIn(filter: (r: RoomSummary) => boolean) {
-    const matching = rooms.filter((r) => filter(r) && !isRoomMuted(rooms, r));
+    const matching = rooms.filter((r) => filter(r) && !muted().has(r.room_id));
     const mentions = matching.reduce((n, r) => n + r.unread_mentions, 0);
     if (mentions > 0) return mentions;
     return matching.some((r) => r.is_invite || r.unread_notifications > 0 || r.marked_unread);
@@ -96,7 +114,7 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
     const count = rooms.filter(
       (r) =>
         !r.is_space &&
-        !isRoomMuted(rooms, r) &&
+        !muted().has(r.room_id) &&
         (r.is_invite || r.unread_notifications > 0 || r.marked_unread),
     ).length;
     setTrayUnread(count).catch(() => {});
@@ -163,7 +181,7 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
                 unread={unread()}
                 muted={isMutedNow(space.room_id)}
                 onContextMenu={roomMenuHandler(space.room_id, space.name)}
-                onClick={() => setView(space.room_id as View)}
+                onClick={() => openSpace(space.room_id)}
               >
                 <RoomAvatar room={space} class="rail-avatar" />
               </RailButton>
@@ -196,7 +214,7 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
         <Show when={error()}>
           <p class="error pad">{error()}</p>
         </Show>
-        <RoomList rooms={rooms} view={view()} selected={selectedId()} onSelect={setSelectedId} />
+        <RoomList rooms={rooms} muted={muted()} view={view()} selected={selectedId()} onSelect={selectRoom} />
         <footer class="user-panel">
           <button
             class="avatar user-link"

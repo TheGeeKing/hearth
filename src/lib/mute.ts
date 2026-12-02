@@ -50,17 +50,24 @@ export const isMutedNow = (roomId: string) => (mutes()[roomId] ?? 0) > now();
 /** When the mute of this room or space ends, if it is muted. */
 export const muteEnd = (roomId: string) => (isMutedNow(roomId) ? mutes()[roomId] : undefined);
 
-/** Is the room muted itself, or by a muted space that lists it? */
-export function isRoomMuted(rooms: RoomSummary[], room: RoomSummary): boolean {
-  if (isMutedNow(room.room_id)) return true;
-  return rooms.some((s) => s.is_space && isMutedNow(s.room_id) && spaceHas(rooms, s.room_id, room.room_id));
-}
+/**
+ * Every room and space that is muted right now, itself or through a muted
+ * space that lists it (sub-spaces included). One pass over the rooms: build it
+ * once per change (a memo) and look rooms up in the set.
+ */
+export function mutedRoomIds(rooms: RoomSummary[]): Set<string> {
+  const childrenOf = new Map<string, string[]>();
+  for (const r of rooms) if (r.is_space) childrenOf.set(r.room_id, r.children);
 
-function spaceHas(rooms: RoomSummary[], spaceId: string, roomId: string, seen = new Set<string>()): boolean {
-  if (seen.has(spaceId)) return false;
-  seen.add(spaceId);
-  const children = rooms.find((r) => r.room_id === spaceId)?.children ?? [];
-  return children.some((c) => c === roomId || spaceHas(rooms, c, roomId, seen));
+  const muted = new Set<string>();
+  const pending = rooms.filter((r) => isMutedNow(r.room_id)).map((r) => r.room_id);
+  while (pending.length > 0) {
+    const id = pending.pop()!;
+    if (muted.has(id)) continue;
+    muted.add(id);
+    pending.push(...(childrenOf.get(id) ?? []));
+  }
+  return muted;
 }
 
 /** "until 3:15 PM", or "until you unmute it". */
