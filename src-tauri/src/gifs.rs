@@ -36,12 +36,25 @@ const PAGE_SIZE: u32 = 24;
 const MAX_SEND_BYTES: u64 = 6 * 1024 * 1024;
 /// Hard cap on what we download, whatever the API claimed.
 const MAX_DOWNLOAD_BYTES: usize = 20 * 1024 * 1024;
+/// Redirects followed per request.
+const MAX_REDIRECTS: usize = 5;
 
 fn http() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
             .timeout(Duration::from_secs(20))
+            // A redirect must stay on the providers' hosts, or an open redirect
+            // there could make this client fetch from anywhere (a LAN address).
+            .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                if attempt.previous().len() >= MAX_REDIRECTS {
+                    attempt.error("too many redirects")
+                } else if is_provider_media(attempt.url().as_str()) {
+                    attempt.follow()
+                } else {
+                    attempt.stop()
+                }
+            }))
             .build()
             .expect("HTTP client")
     })
@@ -364,8 +377,14 @@ async fn download(url: &str) -> CmdResult<(Vec<u8>, Option<String>)> {
         .get(url)
         .send()
         .await
-        .and_then(|r| r.error_for_status())
         .map_err(|e| format!("Could not download the GIF: {}", e.without_url()))?;
+    // A redirect off the providers' hosts is stopped, not followed (see `http`).
+    if !response.status().is_success() {
+        return Err(format!(
+            "Could not download the GIF: the service answered {}",
+            response.status()
+        ));
+    }
     let mime = response
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
