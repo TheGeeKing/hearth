@@ -16,8 +16,8 @@ use matrix_sdk::{
         events::{
             Mentions,
             room::message::{
-                FormattedBody, MessageType, RoomMessageEventContentWithoutRelation,
-                TextMessageEventContent,
+                FormattedBody, MessageType, RoomMessageEventContent,
+                RoomMessageEventContentWithoutRelation, TextMessageEventContent,
             },
         },
         events::{SyncStateEvent, room::MediaSource, space::child::SpaceChildEventContent},
@@ -26,7 +26,9 @@ use matrix_sdk::{
 use matrix_sdk_ui::{
     room_list_service::{RoomListService, filters::new_filter_non_left},
     sync_service::SyncService,
-    timeline::{RoomExt, Timeline, TimelineEventItemId, TimelineFocus},
+    timeline::{
+        MsgLikeKind, RoomExt, Timeline, TimelineEventItemId, TimelineFocus, TimelineItemContent,
+    },
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State, async_runtime::JoinHandle};
@@ -703,6 +705,43 @@ pub async fn delete_message(
         .redact(&item_id(&item_ref)?, None)
         .await
         .map_err(err)
+}
+
+/// Send a message again, as it is now, to another room. Replies, threads and
+/// reactions stay behind: only the content goes.
+#[tauri::command]
+pub async fn forward_message(
+    auth: State<'_, AppState>,
+    chat: State<'_, ChatState>,
+    room_id: String,
+    event_id: String,
+    thread_id: Option<String>,
+    target_room_id: String,
+) -> CmdResult<()> {
+    let client = current_client(&auth).await?;
+    let timeline = timeline_in(&chat, &room_id, thread_id.as_deref()).await?;
+    let event_id = EventId::parse(&event_id).map_err(err)?;
+    let item = timeline
+        .item_by_event_id(&event_id)
+        .await
+        .ok_or("That message is not loaded any more")?;
+    let msgtype = match item.content() {
+        TimelineItemContent::MsgLike(msg_like) => match &msg_like.kind {
+            MsgLikeKind::Message(msg) => msg.msgtype().clone(),
+            _ => return Err("This kind of message can't be forwarded".into()),
+        },
+        _ => return Err("This kind of message can't be forwarded".into()),
+    };
+    let target_id = RoomId::parse(&target_room_id).map_err(err)?;
+    let target = client.get_room(&target_id).ok_or("Unknown room")?;
+    if target.state() != RoomState::Joined {
+        return Err("You are not in that room".into());
+    }
+    target
+        .send(RoomMessageEventContent::new(msgtype))
+        .await
+        .map_err(err)?;
+    Ok(())
 }
 
 /// Report a message to the homeserver's administrators.

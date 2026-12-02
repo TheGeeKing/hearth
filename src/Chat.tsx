@@ -6,6 +6,7 @@ import { prefs } from "./lib/prefs";
 import { isMutedNow, loadMutes, mutedRoomIds } from "./lib/mute";
 import RoomMenu, { roomMenuHandler } from "./RoomMenu";
 import ContextMenu from "./ContextMenu";
+import ForwardDialog from "./Forward";
 import {
   ChatIcon,
   CompassIcon,
@@ -163,6 +164,7 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
     <div class="chat">
       <RoomMenu />
       <ContextMenu />
+      <ForwardDialog rooms={rooms} />
       <nav class="rail" aria-label="Views">
         <RailButton
           label="Direct messages"

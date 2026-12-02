@@ -114,6 +114,12 @@ export const TrashIcon = (p: P) => (
     <path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
   </Icon>
 );
+export const ForwardIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="M15 14l5-5-5-5" />
+    <path d="M4 20v-7a4 4 0 0 1 4-4h12" />
+  </Icon>
+);
 export const ShareIcon = (p: P) => (
   <Icon size={p.size}>
     <path d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" />

@@ -46,6 +46,7 @@ export default function Thread(props: {
   // No reply or delete here, and reactions/edits go to the thread's timeline.
   const actions: MessageActions = {
     ...props.actions,
+    threadId: props.threadId,
     onReply: undefined,
     onDelete: (ev) => setDeleting(ev),
     onOpenThread: undefined,

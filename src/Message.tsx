@@ -23,14 +23,17 @@ import { frequentEmoji } from "./lib/emoji";
 import { LinkPreviewCard } from "./LinkPreview";
 import { openContextMenu, type MenuItem } from "./ContextMenu";
 import ReportDialog from "./ReportDialog";
+import { FORWARDABLE_KINDS, openForward } from "./Forward";
 import { copyText, messageLink } from "./lib/share";
-import { AlertIcon, PencilIcon, ReplyIcon, ShareIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
+import { AlertIcon, ForwardIcon, PencilIcon, ReplyIcon, ShareIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
 
 export type MessageActions = {
   /** What we may do in the room. */
   permissions: () => RoomPermissions;
   /** The room the messages belong to. */
   roomId: string;
+  /** Set inside a thread panel. */
+  threadId?: string;
   /** Absent inside a thread. */
   onReply?: (ev: EventItem) => void;
   onEdit: (ev: EventItem) => void;
@@ -350,6 +353,13 @@ export default function Message(props: {
     // Selected text keeps the webview's own menu (Copy).
     if (window.getSelection()?.toString()) return;
     const items: MenuItem[] = [];
+    if (ev().event_id && FORWARDABLE_KINDS.includes(kind())) {
+      items.push({
+        label: "Forward",
+        icon: () => <ForwardIcon size={18} />,
+        onClick: () => openForward(props.actions.roomId, ev(), props.actions.threadId ?? null),
+      });
+    }
     if (ev().event_id) {
       items.push({
         label: "Share",

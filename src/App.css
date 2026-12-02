@@ -361,6 +361,16 @@ a { color: var(--link); }
   font-size: 14px;
 }
 .context-menu button:hover:not(:disabled) { background: var(--accent); color: #fff; }
+.forward-preview {
+  max-height: 3.2em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.forward-list { max-height: 280px; margin: 12px 0; overflow-y: auto; }
+.forward-row { display: flex; align-items: center; gap: 12px; padding: 6px 4px; }
+.forward-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .context-menu-separator { height: 1px; margin: 4px 0; background: var(--border); }
 .context-menu button.context-menu-item {
   display: flex;
