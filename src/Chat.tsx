@@ -159,6 +159,7 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
       choice("Latest activity", "recent"),
       choice("Unread first", "unread"),
       choice("A–Z", "az"),
+      choice("Custom (drag to reorder)", "custom"),
     ]);
   }
   const sidebarTitle = () =>

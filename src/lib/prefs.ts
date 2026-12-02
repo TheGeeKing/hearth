@@ -9,10 +9,12 @@ export type AnimatedImages = "always" | "hover" | "click";
 export type SpaceSort = "manual" | "recent";
 
 /** Order of the rooms and DMs in the sidebar. */
-export type RoomSort = "recent" | "unread" | "az";
+export type RoomSort = "recent" | "unread" | "az" | "custom";
 
 export type Prefs = {
   roomSort: RoomSort;
+  /** Room IDs in the order the user dragged them (custom sort). */
+  roomOrder: string[];
   /** Spaces follow the order dragged on the rail, or the latest message. */
   spaceSort: SpaceSort;
   /** Space IDs in the order the user dragged them (manual sort). */
@@ -39,6 +41,7 @@ export type Prefs = {
 const KEY = "prefs";
 const DEFAULTS: Prefs = {
   roomSort: "recent",
+  roomOrder: [],
   spaceSort: "manual",
   spaceOrder: [],
   animatedImages: "hover",

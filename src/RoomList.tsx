@@ -1,7 +1,7 @@
-import { For, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
 import type { RoomSummary } from "./lib/api";
 import { mediaUrl } from "./lib/api";
-import { prefs } from "./lib/prefs";
+import { prefs, setPref } from "./lib/prefs";
 import { avatarColor, initials } from "./lib/format";
 import { HashIcon } from "./icons";
 import { roomName } from "./lib/people";
@@ -69,6 +69,48 @@ type Props = {
   onSelect: (roomId: string) => void;
 };
 
+const [roomDrag, setRoomDrag] = createSignal<{ id: string; over: number; section: string } | null>(null);
+let justDragged = false;
+
+/** Drag a room within its list (custom sort). Pointer events: file drops take the webview's own drag. */
+function startRoomDrag(e: PointerEvent, id: string, section: string, ids: () => string[]) {
+  if (e.button !== 0 || prefs().roomSort !== "custom") return;
+  const startY = e.clientY;
+  let active = false;
+  const slots = () =>
+    [...document.querySelectorAll<HTMLElement>("[data-room-id]")].filter((el) => el.dataset.section === section);
+  const slotAt = (y: number) => {
+    const found = slots().findIndex((el) => {
+      const r = el.getBoundingClientRect();
+      return y < r.top + r.height / 2;
+    });
+    return found < 0 ? slots().length : found;
+  };
+  const move = (ev: PointerEvent) => {
+    if (!active && Math.abs(ev.clientY - startY) > 6) active = true;
+    if (active) setRoomDrag({ id, over: slotAt(ev.clientY), section });
+  };
+  const up = (ev: PointerEvent) => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    window.removeEventListener("pointercancel", up);
+    setRoomDrag(null);
+    if (!active) return;
+    justDragged = true;
+    setTimeout(() => (justDragged = false), 0);
+    const list = ids();
+    const from = list.indexOf(id);
+    const over = slotAt(ev.clientY);
+    list.splice(from, 1);
+    list.splice(over > from ? over - 1 : over, 0, id);
+    // Rooms of this list first, in their new order; the rest keep their places.
+    setPref("roomOrder", [...list, ...prefs().roomOrder.filter((r) => !list.includes(r))]);
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+  window.addEventListener("pointercancel", up);
+}
+
 function Section(props: Props & { title: string; filter: (r: RoomSummary) => boolean }) {
   const unreadNow = (r: RoomSummary) =>
     !props.muted.has(r.room_id) && (r.unread_notifications > 0 || r.marked_unread);
@@ -78,6 +120,15 @@ function Section(props: Props & { title: string; filter: (r: RoomSummary) => boo
     switch (prefs().roomSort) {
       case "az":
         return list.sort((a, b) => roomName(a).localeCompare(roomName(b), undefined, { sensitivity: "base" }));
+      case "custom": {
+        const order = prefs().roomOrder;
+        const rank = (r: RoomSummary) => {
+          const i = order.indexOf(r.room_id);
+          return i < 0 ? order.length : i;
+        };
+        // Not placed yet: after the placed ones, newest first.
+        return list.sort((a, b) => rank(a) - rank(b) || recent(a, b));
+      }
       case "unread":
         return list.sort((a, b) => Number(unreadNow(b)) - Number(unreadNow(a)) || recent(a, b));
       default:
@@ -88,7 +139,7 @@ function Section(props: Props & { title: string; filter: (r: RoomSummary) => boo
     <Show when={rooms().length > 0}>
       <h3 class="room-section">{props.title}</h3>
       <For each={rooms()}>
-        {(room) => {
+        {(room, index) => {
           const muted = () => props.muted.has(room.room_id);
           const unread = () => (muted() ? 0 : room.unread_notifications || (room.marked_unread ? 1 : 0));
           const usesAvatar = () => room.is_dm || room.is_invite;
@@ -100,8 +151,18 @@ function Section(props: Props & { title: string; filter: (r: RoomSummary) => boo
                 unread: unread() > 0 || room.is_invite,
                 channel: !usesAvatar(),
                 muted: muted(),
+                dragging: roomDrag()?.id === room.room_id,
+                "drop-before": roomDrag()?.section === props.title && roomDrag()?.over === index(),
+                "drop-after":
+                  roomDrag()?.section === props.title &&
+                  roomDrag()?.over === rooms().length &&
+                  index() === rooms().length - 1,
               }}
-              onClick={() => props.onSelect(room.room_id)}
+              data-room-id={room.room_id}
+              data-section={props.title}
+              onPointerDown={(e) => startRoomDrag(e, room.room_id, props.title, () => rooms().map((r) => r.room_id))}
+              onDragStart={(e) => e.preventDefault()}
+              onClick={() => !justDragged && props.onSelect(room.room_id)}
               onContextMenu={room.is_invite ? undefined : roomMenuHandler(room.room_id, roomName(room), room)}
               title={room.room_id}
             >

@@ -255,6 +255,22 @@ a { color: var(--link); }
 .rail-item[data-space-id] { touch-action: none; }
 .rail-item img { -webkit-user-drag: none; user-select: none; }
 .rail-item.dragging { opacity: 0.4; }
+.room-item { position: relative; }
+.room-item.dragging { opacity: 0.4; }
+.room-item.drop-before::after,
+.room-item.drop-after::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.room-item.drop-before::after { top: -2px; }
+.room-item.drop-after::after { bottom: -2px; }
+.room-item img { -webkit-user-drag: none; }
 .rail-item.drop-before::after,
 .rail-item.drop-after::after {
   content: "";
