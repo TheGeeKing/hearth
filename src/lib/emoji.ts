@@ -82,7 +82,15 @@ let cache: Promise<Emoji[]> | null = null;
 export function loadEmoji(): Promise<Emoji[]> {
   cache ??= (async () => {
     const fetchJson = (url: string) => fetch(url).then((r) => r.json());
-    const [data, shortcodes] = await Promise.all([fetchJson(dataUrl), fetchJson(shortcodesUrl)]);
+    // Don't cache a failure: reopening the picker retries.
+    const retryable = <T,>(p: Promise<T>) =>
+      p.catch((e) => {
+        cache = null;
+        throw e;
+      });
+    const [data, shortcodes] = await retryable(
+      Promise.all([fetchJson(dataUrl), fetchJson(shortcodesUrl)]),
+    );
     const maxVersion = supportedVersion();
     const codes = shortcodes as Record<string, string | string[]>;
     return (data as RawEmoji[])

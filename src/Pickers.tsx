@@ -163,7 +163,14 @@ export function EmojiPicker(props: { onPick: (emoji: string) => void; autofocus?
         </nav>
       </Show>
       <div class="emoji-grid-scroll" ref={grid}>
-        <Show when={!all.loading} fallback={<p class="muted center small">Loading emoji…</p>}>
+        <Show
+          when={!all.loading && !all.error}
+          fallback={
+            <p class="muted center small">
+              {all.error ? "Couldn't load emoji." : "Loading emoji…"}
+            </p>
+          }
+        >
           <Show
             when={!query().trim()}
             fallback={
