@@ -253,6 +253,13 @@ fn set_unreadable_notes_aside(app: &AppHandle) {
     }
 }
 
+/// The private alias `me` gave to `user_id`, if any. Unreadable notes count as
+/// none, so callers such as notifications never fail on them.
+pub fn alias_of(app: &AppHandle, me: &str, user_id: &str) -> Option<String> {
+    let mut file = load_notes(app).ok()?;
+    file.remove(me)?.remove(user_id)?.alias
+}
+
 async fn own_user_id(auth: &AppState) -> CmdResult<String> {
     let client = current_client(auth).await?;
     client

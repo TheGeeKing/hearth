@@ -76,7 +76,8 @@ async fn handle(app: AppHandle, notification: Notification, room: Room, client: 
         return;
     }
 
-    let Some((title, body)) = describe(&notification, &room).await else {
+    let me = client.user_id().map(|id| id.to_string()).unwrap_or_default();
+    let Some((title, body)) = describe(&app, &me, &notification, &room).await else {
         return;
     };
     if let Err(e) = app.notification().builder().title(title).body(body).show() {
@@ -90,7 +91,12 @@ fn window_is_focused(app: &AppHandle) -> bool {
 }
 
 /// Toast title and text for an event, or `None` for kinds we don't announce.
-async fn describe(notification: &Notification, room: &Room) -> Option<(String, String)> {
+async fn describe(
+    app: &AppHandle,
+    me: &str,
+    notification: &Notification,
+    room: &Room,
+) -> Option<(String, String)> {
     match &notification.event {
         RawAnySyncOrStrippedTimelineEvent::Sync(raw) => {
             let AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
@@ -99,7 +105,7 @@ async fn describe(notification: &Notification, room: &Room) -> Option<(String, S
             else {
                 return None;
             };
-            let sender = display_name(room, &event.sender).await;
+            let sender = display_name(app, me, room, &event.sender).await;
             let title = if room.direct_targets_length() > 0 {
                 sender
             } else {
@@ -112,7 +118,7 @@ async fn describe(notification: &Notification, room: &Room) -> Option<(String, S
             let AnyStrippedStateEvent::RoomMember(event) = raw.deserialize().ok()? else {
                 return None;
             };
-            let inviter = display_name(room, &event.sender).await;
+            let inviter = display_name(app, me, room, &event.sender).await;
             Some((
                 "New invitation".to_owned(),
                 format!("{inviter} invited you to {}", room_name(room)),
@@ -128,7 +134,11 @@ fn room_name(room: &Room) -> String {
         .unwrap_or_else(|| "a room".to_owned())
 }
 
-async fn display_name(room: &Room, user_id: &UserId) -> String {
+/// The private alias if one is set, else the room display name, else the localpart.
+async fn display_name(app: &AppHandle, me: &str, room: &Room, user_id: &UserId) -> String {
+    if let Some(alias) = crate::profile::alias_of(app, me, user_id.as_str()) {
+        return alias;
+    }
     if let Ok(Some(member)) = room.get_member_no_sync(user_id).await
         && let Some(name) = member.display_name()
     {
