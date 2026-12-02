@@ -20,7 +20,9 @@ use matrix_sdk::{
                 RoomMessageEventContentWithoutRelation, TextMessageEventContent,
             },
         },
-        events::{SyncStateEvent, room::MediaSource, space::child::SpaceChildEventContent},
+        events::{
+            StateEventType, SyncStateEvent, room::MediaSource, space::child::SpaceChildEventContent,
+        },
     },
 };
 use matrix_sdk_ui::{
@@ -744,6 +746,46 @@ pub async fn forward_message(
     Ok(())
 }
 
+/// Event IDs of the room's pinned messages.
+#[tauri::command]
+pub async fn pinned_events(auth: State<'_, AppState>, room_id: String) -> CmdResult<Vec<String>> {
+    let client = current_client(&auth).await?;
+    let room_id = RoomId::parse(&room_id).map_err(err)?;
+    let room = client.get_room(&room_id).ok_or("Unknown room")?;
+    Ok(room
+        .pinned_event_ids()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|id| id.to_string())
+        .collect())
+}
+
+/// Pin or unpin a message for everyone in the room. Resolves to the new list
+/// of pinned event IDs.
+#[tauri::command]
+pub async fn set_pinned(
+    auth: State<'_, AppState>,
+    room_id: String,
+    event_id: String,
+    pinned: bool,
+) -> CmdResult<Vec<String>> {
+    let client = current_client(&auth).await?;
+    let room_id = RoomId::parse(&room_id).map_err(err)?;
+    let room = client.get_room(&room_id).ok_or("Unknown room")?;
+    let event_id = EventId::parse(&event_id).map_err(err)?;
+    if pinned {
+        room.pin_event(&event_id).await.map_err(err)?;
+    } else {
+        room.unpin_event(&event_id).await.map_err(err)?;
+    }
+    Ok(room
+        .pinned_event_ids()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|id| id.to_string())
+        .collect())
+}
+
 /// Report a message to the homeserver's administrators.
 #[tauri::command]
 pub async fn report_message(
@@ -768,6 +810,8 @@ pub async fn report_message(
 pub struct RoomPermissions {
     /// We may delete other people's messages.
     can_redact_others: bool,
+    /// We may pin and unpin messages.
+    can_pin: bool,
 }
 
 #[tauri::command]
@@ -782,6 +826,7 @@ pub async fn room_permissions(
     let levels = room.power_levels().await.map_err(err)?;
     Ok(RoomPermissions {
         can_redact_others: levels.user_can_redact_event_of_other(me),
+        can_pin: levels.user_can_send_state(me, StateEventType::RoomPinnedEvents),
     })
 }
 

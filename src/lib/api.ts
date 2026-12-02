@@ -161,6 +161,13 @@ export const editMessage = (
 export const deleteMessage = (roomId: string, itemRef: string, threadId: string | null = null) =>
   invoke<void>("delete_message", { roomId, itemRef, threadId });
 
+/** Event IDs of the room's pinned messages. */
+export const pinnedEvents = (roomId: string) => invoke<string[]>("pinned_events", { roomId });
+
+/** Pin or unpin a message. Resolves to the new list of pinned event IDs. */
+export const setPinned = (roomId: string, eventId: string, pinned: boolean) =>
+  invoke<string[]>("set_pinned", { roomId, eventId, pinned });
+
 /** Send a message, as it is, to another room. */
 export const forwardMessage = (
   roomId: string,
@@ -177,6 +184,8 @@ export const reportMessage = (roomId: string, eventId: string, reason: string | 
 export type RoomPermissions = {
   /** Delete other people's messages. */
   can_redact_others: boolean;
+  /** Pin and unpin messages. */
+  can_pin: boolean;
 };
 
 export const roomPermissions = (roomId: string) =>

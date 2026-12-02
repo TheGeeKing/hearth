@@ -25,13 +25,17 @@ import { openContextMenu, type MenuItem } from "./ContextMenu";
 import ReportDialog from "./ReportDialog";
 import { FORWARDABLE_KINDS, openForward } from "./Forward";
 import { copyText, messageLink } from "./lib/share";
-import { AlertIcon, ForwardIcon, PencilIcon, ReplyIcon, ShareIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
+import { AlertIcon, ForwardIcon, PencilIcon, PinIcon, ReplyIcon, ShareIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
 
 export type MessageActions = {
   /** What we may do in the room. */
   permissions: () => RoomPermissions;
   /** The room the messages belong to. */
   roomId: string;
+  /** Event IDs of the pinned messages. */
+  pinned: () => string[];
+  /** Pin or unpin a message. */
+  onTogglePin: (ev: EventItem, pin: boolean) => void;
   /** Set inside a thread panel. */
   threadId?: string;
   /** Absent inside a thread. */
@@ -348,11 +352,27 @@ export default function Message(props: {
     !!ev().event_id &&
     !["redacted", "utd", "state"].includes(kind());
 
+  const isPinned = () => !!ev().event_id && props.actions.pinned().includes(ev().event_id!);
+  const canPin = () =>
+    props.actions.permissions().can_pin &&
+    !!ev().event_id &&
+    !["redacted", "utd", "state"].includes(kind());
+
   /** Right-click on the message: what can be done with it. */
   function onContextMenu(e: MouseEvent) {
     // Selected text keeps the webview's own menu (Copy).
     if (window.getSelection()?.toString()) return;
     const items: MenuItem[] = [];
+    if (canPin()) {
+      items.push(
+        {
+          label: isPinned() ? "Unpin" : "Pin",
+          icon: () => <PinIcon size={18} />,
+          onClick: () => props.actions.onTogglePin(ev(), !isPinned()),
+        },
+        "separator",
+      );
+    }
     if (ev().event_id && FORWARDABLE_KINDS.includes(kind())) {
       items.push({
         label: "Forward",
@@ -374,8 +394,8 @@ export default function Message(props: {
         onClick: () => setReporting(true),
       });
     }
-    if (canDelete() && items.length > 0) items.push("separator");
     if (canDelete() && props.actions.onDelete) {
+      if (items.length > 0) items.push("separator");
       items.push({
         label: "Delete",
         icon: () => <TrashIcon size={18} />,
@@ -383,6 +403,8 @@ export default function Message(props: {
         onClick: () => props.actions.onDelete?.(ev()),
       });
     }
+    // A leading separator (pin alone) would be a dangling line.
+    if (items[items.length - 1] === "separator") items.pop();
     openContextMenu(e, items);
   }
 
@@ -443,6 +465,11 @@ export default function Message(props: {
                 <time title={formatDay(ev().timestamp)}>
                   {formatStamp(ev().timestamp)}
                 </time>
+                <Show when={isPinned()}>
+                  <span class="pin-badge" title="Pinned message">
+                    <PinIcon size={13} />
+                  </span>
+                </Show>
               </div>
             </Show>
 

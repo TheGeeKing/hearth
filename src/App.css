@@ -361,6 +361,7 @@ a { color: var(--link); }
   font-size: 14px;
 }
 .context-menu button:hover:not(:disabled) { background: var(--accent); color: #fff; }
+.pin-badge { display: inline-flex; margin-left: 6px; vertical-align: middle; color: var(--text-muted); }
 .forward-preview {
   max-height: 3.2em;
   overflow: hidden;

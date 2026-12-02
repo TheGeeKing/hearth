@@ -9,7 +9,9 @@ import {
   openMedia,
   openRoom,
   paginateBack,
+  pinnedEvents,
   roomPermissions,
+  setPinned,
   saveMedia,
   sendFiles,
   toggleReaction,
@@ -95,7 +97,11 @@ export default function Timeline(props: {
   const [editing, setEditing] = createSignal<EventItem | null>(null);
   const [deleting, setDeleting] = createSignal<EventItem | null>(null);
   const [viewing, setViewing] = createSignal<Media | null>(null);
-  const [permissions, setPermissions] = createSignal<RoomPermissions>({ can_redact_others: false });
+  const [permissions, setPermissions] = createSignal<RoomPermissions>({
+    can_redact_others: false,
+    can_pin: false,
+  });
+  const [pinned, setPinnedIds] = createSignal<string[]>([]);
   const [dragging, setDragging] = createSignal(false);
   const [reactPicker, setReactPicker] = createSignal<{ ev: EventItem; anchor: DOMRect } | null>(null);
   let scroller!: HTMLDivElement;
@@ -434,6 +440,10 @@ export default function Timeline(props: {
   const actions: MessageActions = {
     permissions,
     roomId,
+    pinned,
+    onTogglePin: (ev, pin) => {
+      if (ev.event_id) report(setPinned(roomId, ev.event_id, pin).then(setPinnedIds));
+    },
     onReply: (ev) => {
       setEditing(null);
       setReplyTo(ev);
@@ -512,6 +522,7 @@ export default function Timeline(props: {
 
   onMount(async () => {
     roomPermissions(roomId).then(setPermissions, () => {});
+    pinnedEvents(roomId).then(setPinnedIds, () => {});
     const unlistenTimeline = await listen<TimelineUpdate>("timeline", (e) => {
       if (e.payload.room_id !== roomId) return;
       const old = items();
