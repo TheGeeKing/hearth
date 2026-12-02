@@ -5,6 +5,7 @@ mod gifs;
 mod media;
 mod membership;
 mod pack_store;
+mod previews;
 mod profile;
 mod rooms;
 mod session;
@@ -61,6 +62,7 @@ pub fn run() {
             rooms::delete_message,
             rooms::toggle_reaction,
             media::save_media,
+            previews::link_preview,
             media::send_files,
             media::pick_and_send_files,
             media::send_file_bytes,
