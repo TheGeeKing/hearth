@@ -24,8 +24,8 @@ importers:
         specifier: ^2.14.1
         version: 2.14.1
       emojibase-data:
-        specifier: ^16.0.3
-        version: 16.0.3(emojibase@18.0.0)
+        specifier: ^18.0.0
+        version: 18.0.0(emojibase@18.0.0)
       solid-js:
         specifier: ^1.9.3
         version: 1.9.20
@@ -401,8 +401,8 @@ packages:
   electron-to-chromium@1.5.495:
     resolution: {integrity: sha512-dZcmtNbDI5oeT9uP9Z+D7h/H5C1mvBewDTLgZgo9WgyPmqOXSt2cmoCK99evPygUOn9lyXZ4w0Eb8APrkBjqBA==}
 
-  emojibase-data@16.0.3:
-    resolution: {integrity: sha512-MopInVCDZeXvqBMPJxnvYUyKw9ImJZqIDr2sABo6acVSPev5IDYX+mf+0tsu96JJyc3INNvgIf06Eso7bdTX2Q==}
+  emojibase-data@18.0.0:
+    resolution: {integrity: sha512-TPPRRYv2zPd0jKI+pTpMquwWNZXYAsC3IVsCMeg2X8y8fEzKwOks4/5bz0YavF5r6d71aGPpb6oDnUEwSLLMoA==}
     peerDependencies:
       emojibase: '*'
 
@@ -989,7 +989,7 @@ snapshots:
 
   electron-to-chromium@1.5.495: {}
 
-  emojibase-data@16.0.3(emojibase@18.0.0):
+  emojibase-data@18.0.0(emojibase@18.0.0):
     dependencies:
       emojibase: 18.0.0
 
