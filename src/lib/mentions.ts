@@ -27,6 +27,7 @@ export type Token = { start: number; query: string };
 export type MentionRequest = { userId: string; label: string; realName: string };
 const [mentionRequest, setMentionRequest] = createSignal<MentionRequest | null>(null);
 export { mentionRequest };
+export const clearMentionRequest = () => setMentionRequest(null);
 export const requestMention = (m: MentionRequest) => setMentionRequest({ ...m });
 
 /** The `@word` being typed just before the caret, if any. */

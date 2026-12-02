@@ -47,6 +47,12 @@ export function muteUser(userId: string, muted: boolean) {
   setUserMuted(userId, muted).then(setMutedUsers, (e) => console.warn("could not mute user", e));
 }
 
+/** Forget the loaded mutes (when switching account, until the next load). */
+export function resetMutes() {
+  setMutes({});
+  setMutedUsers([]);
+}
+
 /** Mute for `ms` milliseconds, for good with null. */
 export function muteRoom(roomId: string, ms: number | null) {
   const until = ms === null ? MUTE_FOREVER : Date.now() + ms;

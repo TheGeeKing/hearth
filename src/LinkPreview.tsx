@@ -37,6 +37,9 @@ function fetchPreview(url: string) {
   return p;
 }
 
+/** Forget fetched previews: they came through the previous account's homeserver. */
+export const clearPreviewCache = () => cache.clear();
+
 /** A card for `url` with a cross to hide it. `eventKey` scopes the dismissal to one message. */
 export function LinkPreviewCard(props: { url: string; eventKey: string }) {
   const key = () => `${props.eventKey}\n${props.url}`;

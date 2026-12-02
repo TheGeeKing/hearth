@@ -19,6 +19,13 @@ export async function saveUserNote(userId: string, alias: string, note: string) 
   setNotes(reconcile(await setUserNote(userId, alias, note)));
 }
 
+/** Forget everything learned for the signed-in account (when switching account). */
+export function resetPeople() {
+  setNotes(reconcile({}));
+  setKnownNames(reconcile({}));
+  setProfileTarget(null);
+}
+
 export function rememberNames(names: Record<string, string>) {
   setKnownNames(names);
 }

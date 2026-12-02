@@ -3,11 +3,13 @@ import { createStore } from "solid-js/store";
 import { listen } from "@tauri-apps/api/event";
 import RoomList, { RoomAvatar, isSpaceView, roomsInSpaces, spaceRoomIds, type View } from "./RoomList";
 import { prefs, setPref, type RoomSort } from "./lib/prefs";
-import { isMutedNow, loadMutedUsers, loadMutes, mutedRoomIds } from "./lib/mute";
+import { isMutedNow, loadMutedUsers, loadMutes, mutedRoomIds, resetMutes } from "./lib/mute";
+import { clearMentionRequest } from "./lib/mentions";
+import { clearPreviewCache } from "./LinkPreview";
 import RoomMenu, { roomMenuHandler } from "./RoomMenu";
 import ContextMenu, { openContextMenuAt, type MenuItem } from "./ContextMenu";
-import ForwardDialog from "./Forward";
-import { configureUserActions, ModerationDialog } from "./UserActions";
+import ForwardDialog, { closeForward } from "./Forward";
+import { closeModeration, configureUserActions, ModerationDialog } from "./UserActions";
 import {
   ChatIcon,
   CompassIcon,
@@ -22,7 +24,7 @@ import { avatarColor, initials } from "./lib/format";
 import SettingsDialog from "./Settings";
 import ProfileCard from "./ProfileCard";
 import { accountUnread, unreadElsewhere } from "./lib/accounts";
-import { loadUserNotes, openProfile, profileTarget, roomName } from "./lib/people";
+import { loadUserNotes, openProfile, profileTarget, resetPeople, roomName } from "./lib/people";
 import PackStore from "./PackStore";
 import Timeline from "./Timeline";
 import {
@@ -228,6 +230,15 @@ export default function Chat(props: {
     setTrayUnread(count).catch(() => {});
   });
   onCleanup(() => setTrayUnread(0).catch(() => {}));
+  // Module-level state belongs to the account: don't carry it over to the next one.
+  onCleanup(() => {
+    resetPeople();
+    resetMutes();
+    clearMentionRequest();
+    closeForward();
+    closeModeration();
+    clearPreviewCache();
+  });
 
   /** Unread in the other accounts, for the badge on the user panel. */
   const elsewhere = unreadElsewhere(() => props.user.account_id);

@@ -12,6 +12,8 @@ const [source, setSource] = createSignal<Source | null>(null);
 /** Message kinds that can be sent again as they are. */
 export const FORWARDABLE_KINDS = ["text", "notice", "emote", "image", "video", "audio", "file"];
 
+export const closeForward = () => setSource(null);
+
 export function openForward(roomId: string, event: EventItem, threadId: string | null = null) {
   setSource({ roomId, threadId, event });
 }

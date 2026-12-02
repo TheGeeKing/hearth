@@ -29,6 +29,8 @@ const nameOf = (s: Subject) => notes[s.userId]?.alias || s.name || localpart(s.u
 type Moderation = { kind: "kick" | "ban" | "ignore" | "unignore"; subject: Subject };
 const [moderation, setModeration] = createSignal<Moderation | null>(null);
 
+export const closeModeration = () => setModeration(null);
+
 /** The actions of one person, as menu entries. `perms` is null when unknown. */
 export function userMenuItems(
   subject: Subject,
