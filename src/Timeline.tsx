@@ -520,7 +520,7 @@ export default function Timeline(props: {
                           <span>New</span>
                         </div>
                       </Show>
-                      <Offscreen>
+                      <Offscreen id={ev().id}>
                         <Message
                           event={ev()}
                           showSender={startsGroup(index())}
