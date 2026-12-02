@@ -55,6 +55,16 @@ webview2-com = "0.39"
 windows-core = "0.62"
 
 
+# Dev builds: no optimization, and just enough debug info for backtraces,
+# which shrinks what the compiler and linker have to produce.
+[profile.dev]
+opt-level = 0
+debug = "line-tables-only"
+incremental = true
+
+[profile.dev.package."*"]
+debug = false
+
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
 codegen-units = 1
