@@ -73,6 +73,7 @@ jobs:
           tagName: ${{ env.TAG }}
           releaseDraft: true
           uploadUpdaterJson: true
+          updaterJsonPreferNsis: true
 
   publish:
     needs: build
