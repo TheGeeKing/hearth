@@ -91,7 +91,9 @@ pub(crate) fn ensure_secure(url: &Url) -> Result<(), String> {
     match url.scheme() {
         "https" => Ok(()),
         "http" if local => Ok(()),
-        _ => Err("This server doesn't use a secure (https) connection, so it can't be used.".into()),
+        _ => {
+            Err("This server doesn't use a secure (https) connection, so it can't be used.".into())
+        }
     }
 }
 

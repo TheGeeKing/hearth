@@ -31,20 +31,27 @@ fn text(data: &Value, key: &str) -> Option<String> {
 /// Preview of `url`, or `None` when the server has nothing to show for it.
 #[tauri::command]
 #[allow(deprecated)]
-pub async fn link_preview(state: State<'_, AppState>, url: String) -> Result<Option<LinkPreview>, String> {
+pub async fn link_preview(
+    state: State<'_, AppState>,
+    url: String,
+) -> Result<Option<LinkPreview>, String> {
     let client = state.client.lock().await.clone().ok_or("not signed in")?;
 
     // Authenticated media endpoint first (Matrix 1.11+), the legacy one for older servers.
     let raw = match client
-        .send(authenticated_media::get_media_preview::v1::Request::new(url.clone()))
+        .send(authenticated_media::get_media_preview::v1::Request::new(
+            url.clone(),
+        ))
         .await
     {
         Ok(r) => r.data,
-        Err(_) => client
-            .send(media::get_media_preview::v3::Request::new(url))
-            .await
-            .map_err(|e| e.to_string())?
-            .data,
+        Err(_) => {
+            client
+                .send(media::get_media_preview::v3::Request::new(url))
+                .await
+                .map_err(|e| e.to_string())?
+                .data
+        }
     };
     let Some(raw) = raw else { return Ok(None) };
     let data: Value = serde_json::from_str(raw.get()).map_err(|e| e.to_string())?;
