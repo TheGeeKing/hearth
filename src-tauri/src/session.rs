@@ -195,7 +195,9 @@ pub fn migrate_legacy(app_data: &Path) -> Result<()> {
     if legacy_store.exists() {
         let target = store_dir(app_data, &id);
         std::fs::create_dir_all(target.parent().context("account folder")?)?;
-        std::fs::rename(&legacy_store, &target).context("move local store")?;
+        std::fs::rename(&legacy_store, &target).context(
+            "move the local data: close every other Hearth window or tray icon, then try again",
+        )?;
     }
     save(&id, &stored)?;
     index.accounts.push(AccountMeta {
