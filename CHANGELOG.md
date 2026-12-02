@@ -1,5 +1,40 @@
 # Changelog
 
+## [1.1.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.0.0...hearth-v1.1.0) (2026-12-02)
+
+
+### Features
+
+* **media:** choose when animated images play ([f586d05](https://github.com/TheGeeKing/hearth/commit/f586d052eed4037161953822a4f31df0c37663ce))
+* **previews:** fetch link previews through the homeserver ([beaac35](https://github.com/TheGeeKing/hearth/commit/beaac35c1174c7a7e277f74987342e2626998f9a))
+* **previews:** skip link previews in encrypted rooms unless enabled ([627a4b6](https://github.com/TheGeeKing/hearth/commit/627a4b6cd7db59036d65584324339ae8a34276dd))
+* **profile:** encrypt private aliases and notes at rest ([821ac98](https://github.com/TheGeeKing/hearth/commit/821ac9899292e47f5b4dee9929459dbc1afe90df))
+* **settings:** add a toggle for link previews ([b76fb5f](https://github.com/TheGeeKing/hearth/commit/b76fb5fc6f2390668850309339671954d17b04de))
+* **timeline:** fit-to-window image viewer and lighter timeline list ([bb065b5](https://github.com/TheGeeKing/hearth/commit/bb065b58eb4a4406a0156d77b563dde7e2e6158f))
+* **timeline:** make links clickable and show dismissible previews ([fc488be](https://github.com/TheGeeKing/hearth/commit/fc488be6f181f51469fe56028e52e4ee4802e9ea))
+
+
+### Bug Fixes
+
+* **auth:** refuse homeservers that don't use https ([183aaee](https://github.com/TheGeeKing/hearth/commit/183aaeefed3ed65f25859ec776ae4d6a42b4908f))
+* **auth:** register the OAuth client as Hearth ([b753351](https://github.com/TheGeeKing/hearth/commit/b753351333e9ff4572a9b65524da526669bdb199))
+* **gifs:** stop redirects that leave the GIF providers' hosts ([14dc3e7](https://github.com/TheGeeKing/hearth/commit/14dc3e79c0c42c2b8665e28ad8141a41ac0729ec))
+* **media:** make saved files safer to open on Windows ([0b0b93e](https://github.com/TheGeeKing/hearth/commit/0b0b93e9b5bdc65ed73965bb627d419605056201))
+* **media:** only serve image, video and audio content types ([dc3d99b](https://github.com/TheGeeKing/hearth/commit/dc3d99b5eb7b1aa64a81eeeaa089501dd61496ae))
+* **rooms:** show the other person's avatar in DMs ([0290cc3](https://github.com/TheGeeKing/hearth/commit/0290cc3d70c120fd306e9a634f32dd041d711b10))
+* **security:** set a Content Security Policy for the webview ([b51d880](https://github.com/TheGeeKing/hearth/commit/b51d880788e64e0ed88883c8601a48c035dc1bfc))
+* **settings:** reserve space so the close button no longer overlaps content ([ba670b4](https://github.com/TheGeeKing/hearth/commit/ba670b4439fdd2c42d476a40879d7af7a21e2e93))
+* **settings:** stop sign-out nav item from rendering red text on red ([3282b3d](https://github.com/TheGeeKing/hearth/commit/3282b3d26f82a6d0d1079ef30700d6deae656bcc))
+* **timeline:** keep the scroll position stable near the bottom ([19c070a](https://github.com/TheGeeKing/hearth/commit/19c070a39e773a430e2079eadb158e8d79051a23))
+* **verification:** stop emoji picker styles from overlapping SAS labels ([c8d822f](https://github.com/TheGeeKing/hearth/commit/c8d822f9778fc1a9fc43529e03fffbeacc34bd43))
+
+
+### Performance Improvements
+
+* **media:** shrink big images, serve video in ranges, add open_media ([da03636](https://github.com/TheGeeKing/hearth/commit/da03636beb6347d8f6d2f6ab6e5ed52a70087a0d))
+* **timeline:** unload media far from the viewport ([8236b2c](https://github.com/TheGeeKing/hearth/commit/8236b2cfd4ae0d9795a1392e5d7e57a0f497a8e4))
+* **timeline:** unload message rows far from the viewport ([643c66a](https://github.com/TheGeeKing/hearth/commit/643c66afe790a664acbbb2d5ec5ad6203d44f992))
+
 ## 1.0.0 (2026-12-01)
 
 
