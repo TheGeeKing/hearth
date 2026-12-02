@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { createStore } from "solid-js/store";
 import { listen } from "@tauri-apps/api/event";
 import RoomList, { RoomAvatar, isSpaceView, roomsInSpaces, spaceRoomIds, type View } from "./RoomList";
@@ -34,6 +34,7 @@ import {
   type Verification,
   getUserProfile,
   mediaUrl,
+  setTrayUnread,
 } from "./lib/api";
 import { applyDiffs, type ListDiff } from "./lib/listDiff";
 import {
@@ -87,6 +88,15 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
     if (mentions > 0) return mentions;
     return matching.some((r) => r.is_invite || r.unread_notifications > 0 || r.marked_unread);
   }
+
+  // The tray icon's tooltip shows how many rooms and invites need attention.
+  createEffect(() => {
+    const count = rooms.filter(
+      (r) => !r.is_space && (r.is_invite || r.unread_notifications > 0 || r.marked_unread),
+    ).length;
+    setTrayUnread(count).catch(() => {});
+  });
+  onCleanup(() => setTrayUnread(0).catch(() => {}));
 
   const [ownAvatar, setOwnAvatar] = createSignal<string | null>(null);
 

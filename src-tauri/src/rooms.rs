@@ -71,6 +71,15 @@ pub struct ChatState {
 }
 
 impl ChatState {
+    /// Whether this room's timeline is the one open in the UI.
+    pub async fn is_open(&self, room_id: &RoomId) -> bool {
+        self.open
+            .lock()
+            .await
+            .as_ref()
+            .is_some_and(|open| open.room_id == room_id)
+    }
+
     /// Stop everything (used on sign-out).
     pub async fn shutdown(&self) {
         if let Some(open) = self.open.lock().await.take() {
@@ -324,6 +333,8 @@ pub async fn start_sync(
             handle.service
         }
         None => {
+            // Once per client: a UI reload takes the branch above instead.
+            crate::notifications::register(&client, app.clone()).await;
             let service = Arc::new(SyncService::builder(client).build().await.map_err(err)?);
             service.start().await;
             service

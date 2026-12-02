@@ -68,11 +68,17 @@ pub struct Settings {
     pub klipy_customer_id: String,
     /// Spaces whose rooms the pack store lists.
     pub pack_spaces: Vec<String>,
+    /// Desktop notifications for messages and invites.
+    pub notifications: bool,
+    /// Closing the window keeps the app running in the system tray.
+    pub close_to_tray: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            notifications: true,
+            close_to_tray: true,
             gif_provider: GifProvider::default(),
             gif_send_mode: GifSendMode::default(),
             gif_rating: GifRating::default(),
@@ -142,10 +148,14 @@ pub struct SettingsView {
     gif_rating: GifRating,
     has_giphy_key: bool,
     has_klipy_key: bool,
+    notifications: bool,
+    close_to_tray: bool,
 }
 
 fn view(settings: &Settings) -> SettingsView {
     SettingsView {
+        notifications: settings.notifications,
+        close_to_tray: settings.close_to_tray,
         gif_provider: settings.gif_provider,
         gif_send_mode: settings.gif_send_mode,
         gif_rating: settings.gif_rating,
@@ -170,6 +180,19 @@ pub fn update_settings(
     settings.gif_provider = gif_provider;
     settings.gif_send_mode = gif_send_mode;
     settings.gif_rating = gif_rating;
+    save(&app, &settings).map_err(|e| format!("{e:#}"))?;
+    Ok(view(&settings))
+}
+
+#[tauri::command]
+pub fn update_desktop_settings(
+    app: AppHandle,
+    notifications: bool,
+    close_to_tray: bool,
+) -> CmdResult<SettingsView> {
+    let mut settings = load(&app);
+    settings.notifications = notifications;
+    settings.close_to_tray = close_to_tray;
     save(&app, &settings).map_err(|e| format!("{e:#}"))?;
     Ok(view(&settings))
 }

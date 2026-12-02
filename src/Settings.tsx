@@ -4,6 +4,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   getSettings,
   setGifKey,
+  updateDesktopSettings,
   updateSettings,
   type GifProvider,
   type GifRating,
@@ -40,13 +41,14 @@ const RATINGS: { id: GifRating; label: string }[] = [
   { id: "r", label: "R — no filter" },
 ];
 
-type PageId = "account" | "rooms" | "gifs" | "stickers" | "about";
+type PageId = "account" | "notifications" | "rooms" | "gifs" | "stickers" | "about";
 
 const NAV: { heading: string; pages: { id: PageId; label: string }[] }[] = [
   { heading: "User settings", pages: [{ id: "account", label: "My account" }] },
   {
     heading: "App settings",
     pages: [
+      { id: "notifications", label: "Notifications & tray" },
       { id: "rooms", label: "Rooms & spaces" },
       { id: "gifs", label: "GIFs" },
       { id: "stickers", label: "Stickers & emoji" },
@@ -143,6 +145,44 @@ function SettingsPage(props: { title: string; children: JSX.Element }) {
       <h2>{props.title}</h2>
       {props.children}
     </section>
+  );
+}
+
+function DesktopSettings() {
+  const [settings, { mutate }] = createResource(getSettings);
+  const { error, run } = useAction();
+
+  function change(patch: Partial<Pick<Settings, "notifications" | "close_to_tray">>) {
+    const s = { ...settings()!, ...patch };
+    run(async () =>
+      mutate(
+        await updateDesktopSettings({ notifications: s.notifications, closeToTray: s.close_to_tray }),
+      ),
+    );
+  }
+
+  return (
+    <Show when={settings()} fallback={<p class="muted">Loading…</p>}>
+      {(s) => (
+        <>
+          <Toggle
+            title="Desktop notifications"
+            description="A pop-up for new messages and invites, following your account's notification rules (muted rooms stay silent). Nothing shows for the room you are looking at. Message text appears in the pop-up, including from encrypted rooms."
+            checked={s().notifications}
+            onChange={(v) => change({ notifications: v })}
+          />
+          <Toggle
+            title="Keep running in the system tray when closed"
+            description="Closing the window hides Hearth in the tray so notifications keep arriving. Click the tray icon to reopen it, or right-click it and choose Quit to exit."
+            checked={s().close_to_tray}
+            onChange={(v) => change({ close_to_tray: v })}
+          />
+          <Show when={error()}>
+            <p class="error small">{error()}</p>
+          </Show>
+        </>
+      )}
+    </Show>
   );
 }
 
@@ -342,6 +382,12 @@ export default function SettingsDialog(props: {
               <button class="danger" onClick={props.onSignOut}>
                 Sign out
               </button>
+            </SettingsPage>
+          </Show>
+
+          <Show when={page() === "notifications"}>
+            <SettingsPage title="Notifications & tray">
+              <DesktopSettings />
             </SettingsPage>
           </Show>
 

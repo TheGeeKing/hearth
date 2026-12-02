@@ -300,6 +300,8 @@ export type Settings = {
   gif_rating: GifRating;
   has_giphy_key: boolean;
   has_klipy_key: boolean;
+  notifications: boolean;
+  close_to_tray: boolean;
 };
 
 export const getSettings = () => invoke<Settings>("get_settings");
@@ -308,6 +310,10 @@ export const updateSettings = (s: {
   gifSendMode: GifSendMode;
   gifRating: GifRating;
 }) => invoke<Settings>("update_settings", s);
+export const updateDesktopSettings = (s: { notifications: boolean; closeToTray: boolean }) =>
+  invoke<Settings>("update_desktop_settings", s);
+/** Unread total shown in the system tray icon's tooltip. */
+export const setTrayUnread = (count: number) => invoke<void>("set_tray_unread", { count });
 /** Checks the key with the provider before saving it; null removes it. */
 export const setGifKey = (provider: GifProvider, key: string | null) =>
   invoke<Settings>("set_gif_key", { provider, key });

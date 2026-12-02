@@ -4,6 +4,7 @@ mod diff;
 mod gifs;
 mod media;
 mod membership;
+mod notifications;
 mod pack_store;
 mod previews;
 mod profile;
@@ -12,6 +13,7 @@ mod session;
 mod settings;
 mod stickers;
 mod timeline_view;
+mod tray;
 mod vault;
 mod webview_memory;
 
@@ -34,8 +36,16 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .on_window_event(webview_memory::on_window_event)
+        .setup(|app| {
+            tray::init(app.handle())?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            webview_memory::on_window_event(window, event);
+            tray::on_window_event(window, event);
+        })
         // Serves Matrix media (decrypting it if needed) to <img> and friends.
         .register_asynchronous_uri_scheme_protocol("media", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
@@ -89,6 +99,8 @@ pub fn run() {
             settings::get_settings,
             settings::update_settings,
             settings::set_gif_key,
+            settings::update_desktop_settings,
+            tray::set_tray_unread,
             gifs::search_gifs,
             gifs::send_gif,
             stickers::sticker_packs,
