@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.2.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.1.0...hearth-v1.2.0) (2026-12-02)
+
+
+### Features
+
+* add system tray and desktop notifications ([c639154](https://github.com/TheGeeKing/hearth/commit/c639154b8ab8b193a13d2e8c930466262d08d306))
+
+
+### Bug Fixes
+
+* **csp:** allow same-origin fetches in release builds ([d42f3df](https://github.com/TheGeeKing/hearth/commit/d42f3df324ede68ef9ad283a03f08846bdb4abca))
+* **emoji:** show a load error and retry instead of loading forever ([3af36aa](https://github.com/TheGeeKing/hearth/commit/3af36aa9a0687d38b897a40d5f0be317201044fc))
+* **release:** match the local crate in Cargo.lock so release-please bumps it ([5a8dc69](https://github.com/TheGeeKing/hearth/commit/5a8dc69e326678b02da036f6dae706317d19dd8d))
+* **rooms:** wait for a new room to reach the client before opening it ([1688a44](https://github.com/TheGeeKing/hearth/commit/1688a44e690fe172334a0a15e1893700857ce9c4))
+* **timeline:** keep remounted rows at their last height ([fc5f63f](https://github.com/TheGeeKing/hearth/commit/fc5f63fd086d03789ea1d0c3a4d9a8ee9c4173fc))
+
 ## [1.1.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.0.0...hearth-v1.1.0) (2026-12-02)
 
 
