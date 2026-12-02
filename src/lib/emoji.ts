@@ -6,11 +6,14 @@
 // mapped to the smaller `Emoji` list.
 import dataUrl from "emojibase-data/en/data.json?url";
 import shortcodesUrl from "emojibase-data/en/shortcodes/emojibase.json?url";
+import githubCodesUrl from "emojibase-data/en/shortcodes/github.json?url";
 
 export type Emoji = {
   /** The emoji itself, in the default skin tone. */
   unicode: string;
   label: string;
+  /** Shortcodes, most familiar first (`joy`, `rofl`), as typed after `:`. */
+  codes: string[];
   /** Lower-case search terms: label words, tags and shortcodes. */
   terms: string[];
   group: number;
@@ -88,16 +91,19 @@ export function loadEmoji(): Promise<Emoji[]> {
         cache = null;
         throw e;
       });
-    const [data, shortcodes] = await retryable(
-      Promise.all([fetchJson(dataUrl), fetchJson(shortcodesUrl)]),
+    const [data, shortcodes, github] = await retryable(
+      Promise.all([fetchJson(dataUrl), fetchJson(shortcodesUrl), fetchJson(githubCodesUrl)]),
     );
     const maxVersion = supportedVersion();
     const codes = shortcodes as Record<string, string | string[]>;
+    const ghCodes = github as Record<string, string | string[]>;
+    const list = (v: string | string[] | undefined) => (v === undefined ? [] : [v].flat());
     return (data as RawEmoji[])
       .filter((e) => e.group !== undefined && e.group !== 2 && e.version <= maxVersion)
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
       .map((e) => {
-        const sc = codes[e.hexcode] ?? [];
+        // GitHub's names first: they're the ones people know from Slack/Discord.
+        const sc = [...new Set([...list(ghCodes[e.hexcode]), ...list(codes[e.hexcode])])];
         const skins = e.skins
           ?.filter((s) => typeof s.tone === "number" && s.version <= maxVersion)
           .sort((a, b) => (a.tone as number) - (b.tone as number))
@@ -106,10 +112,11 @@ export function loadEmoji(): Promise<Emoji[]> {
           unicode: e.emoji,
           label: e.label,
           group: e.group!,
+          codes: sc,
           terms: [
             ...e.label.toLowerCase().split(/[\s:,]+/),
             ...(e.tags ?? []),
-            ...(Array.isArray(sc) ? sc : [sc]),
+            ...sc,
           ],
           skins: skins?.length === 5 ? skins : undefined,
         };
@@ -131,23 +138,38 @@ export function emojiTokenAt(text: string, caret: number): { start: number; quer
   return { start: caret - m[2].length - 1, query: m[2].toLowerCase() };
 }
 
-/** Emoji for `:query` completion: exact and prefix shortcodes first. */
+/**
+ * Emoji for `:query` completion. Shortcodes rank above label words and tags,
+ * so `:joy` gives 😂 and `:rofl` gives 🤣 even though both carry each other's
+ * name as a tag.
+ */
 export function matchEmoji(all: Emoji[], query: string, limit = 8): Emoji[] {
-  const scored: { e: Emoji; score: number }[] = [];
+  const scored: { e: Emoji; score: number; len: number }[] = [];
   for (const e of all) {
     let score = -1;
-    if (e.terms.includes(query)) score = 0;
-    else if (e.terms.some((t) => t.startsWith(query))) score = 1;
-    else if (e.terms.some((t) => t.includes(query))) score = 2;
-    if (score >= 0) scored.push({ e, score });
+    let len = 0;
+    const exact = e.codes.indexOf(query);
+    if (exact >= 0) score = exact; // the primary shortcode beats alternates
+    else {
+      const pre = e.codes.filter((c) => c.startsWith(query));
+      if (pre.length > 0) {
+        score = 10;
+        len = Math.min(...pre.map((c) => c.length));
+      } else if (e.terms.includes(query)) score = 20;
+      else if (e.terms.some((t) => t.startsWith(query))) score = 21;
+      else if (e.codes.some((c) => c.includes(query))) score = 22;
+      else if (e.terms.some((t) => t.includes(query))) score = 23;
+    }
+    if (score >= 0) scored.push({ e, score, len });
   }
-  scored.sort((a, b) => a.score - b.score);
+  scored.sort((a, b) => a.score - b.score || a.len - b.len);
   return scored.slice(0, limit).map((s) => s.e);
 }
 
 /** The emoji whose shortcode is exactly `code` (for `:sob:`). */
 export function emojiByShortcode(all: Emoji[], code: string): Emoji | undefined {
-  return all.find((e) => e.terms.includes(code.toLowerCase()));
+  const c = code.toLowerCase();
+  return all.find((e) => e.codes.includes(c));
 }
 
 // --- Per-device preferences (a convenience: losing them is harmless) ---

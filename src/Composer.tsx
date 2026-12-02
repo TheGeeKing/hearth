@@ -440,7 +440,7 @@ export default function Composer(props: {
                 onMouseEnter={() => setActive(i())}
               >
                 <span class="emoji-option-glyph">{withTone(e, skinTone())}</span>
-                <span class="mention-label">{e.label}</span>
+                <span class="mention-label">:{e.codes[0] ?? e.label}:</span>
               </button>
             )}
           </For>
