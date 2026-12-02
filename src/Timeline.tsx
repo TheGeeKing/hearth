@@ -433,6 +433,7 @@ export default function Timeline(props: {
 
   const actions: MessageActions = {
     permissions,
+    roomId,
     onReply: (ev) => {
       setEditing(null);
       setReplyTo(ev);

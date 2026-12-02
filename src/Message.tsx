@@ -1,4 +1,5 @@
 import { createSignal, For, Match, Show, Switch } from "solid-js";
+import { Portal } from "solid-js/web";
 import { prefs } from "./lib/prefs";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
@@ -21,11 +22,14 @@ import { userName } from "./lib/people";
 import { frequentEmoji } from "./lib/emoji";
 import { LinkPreviewCard } from "./LinkPreview";
 import { openContextMenu, type MenuItem } from "./ContextMenu";
-import { PencilIcon, ReplyIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
+import ReportDialog from "./ReportDialog";
+import { AlertIcon, PencilIcon, ReplyIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
 
 export type MessageActions = {
   /** What we may do in the room. */
   permissions: () => RoomPermissions;
+  /** The room the messages belong to. */
+  roomId: string;
   /** Absent inside a thread. */
   onReply?: (ev: EventItem) => void;
   onEdit: (ev: EventItem) => void;
@@ -330,6 +334,9 @@ export default function Message(props: {
     !["redacted", "state"].includes(kind()) &&
     !!ev().item_ref &&
     (ev().is_own || (props.actions.permissions().can_redact_others && !!ev().event_id));
+  const canReport = () =>
+    !ev().is_own && !!ev().event_id && !["redacted", "state"].includes(kind());
+  const [reporting, setReporting] = createSignal(false);
   const canReact = () =>
     !!ev().item_ref && !["redacted", "utd"].includes(kind());
   const canThread = () =>
@@ -342,6 +349,14 @@ export default function Message(props: {
     // Selected text keeps the webview's own menu (Copy).
     if (window.getSelection()?.toString()) return;
     const items: MenuItem[] = [];
+    if (canReport()) {
+      items.push({
+        label: "Report",
+        icon: () => <AlertIcon size={18} />,
+        onClick: () => setReporting(true),
+      });
+    }
+    if (items.length > 0 && canDelete()) items.push("separator");
     if (canDelete() && props.actions.onDelete) {
       items.push({
         label: "Delete",
@@ -574,6 +589,15 @@ export default function Message(props: {
             </button>
           </Show>
         </div>
+        <Show when={reporting()}>
+          <Portal>
+            <ReportDialog
+              roomId={props.actions.roomId}
+              event={ev()}
+              onClose={() => setReporting(false)}
+            />
+          </Portal>
+        </Show>
       </article>
     </Show>
   );

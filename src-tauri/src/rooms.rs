@@ -705,6 +705,25 @@ pub async fn delete_message(
         .map_err(err)
 }
 
+/// Report a message to the homeserver's administrators.
+#[tauri::command]
+pub async fn report_message(
+    auth: State<'_, AppState>,
+    room_id: String,
+    event_id: String,
+    reason: Option<String>,
+) -> CmdResult<()> {
+    let client = current_client(&auth).await?;
+    let room_id = RoomId::parse(&room_id).map_err(err)?;
+    let room = client.get_room(&room_id).ok_or("Unknown room")?;
+    let event_id = EventId::parse(&event_id).map_err(err)?;
+    let reason = reason
+        .map(|r| r.trim().to_owned())
+        .filter(|r| !r.is_empty());
+    room.report_content(event_id, reason).await.map_err(err)?;
+    Ok(())
+}
+
 /// What we may do in a room, from its power levels.
 #[derive(Serialize)]
 pub struct RoomPermissions {
