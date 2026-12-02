@@ -74,6 +74,7 @@ jobs:
           releaseDraft: true
           uploadUpdaterJson: true
           updaterJsonPreferNsis: true
+          args: --bundles nsis
 
   publish:
     needs: build
