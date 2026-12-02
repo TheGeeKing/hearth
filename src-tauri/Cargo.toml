@@ -41,6 +41,8 @@ futures-util = "0.3"
 mime = "0.3"
 mime_guess = "2"
 imagesize = "0.15.0"
+# Shrinks big pictures before the webview decodes them (no codecs but the common ones).
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 percent-encoding = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-updater = "2"

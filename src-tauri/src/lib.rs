@@ -63,6 +63,7 @@ pub fn run() {
             rooms::delete_message,
             rooms::toggle_reaction,
             media::save_media,
+            media::open_media,
             previews::link_preview,
             media::send_files,
             media::pick_and_send_files,

@@ -5,7 +5,10 @@
 //! plus an optional query: `thumb=1` asks for a server-side thumbnail and
 //! `mime=<type>` sets the response content type.
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
 
 use matrix_sdk::{
     Client,
@@ -21,7 +24,7 @@ use mime::Mime;
 use percent_encoding::percent_decode_str;
 use tauri::{
     AppHandle, Manager, State,
-    http::{Request, Response, StatusCode, header},
+    http::{Request, Response, StatusCode, header, response},
     ipc::InvokeBody,
 };
 use tauri_plugin_dialog::DialogExt;
@@ -42,7 +45,13 @@ fn err(e: impl std::fmt::Display) -> String {
 /// give one (`thumb=1`): timeline images.
 const THUMBNAIL_SIZE: (u32, u32) = (800, 600);
 /// Smallest and largest box a `thumb=<px>` request may ask for.
-const THUMBNAIL_PX_RANGE: (u32, u32) = (16, 1024);
+const THUMBNAIL_PX_RANGE: (u32, u32) = (16, 4096);
+/// Images with more pixels than this are not decoded here (memory): they are
+/// served as they are.
+const MAX_DECODE_PIXELS: u64 = 80_000_000;
+/// Largest slice answered to an open-ended `Range` request, so the webview
+/// never has to hold a whole video at once.
+const MAX_RANGE_CHUNK: usize = 4 * 1024 * 1024;
 
 /// `thumb` query value: `1` for the default size, or the edge in pixels of the
 /// square box the image must fit in (avatars, icons, stickers). Small boxes
@@ -113,44 +122,213 @@ fn served_mime(requested: Option<&str>) -> String {
         .map_or_else(|| "application/octet-stream".to_owned(), |m| m.to_string())
 }
 
+/// The last media file served in ranges (a video being played), so seeking
+/// doesn't fetch and decrypt it again for every slice.
+static RANGE_CACHE: Mutex<Option<(String, Arc<Vec<u8>>)>> = Mutex::new(None);
+
+/// An inclusive byte range from a `Range: bytes=...` header, for a body of
+/// `len` bytes. `None` when it is malformed or unsatisfiable.
+fn parse_range(header: &str, len: usize) -> Option<(usize, usize)> {
+    let spec = header.trim().strip_prefix("bytes=")?;
+    // Only the first range: players never ask for several.
+    let (start, end) = spec.split(',').next()?.split_once('-')?;
+    if len == 0 {
+        return None;
+    }
+    let (start, end) = if start.trim().is_empty() {
+        // Suffix: the last N bytes.
+        let n: usize = end.trim().parse().ok()?;
+        (len.saturating_sub(n), len - 1)
+    } else {
+        let start: usize = start.trim().parse().ok()?;
+        let end = match end.trim() {
+            "" => start.saturating_add(MAX_RANGE_CHUNK - 1),
+            e => e.parse().ok()?,
+        };
+        (start, end.min(len - 1))
+    };
+    (start <= end && start < len).then_some((start, end))
+}
+
+/// An image shrunk to fit a box, or reduced to its first frame.
+struct Rendered {
+    bytes: Vec<u8>,
+    mime: &'static str,
+}
+
+/// Decode `bytes` and re-encode them no larger than `bound` (and as a single
+/// frame when `still`). `None` leaves the original as it is: not an image we
+/// can decode, already small enough, or too big to decode safely.
+fn render_image(bytes: &[u8], bound: Option<(u32, u32)>, still: bool) -> Option<Rendered> {
+    use image::{ImageEncoder, codecs::jpeg::JpegEncoder, codecs::png::PngEncoder};
+
+    let dims = imagesize::blob_size(bytes).ok()?;
+    let (w, h) = (dims.width as u64, dims.height as u64);
+    if w * h > MAX_DECODE_PIXELS {
+        return None;
+    }
+    let too_big = bound.is_some_and(|(bw, bh)| w > u64::from(bw) || h > u64::from(bh));
+    if !too_big && !still {
+        return None;
+    }
+    let mut img = image::load_from_memory(bytes).ok()?;
+    if let (true, Some((bw, bh))) = (too_big, bound) {
+        img = img.thumbnail(bw, bh);
+    }
+    let mut out = Vec::new();
+    if img.color().has_alpha() {
+        let rgba = img.to_rgba8();
+        PngEncoder::new(&mut out)
+            .write_image(
+                rgba.as_raw(),
+                rgba.width(),
+                rgba.height(),
+                image::ExtendedColorType::Rgba8,
+            )
+            .ok()?;
+        Some(Rendered {
+            bytes: out,
+            mime: "image/png",
+        })
+    } else {
+        let rgb = img.to_rgb8();
+        JpegEncoder::new_with_quality(&mut out, 85)
+            .write_image(
+                rgb.as_raw(),
+                rgb.width(),
+                rgb.height(),
+                image::ExtendedColorType::Rgb8,
+            )
+            .ok()?;
+        Some(Rendered {
+            bytes: out,
+            mime: "image/jpeg",
+        })
+    }
+}
+
+/// Headers common to every served media body.
+fn media_headers(builder: response::Builder, mime: &str) -> response::Builder {
+    builder
+        .header(header::CONTENT_TYPE, mime)
+        // Whatever the content type says is what it is, and if it is ever
+        // opened as a page it gets no scripts and no origin.
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Content-Security-Policy", "sandbox; default-src 'none'")
+        .header(header::ACCEPT_RANGES, "bytes")
+        // Matrix media never changes for a given source.
+        .header(
+            header::CACHE_CONTROL,
+            "private, max-age=31536000, immutable",
+        )
+}
+
 /// Handler for the `media://` URI scheme.
 pub async fn serve(app: AppHandle, request: Request<Vec<u8>>) -> Response<Vec<u8>> {
     let uri = request.uri();
     let path = uri.path().trim_start_matches('/');
-    let json = percent_decode_str(path).decode_utf8_lossy();
+    let json = percent_decode_str(path).decode_utf8_lossy().into_owned();
     let Ok(source) = serde_json::from_str::<MediaSource>(&json) else {
         return text_response(StatusCode::BAD_REQUEST, "invalid media source");
     };
 
     let mut thumbnail = None;
     let mut mime = None;
+    let mut still = false;
     for pair in uri.query().unwrap_or_default().split('&') {
         match pair.split_once('=') {
             Some(("thumb", value)) => thumbnail = thumbnail_size(value),
+            Some(("still", "1")) => still = true,
             Some(("mime", value)) => {
                 mime = Some(percent_decode_str(value).decode_utf8_lossy().into_owned())
             }
             _ => {}
         }
     }
+    let range = request
+        .headers()
+        .get(header::RANGE)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let served = served_mime(mime.as_deref());
 
     let Some(client) = current_client(&app).await else {
         return text_response(StatusCode::UNAUTHORIZED, "not signed in");
     };
+
+    // A video or audio file: answer in slices, keeping the file in Rust
+    // instead of handing the webview the whole of it at once.
+    if (served.starts_with("video/") || served.starts_with("audio/")) && thumbnail.is_none() {
+        let cached = RANGE_CACHE.lock().ok().and_then(|c| {
+            c.as_ref()
+                .filter(|(k, _)| *k == json)
+                .map(|(_, b)| b.clone())
+        });
+        let bytes = match cached {
+            Some(bytes) => bytes,
+            None => match fetch(&client, source, None).await {
+                Ok(bytes) => {
+                    let bytes = Arc::new(bytes);
+                    if let Ok(mut cache) = RANGE_CACHE.lock() {
+                        *cache = Some((json, bytes.clone()));
+                    }
+                    bytes
+                }
+                Err(e) => {
+                    tracing::warn!("media download failed: {e}");
+                    return text_response(StatusCode::BAD_GATEWAY, "download failed");
+                }
+            },
+        };
+        let total = bytes.len();
+        let builder = media_headers(Response::builder(), &served);
+        return match range.as_deref().map(|r| parse_range(r, total)) {
+            Some(Some((start, end))) => builder
+                .status(StatusCode::PARTIAL_CONTENT)
+                .header(
+                    header::CONTENT_RANGE,
+                    format!("bytes {start}-{end}/{total}"),
+                )
+                .body(bytes[start..=end].to_vec())
+                .unwrap_or_default(),
+            Some(None) => Response::builder()
+                .status(StatusCode::RANGE_NOT_SATISFIABLE)
+                .header(header::CONTENT_RANGE, format!("bytes */{total}"))
+                .body(Vec::new())
+                .unwrap_or_default(),
+            None => builder
+                .status(StatusCode::OK)
+                .body(bytes.as_ref().clone())
+                .unwrap_or_default(),
+        };
+    }
+
     match fetch(&client, source, thumbnail).await {
-        Ok(bytes) => Response::builder()
-            .header(header::CONTENT_TYPE, served_mime(mime.as_deref()))
-            // Whatever the content type says is what it is, and if it is ever
-            // opened as a page it gets no scripts and no origin.
-            .header("X-Content-Type-Options", "nosniff")
-            .header("Content-Security-Policy", "sandbox; default-src 'none'")
-            // Matrix media never changes for a given source.
-            .header(
-                header::CACHE_CONTROL,
-                "private, max-age=31536000, immutable",
-            )
-            .body(bytes)
-            .unwrap_or_default(),
+        Ok(bytes) => {
+            // Shrink big pictures here, whether or not the server could: the
+            // webview keeps a decoded bitmap per image, and a 4K photo shown
+            // in a small box would cost tens of MB.
+            let (bytes, mime_out) =
+                if served.starts_with("image/") && (thumbnail.is_some() || still) {
+                    let bound = thumbnail.or(still.then_some(THUMBNAIL_SIZE));
+                    let input = bytes.clone();
+                    let rendered = tauri::async_runtime::spawn_blocking(move || {
+                        render_image(&input, bound, still)
+                    })
+                    .await
+                    .ok()
+                    .flatten();
+                    match rendered {
+                        Some(r) => (r.bytes, r.mime.to_owned()),
+                        None => (bytes, served),
+                    }
+                } else {
+                    (bytes, served)
+                };
+            media_headers(Response::builder(), &mime_out)
+                .body(bytes)
+                .unwrap_or_default()
+        }
         Err(e) => {
             tracing::warn!("media download failed: {e}");
             text_response(StatusCode::BAD_GATEWAY, "download failed")
@@ -300,6 +478,51 @@ pub async fn save_media(app: AppHandle, src: String, filename: String) -> CmdRes
     mark_from_internet(&path).await;
     let _ = app.opener().reveal_item_in_dir(&path);
     Ok(path.to_string_lossy().into_owned())
+}
+
+/// Download a file to a temporary folder and open it with the system's default
+/// app (a browser or photo viewer for pictures). Media needs the account's
+/// access token (and decryption), so a browser can't open it from its address.
+#[tauri::command]
+pub async fn open_media(app: AppHandle, src: String, filename: String) -> CmdResult<()> {
+    let source: MediaSource = serde_json::from_str(&src).map_err(err)?;
+    let client = current_client(&app).await.ok_or("Not signed in")?;
+    let bytes = fetch(&client, source, None)
+        .await
+        .map_err(|e| format!("Download failed: {e}"))?;
+
+    let dir = app.path().temp_dir().map_err(err)?.join("hearth-open");
+    tokio::fs::create_dir_all(&dir).await.map_err(err)?;
+    // Files opened earlier are not needed any more once a day has passed.
+    if let Ok(mut entries) = tokio::fs::read_dir(&dir).await {
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            let old = entry
+                .metadata()
+                .await
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|age| age > std::time::Duration::from_secs(24 * 3600));
+            if old {
+                let _ = tokio::fs::remove_file(entry.path()).await;
+            }
+        }
+    }
+    let path = unique_path(&dir, &sanitize_filename(&filename));
+    let mut file = tokio::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .await
+        .map_err(err)?;
+    tokio::io::AsyncWriteExt::write_all(&mut file, &bytes)
+        .await
+        .map_err(err)?;
+    drop(file);
+    mark_from_internet(&path).await;
+    app.opener()
+        .open_path(path.to_string_lossy(), None::<&str>)
+        .map_err(err)
 }
 
 // ---------------------------------------------------------------------------
@@ -507,9 +730,58 @@ mod tests {
         assert_eq!(thumbnail_size("1"), Some(THUMBNAIL_SIZE));
         assert_eq!(thumbnail_size("96"), Some((96, 96)));
         assert_eq!(thumbnail_size("4"), Some((16, 16)));
-        assert_eq!(thumbnail_size("99999"), Some((1024, 1024)));
+        assert_eq!(thumbnail_size("99999"), Some((4096, 4096)));
         assert_eq!(thumbnail_size("0"), None);
         assert_eq!(thumbnail_size("yes"), None);
+    }
+
+    #[test]
+    fn parses_ranges() {
+        assert_eq!(parse_range("bytes=0-99", 1000), Some((0, 99)));
+        assert_eq!(parse_range("bytes=900-", 1000), Some((900, 999)));
+        assert_eq!(
+            parse_range("bytes=0-", 10_000_000),
+            Some((0, MAX_RANGE_CHUNK - 1))
+        );
+        assert_eq!(parse_range("bytes=-100", 1000), Some((900, 999)));
+        assert_eq!(parse_range("bytes=500-5000", 1000), Some((500, 999)));
+        assert_eq!(parse_range("bytes=1000-", 1000), None);
+        assert_eq!(parse_range("bytes=9-3", 1000), None);
+        assert_eq!(parse_range("items=0-1", 1000), None);
+        assert_eq!(parse_range("bytes=0-1", 0), None);
+    }
+
+    #[test]
+    fn leaves_small_images_alone() {
+        // A 1x1 PNG.
+        let png = [
+            0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52,
+            0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1f, 0x15, 0xc4, 0x89,
+        ];
+        assert!(render_image(&png, Some((800, 600)), false).is_none());
+    }
+
+    #[test]
+    fn shrinks_big_images_and_stills() {
+        use image::{ImageEncoder, codecs::png::PngEncoder};
+        let (w, h) = (2000u32, 1500u32);
+        let pixels = vec![200u8; (w * h * 3) as usize];
+        let mut png = Vec::new();
+        PngEncoder::new(&mut png)
+            .write_image(&pixels, w, h, image::ExtendedColorType::Rgb8)
+            .unwrap();
+
+        let small = render_image(&png, Some((800, 600)), false).expect("shrunk");
+        assert_eq!(small.mime, "image/jpeg");
+        let dims = imagesize::blob_size(&small.bytes).unwrap();
+        assert!(dims.width <= 800 && dims.height <= 600);
+
+        // A still of a small picture is re-encoded as it is, not enlarged.
+        let still = render_image(&png, None, true).expect("still");
+        let dims = imagesize::blob_size(&still.bytes).unwrap();
+        assert_eq!((dims.width, dims.height), (2000, 1500));
+
+        assert!(render_image(b"not an image", Some((800, 600)), true).is_none());
     }
 
     #[test]
