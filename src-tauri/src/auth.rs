@@ -1,6 +1,6 @@
 //! Sign-in, session restore and sign-out commands.
 
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
 use matrix_sdk::{
     Client, SessionChange, SqliteStoreConfig,
@@ -18,7 +18,10 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::Mutex;
 
-use crate::session::{self, StoredAuth, StoredSession};
+use crate::{
+    background::{self, Loaded},
+    session::{self, StoredAuth, StoredSession},
+};
 
 /// Name shown on the consent screen and in the user's device list.
 const CLIENT_NAME: &str = "Hearth";
@@ -30,15 +33,21 @@ const OAUTH_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
 /// The active account's client, shared by every command.
 ///
-/// Several accounts can be signed in; the other ones are only stored (see
-/// `session`) until the user switches to them.
+/// Several accounts can be signed in; the other ones sync in the background
+/// (see `background`) until the user switches to them.
 #[derive(Default)]
 pub struct AppState {
     pub client: Mutex<Option<Client>>,
     /// ID of the account `client` belongs to.
     active_id: Mutex<Option<String>>,
-    /// Watches the active client for token refreshes and revocation.
-    watcher: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
+    /// Every account opened in this run, active or syncing in the background.
+    pub(crate) accounts: Mutex<HashMap<String, Loaded>>,
+}
+
+impl AppState {
+    pub async fn is_active(&self, id: &str) -> bool {
+        self.active_id.lock().await.as_deref() == Some(id)
+    }
 }
 
 type CmdResult<T> = Result<T, String>;
@@ -197,7 +206,8 @@ async fn finish_sign_in(app: &AppHandle, state: &AppState, fresh: Fresh) -> CmdR
     match register(&fresh) {
         Ok(()) => {
             let Fresh { client, id, .. } = fresh;
-            activate(app, state, id, client).await
+            track(app, state, &id, client).await;
+            activate(app, state, &id).await
         }
         Err(e) => {
             // Don't leave a stray device behind on the server.
@@ -234,33 +244,24 @@ fn register(fresh: &Fresh) -> CmdResult<()> {
     session::save_index(&index).map_err(err)
 }
 
-/// Stop everything tied to the active account: sync, open rooms, verification
-/// and the token watcher. The client itself is dropped by the caller.
-async fn deactivate(app: &AppHandle, state: &AppState) {
+/// Stop everything tied to the active account: sync, open rooms and
+/// verification. Its client stays in `accounts`. Returns the account's ID.
+async fn deactivate(app: &AppHandle, state: &AppState) -> Option<String> {
     app.state::<crate::rooms::ChatState>().shutdown().await;
     app.state::<crate::crypto::CryptoState>().shutdown().await;
-    if let Some(watcher) = state.watcher.lock().await.take() {
-        watcher.abort();
-    }
     *state.client.lock().await = None;
-    *state.active_id.lock().await = None;
+    state.active_id.lock().await.take()
 }
 
-/// Make `client` the active account: watch it for token refreshes / revocation
-/// and store it in state, replacing (and shutting down) any previous one.
-async fn activate(
-    app: &AppHandle,
-    state: &AppState,
-    id: String,
-    client: Client,
-) -> CmdResult<UserInfo> {
-    let info = UserInfo::from_client(&id, &client).ok_or("client has no session")?;
-    deactivate(app, state).await;
+/// Register a signed-in client: desktop notifications, and a watcher for token
+/// refreshes and revocation.
+async fn track(app: &AppHandle, state: &AppState, id: &str, client: Client) {
+    crate::notifications::register(&client, app.clone(), id.to_owned()).await;
 
     let mut changes = client.subscribe_to_session_changes();
     let watched = client.clone();
     let app_handle = app.clone();
-    let watched_id = id.clone();
+    let watched_id = id.to_owned();
     let watcher = tauri::async_runtime::spawn(async move {
         while let Ok(change) = changes.recv().await {
             match change {
@@ -270,20 +271,88 @@ async fn activate(
                     }
                 }
                 SessionChange::UnknownToken(_) => {
-                    let _ = app_handle.emit("session-expired", ());
+                    let state = app_handle.state::<AppState>();
+                    if state.is_active(&watched_id).await {
+                        let _ = app_handle.emit("session-expired", ());
+                    } else {
+                        expire_background(&app_handle, &watched_id).await;
+                    }
                 }
             }
         }
     });
+    state
+        .accounts
+        .lock()
+        .await
+        .insert(id.to_owned(), Loaded::new(client, watcher));
+}
 
-    *state.watcher.lock().await = Some(watcher);
-    *state.active_id.lock().await = Some(id);
+/// A background account's session was revoked: forget it, and tell the UI.
+async fn expire_background(app: &AppHandle, id: &str) {
+    background::stop(app, id).await;
+    let state = app.state::<AppState>();
+    let removed = state.accounts.lock().await.remove(id);
+    if let Some(loaded) = removed {
+        loaded.watcher.abort();
+    }
+    let user_id = session::load_index()
+        .ok()
+        .and_then(|i| i.accounts.into_iter().find(|a| a.id == id))
+        .map(|a| a.user_id);
+    forget(app, id);
+    let _ = app.emit("account-expired", user_id);
+}
+
+/// Delete an account's saved session and local store.
+fn forget(app: &AppHandle, id: &str) {
+    if let Ok(mut index) = session::load_index() {
+        index.remove(id);
+        let _ = session::save_index(&index);
+    }
+    let _ = session::clear(id);
+    if let Ok(dir) = app_data(app) {
+        let store = session::store_dir(&dir, id);
+        // The store may take a moment to close.
+        for _ in 0..5 {
+            if !store.exists() || std::fs::remove_dir_all(&store).is_ok() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        tracing::warn!("could not delete the local data of account {id}");
+    }
+}
+
+/// Make an opened account the active one. The previous active account moves to
+/// background sync.
+async fn activate(app: &AppHandle, state: &AppState, id: &str) -> CmdResult<UserInfo> {
+    let client = state
+        .accounts
+        .lock()
+        .await
+        .get(id)
+        .map(|l| l.client.clone())
+        .ok_or("Unknown account")?;
+    let info = UserInfo::from_client(id, &client).ok_or("client has no session")?;
+    // A client never runs two sync services: take it off the background first.
+    background::stop(app, id).await;
+    let previous = deactivate(app, state).await;
+    *state.active_id.lock().await = Some(id.to_owned());
     *state.client.lock().await = Some(client);
+    if let Some(previous) = previous.filter(|p| p != id) {
+        background::start(app, &previous).await;
+    }
     Ok(info)
 }
 
-/// Rebuild an account's client from its stored session and make it active.
-async fn open_account(app: &AppHandle, state: &AppState, id: &str) -> CmdResult<UserInfo> {
+/// The client of a signed-in account, rebuilt from its stored session the first
+/// time it is needed in this run.
+pub(crate) async fn load_client(app: &AppHandle, id: &str) -> CmdResult<Client> {
+    let state = app.state::<AppState>();
+    if let Some(loaded) = state.accounts.lock().await.get(id) {
+        return Ok(loaded.client.clone());
+    }
     let stored = session::load(id)
         .map_err(err)?
         .ok_or("This account's session is missing. Sign in again.")?;
@@ -298,7 +367,8 @@ async fn open_account(app: &AppHandle, state: &AppState, id: &str) -> CmdResult<
         .restore_session(stored.auth.into_auth_session())
         .await
         .map_err(|e| format!("Could not restore session: {e}"))?;
-    activate(app, state, id.to_owned(), client).await
+    track(app, &state, id, client.clone()).await;
+    Ok(client)
 }
 
 /// Resolve a server name (e.g. "matrix.org") or URL and list how users can sign in.
@@ -433,7 +503,8 @@ async fn oauth_flow(app: &AppHandle, client: &Client) -> CmdResult<()> {
         .map_err(|e| format!("Sign-in failed: {e}"))
 }
 
-/// Called at startup: rebuild the active account's client from its stored session, if any.
+/// Called at startup: rebuild the active account's client from its stored
+/// session, if any, and start syncing the other accounts in the background.
 #[tauri::command]
 pub async fn restore_session(
     app: AppHandle,
@@ -449,7 +520,10 @@ pub async fn restore_session(
     let Some(id) = session::load_index().map_err(err)?.active_id() else {
         return Ok(None);
     };
-    open_account(&app, &state, &id).await.map(Some)
+    load_client(&app, &id).await?;
+    let info = activate(&app, &state, &id).await?;
+    tauri::async_runtime::spawn(background::start_all(app));
+    Ok(Some(info))
 }
 
 /// An account the user is signed in to.
@@ -492,10 +566,8 @@ pub async fn switch_account(
     {
         return UserInfo::from_client(&account_id, client).ok_or_else(|| "no session".into());
     }
-    // Close the current account first: two clients must never share a store,
-    // and only one account syncs at a time.
-    deactivate(&app, &state).await;
-    let info = open_account(&app, &state, &account_id).await?;
+    load_client(&app, &account_id).await?;
+    let info = activate(&app, &state, &account_id).await?;
     index.active = Some(account_id);
     session::save_index(&index).map_err(err)?;
     Ok(info)
@@ -505,24 +577,17 @@ pub async fn switch_account(
 /// local data. Other accounts stay signed in; `restore_session` opens the next one.
 #[tauri::command]
 pub async fn logout(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
-    let id = state.active_id.lock().await.clone();
-    let client = state.client.lock().await.clone();
-    deactivate(&app, &state).await;
-    if let Some(client) = client {
+    let Some(id) = deactivate(&app, &state).await else {
+        return Ok(());
+    };
+    let loaded = state.accounts.lock().await.remove(&id);
+    if let Some(loaded) = loaded {
+        loaded.watcher.abort();
         // Best effort: still clear local data if the server is unreachable.
-        if let Err(e) = client.logout().await {
+        if let Err(e) = loaded.client.logout().await {
             tracing::warn!("server logout failed: {e}");
         }
     }
-    if let Some(id) = id {
-        let mut index = session::load_index().map_err(err)?;
-        index.remove(&id);
-        session::save_index(&index).map_err(err)?;
-        session::clear(&id).map_err(err)?;
-        let store = session::store_dir(&app_data(&app)?, &id);
-        if store.exists() {
-            std::fs::remove_dir_all(store).map_err(err)?;
-        }
-    }
+    forget(&app, &id);
     Ok(())
 }

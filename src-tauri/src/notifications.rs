@@ -24,24 +24,26 @@ use matrix_sdk::{
 use tauri::{AppHandle, Manager};
 use tauri_plugin_notification::NotificationExt;
 
-use crate::{rooms::ChatState, settings};
+use crate::{auth::AppState, rooms::ChatState, session, settings};
 
 /// Longest message excerpt shown in a toast.
 const MAX_BODY_CHARS: usize = 200;
 
-/// Notify for every event the push rules select. Call once per client.
-pub async fn register(client: &Client, app: AppHandle) {
+/// Notify for every event the push rules select. Call once per client;
+/// `account_id` is the account the client belongs to.
+pub async fn register(client: &Client, app: AppHandle, account_id: String) {
     client
         .register_notification_handler(move |notification, room, client| {
             let app = app.clone();
-            async move { handle(app, notification, room, client).await }
+            let account_id = account_id.clone();
+            async move { handle(app, account_id, notification, room, client).await }
         })
         .await;
 }
 
 /// Is the room muted, directly or through a muted space that contains it
 /// (sub-spaces included)?
-async fn is_muted(client: &Client, room_id: &RoomId, muted: &[String]) -> bool {
+pub(crate) async fn is_muted(client: &Client, room_id: &RoomId, muted: &[String]) -> bool {
     let mut seen = HashSet::new();
     let mut pending: Vec<String> = muted.to_vec();
     while let Some(id) = pending.pop() {
@@ -60,7 +62,13 @@ async fn is_muted(client: &Client, room_id: &RoomId, muted: &[String]) -> bool {
     false
 }
 
-async fn handle(app: AppHandle, notification: Notification, room: Room, client: Client) {
+async fn handle(
+    app: AppHandle,
+    account_id: String,
+    notification: Notification,
+    room: Room,
+    client: Client,
+) {
     if !notification.actions.iter().any(|a| a.should_notify()) {
         return;
     }
@@ -72,7 +80,11 @@ async fn handle(app: AppHandle, notification: Notification, room: Room, client: 
         return;
     }
     // Someone looking at the room doesn't need a toast for it.
-    if window_is_focused(&app) && app.state::<ChatState>().is_open(room.room_id()).await {
+    // (Only for the account on screen: another account may share the room.)
+    if app.state::<AppState>().is_active(&account_id).await
+        && window_is_focused(&app)
+        && app.state::<ChatState>().is_open(room.room_id()).await
+    {
         return;
     }
 
@@ -80,11 +92,15 @@ async fn handle(app: AppHandle, notification: Notification, room: Room, client: 
         .user_id()
         .map(|id| id.to_string())
         .unwrap_or_default();
-    let Some((title, body)) =
+    let Some((mut title, body)) =
         describe(&app, &me, &notification, &room, &settings.muted_users).await
     else {
         return;
     };
+    // With several accounts, say which one it is for.
+    if session::load_index().is_ok_and(|i| i.accounts.len() > 1) {
+        title = format!("{title} ({me})");
+    }
     if let Err(e) = app.notification().builder().title(title).body(body).show() {
         tracing::warn!("could not show a notification: {e}");
     }

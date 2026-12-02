@@ -1,4 +1,5 @@
 mod auth;
+mod background;
 mod crypto;
 mod diff;
 mod gifs;

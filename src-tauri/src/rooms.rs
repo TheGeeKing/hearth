@@ -389,8 +389,6 @@ pub async fn start_sync(
             handle.service
         }
         None => {
-            // Once per client: a UI reload takes the branch above instead.
-            crate::notifications::register(&client, app.clone()).await;
             let service = Arc::new(SyncService::builder(client).build().await.map_err(err)?);
             service.start().await;
             service
