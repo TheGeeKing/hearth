@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.5.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.4.0...hearth-v1.5.0) (2026-12-02)
+
+
+### Features
+
+* **messages:** forward a message to another room ([991e7b4](https://github.com/TheGeeKing/hearth/commit/991e7b44353af9c5f8c2f1db57ae8082bf010c9f))
+* **messages:** pin and unpin messages ([c36332d](https://github.com/TheGeeKing/hearth/commit/c36332dfe42c60ce9f9b5b11e6c44577d7158f8d))
+* **messages:** report a message from the right-click menu ([91778ca](https://github.com/TheGeeKing/hearth/commit/91778cab607efcf7e32108e4c799643e9a35f8ef))
+* **messages:** right-click menu with delete on other people's messages ([16b55d5](https://github.com/TheGeeKing/hearth/commit/16b55d5b2b79fa0ea11898c6418b799469db08a1))
+* **messages:** share a message link from the right-click menu ([49b9162](https://github.com/TheGeeKing/hearth/commit/49b916201eee1283a3bcfe94e68c350a2128e0bd))
+* **rail:** show unread DMs as avatars under the DM icon ([bbb1dc4](https://github.com/TheGeeKing/hearth/commit/bbb1dc478ff17130dc499cc0520f8a51468c28e5))
+* **rooms:** mark a room as read or unread from its right-click menu ([0acfde6](https://github.com/TheGeeKing/hearth/commit/0acfde6f70372b3929762571165d9cc3dea928b5))
+* **sidebar:** custom room order, set by dragging rooms ([73a5db3](https://github.com/TheGeeKing/hearth/commit/73a5db32215d654239990944cfdc71c5963df6ba))
+* **sidebar:** sort rooms by latest activity, unread first or A-Z ([0d537a9](https://github.com/TheGeeKing/hearth/commit/0d537a92b5cbeb4479f28a58a65b8cfafd30c214))
+* **spaces:** drag spaces to reorder them, or sort by latest message ([9c28593](https://github.com/TheGeeKing/hearth/commit/9c28593b5b913ad734c03335f95fc29ee8da7e7e))
+* **timeline:** describe rank changes instead of "Room setting changed" ([29f8703](https://github.com/TheGeeKing/hearth/commit/29f8703fdd9bd83fc8b4d1674b23371e0da5675a))
+* **users:** mute a person in a room with power level -1 ([6b517f1](https://github.com/TheGeeKing/hearth/commit/6b517f13088d71a9d3fb0bb3a6ed4d656b304fa6))
+* **users:** mute a person so their messages raise no notification ([4e0c169](https://github.com/TheGeeKing/hearth/commit/4e0c16910bff056906815fef857762339c3027bc))
+* **users:** profile card and right-click menu with rank and moderation ([4b7a82f](https://github.com/TheGeeKing/hearth/commit/4b7a82f8434442b0528f87a099a04d121e75991c))
+
+
+### Bug Fixes
+
+* **menus:** keep context menus inside the window near its edges ([3cc699f](https://github.com/TheGeeKing/hearth/commit/3cc699f25d2d64b4d0cdce6830b21178db33ff09))
+* **spaces:** let spaces with an avatar image be dragged ([7dd673b](https://github.com/TheGeeKing/hearth/commit/7dd673bd9b1231337ff688c21658f1ca0ec1d5e9))
+
 ## [1.4.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.3.0...hearth-v1.4.0) (2026-12-02)
 
 
