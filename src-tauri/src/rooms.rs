@@ -350,7 +350,17 @@ pub async fn open_room(
 ) -> CmdResult<()> {
     let client = current_client(&auth).await?;
     let room_id = RoomId::parse(&room_id).map_err(err)?;
-    let room = client.get_room(&room_id).ok_or("Unknown room")?;
+    // A room created or joined a moment ago may not have reached the client
+    // store yet: give sync a few seconds to deliver it.
+    let mut room = client.get_room(&room_id);
+    for _ in 0..20 {
+        if room.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        room = client.get_room(&room_id);
+    }
+    let room = room.ok_or("Unknown room")?;
 
     // Ask sliding sync for this room's full, live timeline.
     if let Some(sync) = chat.sync.lock().await.as_ref() {
