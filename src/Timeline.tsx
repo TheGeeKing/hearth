@@ -1,12 +1,13 @@
 import { createEffect, createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
-import { createStore } from "solid-js/store";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
   deleteMessage,
   markRead,
+  isAnimatable,
   mediaUrl,
   memberNames,
+  openMedia,
   openRoom,
   paginateBack,
   saveMedia,
@@ -17,7 +18,7 @@ import {
   type RoomSummary,
   type TimelineItem,
 } from "./lib/api";
-import { applyDiffs, type ListDiff } from "./lib/listDiff";
+import { applyDiffsPlain, type ListDiff } from "./lib/listDiff";
 import { formatDay, formatTime } from "./lib/format";
 import Composer from "./Composer";
 import { Offscreen } from "./Offscreen";
@@ -63,7 +64,10 @@ export default function Timeline(props: {
 }) {
   const roomId = props.room.room_id;
   const name = () => roomName(props.room);
-  const [items, setItems] = createStore<TimelineItem[]>([]);
+  // A plain array in a signal, replaced on every update: a store would wrap
+  // every item and field in a reactive proxy, which is a lot of memory for a
+  // long history, and rows already re-render whole when their item changes.
+  const [items, setItems] = createSignal<TimelineItem[]>([]);
   const [loadingOlder, setLoadingOlder] = createSignal(false);
   const [reachedStart, setReachedStart] = createSignal(false);
   const [error, setError] = createSignal("");
@@ -92,7 +96,7 @@ export default function Timeline(props: {
       prefs().linkPreviews &&
       !prefs().encryptedLinkPreviews &&
       !prefs().encryptedPreviewNoticeDismissed &&
-      items.some(
+      items().some(
         (i) =>
           i.type === "event" &&
           i.content.kind === "text" &&
@@ -116,36 +120,36 @@ export default function Timeline(props: {
 
   function countIncoming(from: number) {
     let n = 0;
-    for (let i = from; i < items.length; i++) {
-      const item = items[i];
+    for (let i = from; i < items().length; i++) {
+      const item = items()[i];
       if (item.type === "event" && !item.is_own && item.content.kind !== "state") n++;
     }
     return n;
   }
   const firstUnreadIndex = createMemo(() => {
     const id = firstUnreadId();
-    return id === null ? -1 : items.findIndex((i) => i.id === id);
+    return id === null ? -1 : items().findIndex((i) => i.id === id);
   });
   const unreadCount = createMemo(() => {
     const from = firstUnreadIndex();
     return (from < 0 ? 0 : countIncoming(from)) || initialUnread;
   });
   const firstUnreadTime = () => {
-    const item = items[firstUnreadIndex()];
+    const item = items()[firstUnreadIndex()];
     return item?.type === "event" ? formatTime(item.timestamp) : null;
   };
   const newSinceAway = createMemo(() => {
     const id = seenNewestId();
-    const at = id === null ? -1 : items.findIndex((i) => i.id === id);
+    const at = id === null ? -1 : items().findIndex((i) => i.id === id);
     return at < 0 ? 0 : countIncoming(at + 1);
   });
 
   // Follow the SDK's read marker to the first unread event. Once found it stays
   // put, until a receipt we sent makes the marker move to somewhere new.
   createEffect(() => {
-    const at = items.findIndex((i) => i.type === "readMarker");
+    const at = items().findIndex((i) => i.type === "readMarker");
     if (at < 0) return;
-    const next = items.slice(at + 1).find((i) => i.type === "event");
+    const next = items().slice(at + 1).find((i) => i.type === "event");
     if (!next || next.id === firstUnreadId()) return;
     if (firstUnreadId() === null || receiptSent) {
       setFirstUnreadId(next.id);
@@ -166,7 +170,7 @@ export default function Timeline(props: {
   }
 
   function lastItemId() {
-    return items.length > 0 ? items[items.length - 1].id : null;
+    return items().length > 0 ? items()[items().length - 1].id : null;
   }
 
   let trimTimer: number | undefined;
@@ -176,7 +180,7 @@ export default function Timeline(props: {
 
   /** Not reset by later calls, so busy rooms still get trimmed. */
   function scheduleTrim() {
-    if (trimTimer !== undefined || items.length <= MAX_LOADED_ITEMS || !atBottom()) return;
+    if (trimTimer !== undefined || items().length <= MAX_LOADED_ITEMS || !atBottom()) return;
     trimTimer = window.setTimeout(() => {
       trimTimer = undefined;
       // Reopening swaps the whole list: never do it while the user is
@@ -192,7 +196,7 @@ export default function Timeline(props: {
   }
 
   async function trim() {
-    if (trimming || loadingOlder() || !atBottom() || items.length <= MAX_LOADED_ITEMS) return;
+    if (trimming || loadingOlder() || !atBottom() || items().length <= MAX_LOADED_ITEMS) return;
     trimming = true;
     setReachedStart(false);
     try {
@@ -336,10 +340,12 @@ export default function Timeline(props: {
   // Reaction tooltips need the reactors' display names: fetch the ones we
   // don't know yet (each user once per timeline).
   const requestedNames = new Set<string>();
+  const scanned = new WeakSet<object>();
   createEffect(() => {
     const missing = new Set<string>();
-    for (const item of items) {
-      if (item.type !== "event") continue;
+    for (const item of items()) {
+      if (item.type !== "event" || scanned.has(item)) continue;
+      scanned.add(item);
       for (const r of item.reactions)
         for (const id of r.senders)
           if (!requestedNames.has(id) && !hasKnownName(id)) missing.add(id);
@@ -350,8 +356,8 @@ export default function Timeline(props: {
   });
 
   function editLastOwnMessage() {
-    for (let i = items.length - 1; i >= 0; i--) {
-      const item = items[i];
+    for (let i = items().length - 1; i >= 0; i--) {
+      const item = items()[i];
       if (item.type === "event" && item.is_own && item.can_edit) {
         actions.onEdit(item);
         return;
@@ -362,8 +368,8 @@ export default function Timeline(props: {
   onMount(async () => {
     const unlistenTimeline = await listen<TimelineUpdate>("timeline", (e) => {
       if (e.payload.room_id !== roomId) return;
-      applyDiffs(setItems, e.payload.diffs);
-      if (items.some((i) => i.type === "timelineStart")) setReachedStart(true);
+      setItems(applyDiffsPlain(items(), e.payload.diffs));
+      if (items().some((i) => i.type === "timelineStart")) setReachedStart(true);
       if (atBottom()) setSeenNewestId(lastItemId());
       scheduleMarkRead();
       scheduleTrim();
@@ -411,8 +417,8 @@ export default function Timeline(props: {
    * sender, a reply, or a pause of more than GROUP_GAP_MS.
    */
   function startsGroup(index: number): boolean {
-    const current = items[index];
-    const previous = items[index - 1];
+    const current = items()[index];
+    const previous = items()[index - 1];
     if (current.type !== "event") return false;
     if (!previous || previous.type !== "event" || previous.content.kind === "state") return true;
     return (
@@ -503,7 +509,7 @@ export default function Timeline(props: {
           <Show when={loadingOlder()}>
             <p class="muted center">Loading older messages…</p>
           </Show>
-          <For each={items}>
+          <For each={items()}>
             {(item, index) => (
               <Switch>
                 <Match when={item.type === "event" && item}>
@@ -635,6 +641,17 @@ function DeleteDialog(props: { roomId: string; event: EventItem; onClose: () => 
 
 function ImageViewer(props: { media: Media; onClose: () => void }) {
   const { busy, error, run } = useAction();
+  // Fitted to the window by default: a 4K picture is shrunk before it is
+  // decoded. Clicking shows it at full size; animated pictures always do.
+  const [full, setFull] = createSignal(false);
+  const animated = () => isAnimatable(props.media.mime);
+  const src = () =>
+    animated() || full()
+      ? mediaUrl(props.media.src, { mime: props.media.mime })
+      : mediaUrl(props.media.src, {
+          thumb: Math.max(window.innerWidth, window.innerHeight),
+          mime: props.media.mime,
+        });
   return (
     <div
       class="lightbox"
@@ -643,7 +660,18 @@ function ImageViewer(props: { media: Media; onClose: () => void }) {
       tabIndex={-1}
       ref={(el) => queueMicrotask(() => el.focus())}
     >
-      <img src={mediaUrl(props.media.src, { mime: props.media.mime })} alt={props.media.filename} />
+      <div
+        class="lightbox-stage"
+        onClick={(e) => e.target === e.currentTarget && props.onClose()}
+      >
+        <img
+          classList={{ zoomed: full(), zoomable: !animated() }}
+          src={src()}
+          alt={props.media.filename}
+          title={animated() ? undefined : full() ? "Click to fit the window" : "Click for full size"}
+          onClick={() => !animated() && setFull(!full())}
+        />
+      </div>
       <div class="lightbox-bar">
         <span class="small">{props.media.filename}</span>
         <Show when={error()}>
@@ -651,9 +679,16 @@ function ImageViewer(props: { media: Media; onClose: () => void }) {
         </Show>
         <button
           disabled={busy()}
+          title="Open with your default app (a browser or photo viewer)"
+          onClick={() => run(() => openMedia(props.media.src, props.media.filename))}
+        >
+          Open externally
+        </button>
+        <button
+          disabled={busy()}
           onClick={() => run(() => saveMedia(props.media.src, props.media.filename))}
         >
-          {busy() ? "Saving…" : "Save"}
+          {busy() ? "Working…" : "Save"}
         </button>
         <button onClick={props.onClose}>Close</button>
       </div>
