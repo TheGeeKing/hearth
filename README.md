@@ -4,6 +4,10 @@
 
 Hearth is a fast, private desktop chat app for the open Matrix network, with a familiar Discord-style layout of servers, rooms and DMs, plus end-to-end encryption, GIFs, stickers and custom emoji.
 
+<p align="center">
+  <img src="docs/images/chat.png" alt="Hearth: a room with replies, reactions, images and stickers" width="900">
+</p>
+
 ## Background
 
 Hearth is built on [Matrix](https://matrix.org), so you can use any server and
@@ -21,6 +25,19 @@ light on memory.
 - End-to-end encryption with device verification and recovery keys
 - Invites, joining and exploring public rooms, direct messages
 - Profile pictures, private aliases and notes
+
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/images/gifs.png" alt="The GIF picker open over a room" width="440"><br><sub>Emoji, GIFs and stickers</sub></td>
+    <td align="center"><img src="docs/images/dm-light.png" alt="A direct message in the light theme" width="440"><br><sub>Direct messages, light theme</sub></td>
+  </tr>
+</table>
+
+These are the real interface running on sample data (no account or server
+involved). To regenerate them, run `npx vite --config docs/mockups/vite.config.ts`
+and then `sh docs/mockups/shoot.sh` (needs Microsoft Edge).
 
 ## Development
 
