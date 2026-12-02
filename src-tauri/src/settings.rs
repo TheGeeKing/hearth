@@ -5,7 +5,7 @@
 //! API keys are secrets: they go to the Windows Credential Manager and never
 //! reach the frontend, which only learns whether a key is set.
 
-use std::path::PathBuf;
+use std::{collections::HashMap, path::PathBuf};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -72,12 +72,34 @@ pub struct Settings {
     pub notifications: bool,
     /// Closing the window keeps the app running in the system tray.
     pub close_to_tray: bool,
+    /// Rooms and spaces whose notifications are muted, with the time (ms since
+    /// the Unix epoch) the mute ends. A far-future time means until unmuted.
+    pub muted_rooms: HashMap<String, u64>,
+}
+
+pub fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+impl Settings {
+    /// IDs of rooms and spaces that are muted right now.
+    pub fn active_mutes(&self) -> Vec<String> {
+        let now = now_ms();
+        self.muted_rooms
+            .iter()
+            .filter(|(_, until)| **until > now)
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
             notifications: true,
+            muted_rooms: HashMap::new(),
             close_to_tray: true,
             gif_provider: GifProvider::default(),
             gif_send_mode: GifSendMode::default(),
@@ -195,6 +217,38 @@ pub fn update_desktop_settings(
     settings.close_to_tray = close_to_tray;
     save(&app, &settings).map_err(|e| format!("{e:#}"))?;
     Ok(view(&settings))
+}
+
+/// Muted rooms and spaces that are still muted, with the end of each mute.
+#[tauri::command]
+pub fn get_muted_rooms(app: AppHandle) -> HashMap<String, u64> {
+    let settings = load(&app);
+    let now = now_ms();
+    settings
+        .muted_rooms
+        .into_iter()
+        .filter(|(_, until)| *until > now)
+        .collect()
+}
+
+/// Mute a room or space until `until` (ms since the Unix epoch, a far-future
+/// time for good), or unmute it with `None`. Returns the mutes still in effect.
+#[tauri::command]
+pub fn set_room_mute(
+    app: AppHandle,
+    room_id: String,
+    until: Option<u64>,
+) -> CmdResult<HashMap<String, u64>> {
+    let mut settings = load(&app);
+    match until {
+        Some(until) => settings.muted_rooms.insert(room_id, until),
+        None => settings.muted_rooms.remove(&room_id),
+    };
+    // Forget the mutes that have run out.
+    let now = now_ms();
+    settings.muted_rooms.retain(|_, until| *until > now);
+    save(&app, &settings).map_err(|e| format!("{e:#}"))?;
+    Ok(settings.muted_rooms)
 }
 
 /// Save a provider's API key after checking it works, or remove it (`None`).

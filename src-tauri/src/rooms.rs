@@ -179,7 +179,7 @@ fn dm_user(room: &Room) -> Option<String> {
 
 /// Child room IDs of a space. A child event with an empty `via` means the
 /// child was removed.
-async fn space_children(space: &Room) -> Vec<String> {
+pub(crate) async fn space_children(space: &Room) -> Vec<String> {
     let events = match space
         .get_state_events_static::<SpaceChildEventContent>()
         .await

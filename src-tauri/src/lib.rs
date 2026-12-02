@@ -100,6 +100,8 @@ pub fn run() {
             settings::update_settings,
             settings::set_gif_key,
             settings::update_desktop_settings,
+            settings::get_muted_rooms,
+            settings::set_room_mute,
             tray::set_tray_unread,
             gifs::search_gifs,
             gifs::send_gif,

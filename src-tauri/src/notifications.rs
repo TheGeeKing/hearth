@@ -3,14 +3,17 @@
 //! The SDK evaluates the account's push rules for every synced event and hands
 //! the ones that should notify to a handler registered on the client. It runs
 //! in the backend, so notifications still appear while the window is hidden in
-//! the tray. Muted rooms, mentions-only rooms and the like are the user's push
-//! rules, honored as-is.
+//! the tray. Mentions-only rooms and the like are the user's push rules,
+//! honored as-is. Rooms and spaces muted from the app (for a while or for good)
+//! are kept in the local settings and checked here.
+
+use std::collections::HashSet;
 
 use matrix_sdk::{
     Client, Room,
     deserialized_responses::RawAnySyncOrStrippedTimelineEvent,
     ruma::{
-        UserId,
+        RoomId, UserId,
         events::{
             AnyStrippedStateEvent, AnySyncMessageLikeEvent, AnySyncTimelineEvent,
             SyncMessageLikeEvent, room::message::MessageType,
@@ -29,18 +32,43 @@ const MAX_BODY_CHARS: usize = 200;
 /// Notify for every event the push rules select. Call once per client.
 pub async fn register(client: &Client, app: AppHandle) {
     client
-        .register_notification_handler(move |notification, room, _client| {
+        .register_notification_handler(move |notification, room, client| {
             let app = app.clone();
-            async move { handle(app, notification, room).await }
+            async move { handle(app, notification, room, client).await }
         })
         .await;
 }
 
-async fn handle(app: AppHandle, notification: Notification, room: Room) {
+/// Is the room muted, directly or through a muted space that contains it
+/// (sub-spaces included)?
+async fn is_muted(client: &Client, room_id: &RoomId, muted: &[String]) -> bool {
+    let mut seen = HashSet::new();
+    let mut pending: Vec<String> = muted.to_vec();
+    while let Some(id) = pending.pop() {
+        if id == room_id.as_str() {
+            return true;
+        }
+        if !seen.insert(id.clone()) {
+            continue;
+        }
+        let Ok(id) = RoomId::parse(&id) else { continue };
+        let Some(space) = client.get_room(&id).filter(|r| r.is_space()) else {
+            continue;
+        };
+        pending.extend(crate::rooms::space_children(&space).await);
+    }
+    false
+}
+
+async fn handle(app: AppHandle, notification: Notification, room: Room, client: Client) {
     if !notification.actions.iter().any(|a| a.should_notify()) {
         return;
     }
-    if !settings::load(&app).notifications {
+    let settings = settings::load(&app);
+    if !settings.notifications {
+        return;
+    }
+    if is_muted(&client, room.room_id(), &settings.active_mutes()).await {
         return;
     }
     // Someone looking at the room doesn't need a toast for it.
