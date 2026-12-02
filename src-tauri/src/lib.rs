@@ -12,6 +12,7 @@ mod session;
 mod settings;
 mod stickers;
 mod timeline_view;
+mod vault;
 mod webview_memory;
 
 /// Default log level `info`, minus the per-event "unable to decrypt" warnings

@@ -28,6 +28,7 @@ serde_json = "1"
 # local-server: loopback HTTP server that catches the OAuth/OIDC browser redirect
 # markdown: send messages with Markdown formatting
 matrix-sdk = { version = "0.20.0", features = ["bundled-sqlite", "local-server", "markdown"] }
+chacha20poly1305 = "0.11"
 keyring = { version = "3", features = ["windows-native"] }
 matrix-sdk-ui = "0.20.0"
 anyhow = "1.0.105"

@@ -1,8 +1,10 @@
 //! User profiles (for the profile card and readable reaction senders), and
 //! the private aliases and notes the user keeps about other people.
 //!
-//! Aliases and notes stay on this machine, in `user_notes.json` in the app
-//! config folder, grouped by the signed-in account. Matrix account data would
+//! Aliases and notes stay on this machine, encrypted (see `vault`) in
+//! `user_notes.enc` in the app config folder, grouped by the signed-in
+//! account. An older plaintext `user_notes.json` is encrypted on first read
+//! and removed. Matrix account data would
 //! sync them across devices, but it isn't encrypted: the homeserver could read
 //! every note, which is not what a "private" note promises.
 
@@ -192,17 +194,43 @@ type NotesFile = BTreeMap<String, BTreeMap<String, UserNote>>;
 #[derive(Default)]
 pub struct NotesLock(Mutex<()>);
 
+/// Bound to the ciphertext, so the notes file can't be swapped for another one.
+const NOTES_CONTEXT: &str = "user-notes";
+
 fn notes_path(app: &AppHandle) -> Result<PathBuf> {
+    Ok(app.path().app_config_dir()?.join("user_notes.enc"))
+}
+
+/// The plaintext file older versions wrote.
+fn legacy_notes_path(app: &AppHandle) -> Result<PathBuf> {
     Ok(app.path().app_config_dir()?.join("user_notes.json"))
 }
 
-fn load_notes(app: &AppHandle) -> NotesFile {
-    let read = || -> Result<NotesFile> {
-        Ok(serde_json::from_str(&std::fs::read_to_string(
-            notes_path(app)?,
-        )?)?)
+/// Read the notes: `Ok(empty)` when there are none yet, `Err` when a file
+/// exists but can't be read (lost key, damaged file).
+fn load_notes(app: &AppHandle) -> Result<NotesFile> {
+    let path = notes_path(app)?;
+    match std::fs::read(&path) {
+        Ok(sealed) => {
+            let plain = crate::vault::open(NOTES_CONTEXT, &sealed)?;
+            return Ok(serde_json::from_slice(&plain)?);
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e).context("read user notes"),
+    }
+
+    // Migrate notes written in plaintext by an older version.
+    let legacy = legacy_notes_path(app)?;
+    let Ok(json) = std::fs::read_to_string(&legacy) else {
+        return Ok(NotesFile::default());
     };
-    read().unwrap_or_default()
+    let notes: NotesFile = serde_json::from_str(&json).context("parse the old user notes")?;
+    save_notes(app, &notes)?;
+    // Overwrite before deleting, so the text isn't left in a free disk block
+    // (best effort: SSDs and journals may still keep a copy).
+    let _ = std::fs::write(&legacy, vec![b' '; json.len()]);
+    let _ = std::fs::remove_file(&legacy);
+    Ok(notes)
 }
 
 fn save_notes(app: &AppHandle, notes: &NotesFile) -> Result<()> {
@@ -210,7 +238,19 @@ fn save_notes(app: &AppHandle, notes: &NotesFile) -> Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    std::fs::write(&path, serde_json::to_string_pretty(notes)?).context("write user notes")
+    let sealed = crate::vault::seal(NOTES_CONTEXT, &serde_json::to_vec(notes)?)?;
+    // Write beside the file, then rename: a crash never leaves half a file.
+    let temp = path.with_extension("enc.tmp");
+    std::fs::write(&temp, sealed).context("write user notes")?;
+    std::fs::rename(&temp, &path).context("replace user notes")
+}
+
+/// Set an unreadable notes file aside (it is kept, never deleted) so new notes
+/// can be saved.
+fn set_unreadable_notes_aside(app: &AppHandle) {
+    if let Ok(path) = notes_path(app) {
+        let _ = std::fs::rename(&path, path.with_extension("enc.unreadable"));
+    }
 }
 
 async fn own_user_id(auth: &AppState) -> CmdResult<String> {
@@ -228,7 +268,11 @@ pub async fn get_user_notes(
     auth: State<'_, AppState>,
 ) -> CmdResult<BTreeMap<String, UserNote>> {
     let me = own_user_id(&auth).await?;
-    Ok(load_notes(&app).remove(&me).unwrap_or_default())
+    let mut notes = load_notes(&app).unwrap_or_else(|e| {
+        tracing::warn!("could not read the user notes: {e:#}");
+        NotesFile::default()
+    });
+    Ok(notes.remove(&me).unwrap_or_default())
 }
 
 /// Set (or clear, with empty strings) the alias and note for a user. Returns
@@ -251,7 +295,11 @@ pub async fn set_user_note(
     };
 
     let _guard = lock.0.lock().await;
-    let mut file = load_notes(&app);
+    let mut file = load_notes(&app).unwrap_or_else(|e| {
+        tracing::warn!("the user notes can't be read, keeping the file aside: {e:#}");
+        set_unreadable_notes_aside(&app);
+        NotesFile::default()
+    });
     let mine = file.entry(me.clone()).or_default();
     if entry.alias.is_none() && entry.note.is_none() {
         mine.remove(&user_id);
