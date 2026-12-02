@@ -45,6 +45,10 @@ jobs:
     timeout-minutes: 45
     env:
       TAG: ${{ inputs.tag || needs.release-please.outputs.tag_name }}
+      # Fat LTO with a single codegen unit (see Cargo.toml) takes far too long
+      # on a hosted runner; thin LTO keeps most of the benefit.
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/checkout@v7
         with:
