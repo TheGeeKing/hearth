@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, 
 import { createStore } from "solid-js/store";
 import { listen } from "@tauri-apps/api/event";
 import RoomList, { RoomAvatar, isSpaceView, roomsInSpaces, spaceRoomIds, type View } from "./RoomList";
-import { prefs } from "./lib/prefs";
+import { prefs, setPref } from "./lib/prefs";
 import { isMutedNow, loadMutes, mutedRoomIds } from "./lib/mute";
 import RoomMenu, { roomMenuHandler } from "./RoomMenu";
 import ContextMenu from "./ContextMenu";
@@ -67,11 +67,69 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
 
   const selectedRoom = () => rooms.find((r) => r.room_id === selectedId());
   /** Joined spaces that aren't a sub-space of another joined space. */
-  const topSpaces = () => {
+  const topSpaces = createMemo(() => {
     const spaces = rooms.filter((r) => r.is_space && !r.is_invite);
     const nested = new Set(spaces.flatMap((s) => s.children));
-    return spaces.filter((s) => !nested.has(s.room_id));
-  };
+    const top = spaces.filter((s) => !nested.has(s.room_id));
+    if (prefs().spaceSort === "recent") {
+      const latest = (s: RoomSummary) => {
+        const ids = spaceRoomIds(rooms, s.room_id);
+        return rooms.reduce((t, r) => (ids.has(r.room_id) ? Math.max(t, r.last_activity ?? 0) : t), 0);
+      };
+      const stamps = new Map(top.map((s) => [s.room_id, latest(s)]));
+      return top.sort((a, b) => stamps.get(b.room_id)! - stamps.get(a.room_id)!);
+    }
+    // The dragged order; spaces not placed yet go last, as the server lists them.
+    const order = prefs().spaceOrder;
+    const rank = (s: RoomSummary) => {
+      const i = order.indexOf(s.room_id);
+      return i < 0 ? order.length : i;
+    };
+    return top.sort((a, b) => rank(a) - rank(b));
+  });
+
+  // --- Dragging spaces on the rail (pointer events: the webview's own
+  // drag-and-drop is taken by file drops) ------------------------------------
+  const [spaceDrag, setSpaceDrag] = createSignal<{ id: string; over: number } | null>(null);
+  let justDragged = false;
+
+  function startSpaceDrag(e: PointerEvent, id: string) {
+    if (e.button !== 0 || prefs().spaceSort !== "manual") return;
+    const startY = e.clientY;
+    let active = false;
+    const slots = () => [...document.querySelectorAll<HTMLElement>("[data-space-id]")];
+    /** Index the dragged space would take: before the first icon whose middle is below the pointer. */
+    const slotAt = (y: number) => {
+      const found = slots().findIndex((el) => {
+        const r = el.getBoundingClientRect();
+        return y < r.top + r.height / 2;
+      });
+      return found < 0 ? slots().length : found;
+    };
+    const move = (ev: PointerEvent) => {
+      if (!active && Math.abs(ev.clientY - startY) > 6) active = true;
+      if (active) setSpaceDrag({ id, over: slotAt(ev.clientY) });
+    };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      setSpaceDrag(null);
+      if (!active) return;
+      // The click that ends a drag must not open the space.
+      justDragged = true;
+      setTimeout(() => (justDragged = false), 0);
+      const ids = topSpaces().map((s) => s.room_id);
+      const from = ids.indexOf(id);
+      const over = slotAt(ev.clientY);
+      ids.splice(from, 1);
+      ids.splice(over > from ? over - 1 : over, 0, id);
+      setPref("spaceOrder", ids);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  }
   const inSpaces = createMemo(() => roomsInSpaces(rooms));
   const muted = createMemo(() => mutedRoomIds(rooms));
   const currentSpace = () => {
@@ -192,7 +250,7 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
           <div class="rail-separator" />
         </Show>
         <For each={topSpaces()}>
-          {(space) => {
+          {(space, index) => {
             const unread = createMemo(() => {
               const ids = spaceRoomIds(rooms, space.room_id);
               return unreadIn((r) => ids.has(r.room_id));
@@ -204,7 +262,17 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
                 unread={unread()}
                 muted={isMutedNow(space.room_id)}
                 onContextMenu={roomMenuHandler(space.room_id, space.name)}
-                onClick={() => openSpace(space.room_id)}
+                spaceId={space.room_id}
+                onPointerDown={(e) => startSpaceDrag(e, space.room_id)}
+                dragging={spaceDrag()?.id === space.room_id}
+                dropMark={
+                  spaceDrag()?.over === index()
+                    ? "before"
+                    : spaceDrag()?.over === topSpaces().length && index() === topSpaces().length - 1
+                      ? "after"
+                      : undefined
+                }
+                onClick={() => !justDragged && openSpace(space.room_id)}
               >
                 <RoomAvatar room={space} class="rail-avatar" />
               </RailButton>
@@ -373,11 +441,29 @@ function RailButton(props: {
   variant?: "action";
   muted?: boolean;
   onContextMenu?: (e: MouseEvent) => void;
+  /** A space: its ID, and the pointer handler that starts dragging it. */
+  spaceId?: string;
+  onPointerDown?: (e: PointerEvent) => void;
+  dragging?: boolean;
+  /** Where the dragged space would land, relative to this icon. */
+  dropMark?: "before" | "after";
   onClick: () => void;
   children: JSX.Element;
 }) {
   return (
-    <div class="rail-item" classList={{ active: props.active, unread: !!props.unread, muted: props.muted }}>
+    <div
+      class="rail-item"
+      classList={{
+        active: props.active,
+        unread: !!props.unread,
+        muted: props.muted,
+        dragging: props.dragging,
+        "drop-before": props.dropMark === "before",
+        "drop-after": props.dropMark === "after",
+      }}
+      data-space-id={props.spaceId}
+      onPointerDown={props.onPointerDown}
+    >
       <button
         class="rail-button"
         classList={{ action: props.variant === "action" }}

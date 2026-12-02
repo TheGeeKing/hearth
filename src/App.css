@@ -251,6 +251,21 @@ a { color: var(--link); }
   user-select: none;
 }
 .avatar-img { object-fit: cover; }
+/* Dragging a space: the icon fades, a bar shows where it will land. */
+.rail-item[data-space-id] { touch-action: none; }
+.rail-item.dragging { opacity: 0.4; }
+.rail-item.drop-before::after,
+.rail-item.drop-after::after {
+  content: "";
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.rail-item.drop-before::after { top: -5px; }
+.rail-item.drop-after::after { bottom: -5px; }
 .rail-separator { width: 32px; height: 2px; border-radius: 1px; background: var(--hover-strong); flex-shrink: 0; }
 
 .sidebar {

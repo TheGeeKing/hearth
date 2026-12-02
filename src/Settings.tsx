@@ -14,7 +14,7 @@ import {
 } from "./lib/api";
 import { avatarColor, initials } from "./lib/format";
 import { CloseIcon } from "./icons";
-import { prefs, setPref, type AnimatedImages } from "./lib/prefs";
+import { prefs, setPref, type AnimatedImages, type SpaceSort } from "./lib/prefs";
 import { useAction } from "./ui";
 import { checkForUpdate, installUpdate, updateState } from "./lib/updater";
 import { getVersion } from "@tauri-apps/api/app";
@@ -393,6 +393,19 @@ export default function SettingsDialog(props: {
 
           <Show when={page() === "rooms"}>
             <SettingsPage title="Rooms & spaces">
+              <label class="settings-field">
+                <span>Order of spaces</span>
+                <select
+                  value={prefs().spaceSort}
+                  onChange={(e) => setPref("spaceSort", e.currentTarget.value as SpaceSort)}
+                >
+                  <option value="manual">My order (drag them on the left)</option>
+                  <option value="recent">Most recent message first</option>
+                </select>
+                <span class="muted small">
+                  With "My order", drag a space icon up or down to move it. New spaces go last.
+                </span>
+              </label>
               <Toggle
                 title="Hide rooms that belong to a space"
                 description="The Rooms view (#) then only lists rooms outside your spaces, and its unread badge ignores them. Space rooms stay under their space icon."

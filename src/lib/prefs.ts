@@ -5,7 +5,14 @@ import { createSignal } from "solid-js";
 /** When animated pictures (GIF, animated WebP) play in the timeline. */
 export type AnimatedImages = "always" | "hover" | "click";
 
+/** How the spaces on the left rail are ordered. */
+export type SpaceSort = "manual" | "recent";
+
 export type Prefs = {
+  /** Spaces follow the order dragged on the rail, or the latest message. */
+  spaceSort: SpaceSort;
+  /** Space IDs in the order the user dragged them (manual sort). */
+  spaceOrder: string[];
   /**
    * Animated pictures play always, while hovered, or when their badge is
    * clicked. Otherwise they show a still frame, which also uses far less memory.
@@ -27,6 +34,8 @@ export type Prefs = {
 
 const KEY = "prefs";
 const DEFAULTS: Prefs = {
+  spaceSort: "manual",
+  spaceOrder: [],
   animatedImages: "hover",
   hideSpaceRooms: false,
   linkPreviews: true,
