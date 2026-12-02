@@ -2,6 +2,7 @@
 // turning the composer text into a body with real names plus the list of
 // tagged users. The composer shows the viewer's private alias, but that must
 // never leave this machine: `finalizeMentions` swaps it for the real name.
+import { createSignal } from "solid-js";
 import type { MentionInput, RoomMember } from "./api";
 import { aliasOf, localpart } from "./people";
 
@@ -21,6 +22,12 @@ export type Candidate = {
 export type Chosen = { userId: string | null; label: string; realName: string };
 
 export type Token = { start: number; query: string };
+
+/** Ask the room's composer to tag someone (from a profile card or menu). */
+export type MentionRequest = { userId: string; label: string; realName: string };
+const [mentionRequest, setMentionRequest] = createSignal<MentionRequest | null>(null);
+export { mentionRequest };
+export const requestMention = (m: MentionRequest) => setMentionRequest({ ...m });
 
 /** The `@word` being typed just before the caret, if any. */
 export function tokenAt(text: string, caret: number): Token | null {

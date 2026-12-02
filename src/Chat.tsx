@@ -7,6 +7,7 @@ import { isMutedNow, loadMutes, mutedRoomIds } from "./lib/mute";
 import RoomMenu, { roomMenuHandler } from "./RoomMenu";
 import ContextMenu from "./ContextMenu";
 import ForwardDialog from "./Forward";
+import { configureUserActions, ModerationDialog } from "./UserActions";
 import {
   ChatIcon,
   CompassIcon,
@@ -136,6 +137,8 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
   });
   onCleanup(() => setTrayUnread(0).catch(() => {}));
 
+  configureUserActions({ ownUserId: props.user.user_id, onOpenRoom: openRoom });
+
   const [ownAvatar, setOwnAvatar] = createSignal<string | null>(null);
 
   onMount(async () => {
@@ -165,6 +168,7 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
       <RoomMenu />
       <ContextMenu />
       <ForwardDialog rooms={rooms} />
+      <ModerationDialog />
       <nav class="rail" aria-label="Views">
         <RailButton
           label="Direct messages"

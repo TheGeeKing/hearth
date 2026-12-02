@@ -12,6 +12,7 @@ import { avatarColor, initials } from "./lib/format";
 import {
   finalizeMentions,
   matchMembers,
+  mentionRequest,
   tokenAt,
   type Candidate,
   type Chosen,
@@ -154,6 +155,30 @@ export default function Composer(props: {
       input.focus();
     });
   }
+
+  // Someone asked to tag a person: only the room's own composer answers.
+  createEffect(
+    on(
+      mentionRequest,
+      (req) => {
+        if (!req || props.threadId || props.editing) return;
+        let label = req.label;
+        const clash = chosen.find((m) => m.label === label && m.userId !== req.userId);
+        if (clash) label = `${label} (${req.userId.replace(/^@/, "").split(":")[0]})`;
+        if (!chosen.some((m) => m.userId === req.userId && m.label === label)) {
+          chosen.push({ userId: req.userId, label, realName: req.realName });
+        }
+        const before = text();
+        const pad = before && !/\s$/.test(before) ? " " : "";
+        setText(`${before}${pad}@${label} `);
+        queueMicrotask(() => {
+          input.focus();
+          input.setSelectionRange(text().length, text().length);
+        });
+      },
+      { defer: true },
+    ),
+  );
 
   function pickEmoji(e: Emoji) {
     const t = emojiToken();

@@ -1209,8 +1209,16 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 .profile-field { display: flex; flex-direction: column; gap: 0.25rem; margin-top: 0.5rem; }
 .profile-label { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; color: var(--text-muted); }
 .profile-field textarea { resize: vertical; min-height: 3.5em; font: inherit; }
-.profile-message { margin-top: 0.75rem; background: var(--accent); color: #fff; }
-.profile-message:hover:not(:disabled) { background: var(--accent-hover); }
+/* The card's actions reuse the context-menu look, inline instead of floating. */
+.profile-actions.context-menu {
+  position: static;
+  min-width: 0;
+  max-width: none;
+  margin-top: 0.75rem;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
 
 /* Tagging people */
 .mention-pill {

@@ -3,13 +3,17 @@
 use matrix_sdk::{
     Client, Room, RoomState,
     ruma::{
-        OwnedServerName, RoomId, RoomOrAliasId, UInt, UserId,
+        Int, OwnedServerName, RoomId, RoomOrAliasId, UInt, UserId,
         api::client::{
             directory::get_public_rooms_filtered,
             room::{Visibility, create_room},
         },
         directory::Filter,
-        events::{InitialStateEvent, room::encryption::RoomEncryptionEventContent},
+        events::{
+            InitialStateEvent, StateEventType,
+            ignored_user_list::IgnoredUserListEventContent,
+            room::{encryption::RoomEncryptionEventContent, power_levels::UserPowerLevel},
+        },
         serde::Raw,
     },
 };
@@ -216,6 +220,157 @@ pub async fn search_public_rooms(
         rooms,
         next_batch: response.next_batch,
     })
+}
+
+// ---------------------------------------------------------------------------
+// Moderation
+// ---------------------------------------------------------------------------
+
+/// Power levels people can be given from the profile card.
+const RANKS: [i32; 3] = [0, 50, 100];
+
+#[derive(Serialize)]
+pub struct UserPermissions {
+    /// Their power level; null for a room creator, who is above every number.
+    rank: Option<i64>,
+    can_kick: bool,
+    can_ban: bool,
+    /// Levels we may give them: empty when we can't change their rank.
+    assignable_ranks: Vec<i32>,
+    /// Their messages are hidden from us (account-wide ignore list).
+    ignored: bool,
+}
+
+fn level_number(level: UserPowerLevel) -> Option<i64> {
+    match level {
+        UserPowerLevel::Int(n) => Some(i64::from(n)),
+        _ => None,
+    }
+}
+
+/// What we may do about this person in this room.
+#[tauri::command]
+pub async fn user_permissions(
+    auth: State<'_, AppState>,
+    room_id: String,
+    user_id: String,
+) -> CmdResult<UserPermissions> {
+    let client = current_client(&auth).await?;
+    let room = get_room(&client, &room_id)?;
+    let target = parse_user_id(&user_id)?;
+    let me = client.user_id().ok_or("Not signed in")?;
+    let levels = room.power_levels().await.map_err(err)?;
+
+    let (mine, theirs) = (
+        level_number(levels.for_user(me)),
+        level_number(levels.for_user(target)),
+    );
+    // A creator outranks everyone; otherwise the higher number wins.
+    let outranks = match (mine, theirs) {
+        (_, None) => false,
+        (None, Some(_)) => true,
+        (Some(a), Some(b)) => a > b,
+    };
+    let can_set_rank =
+        target != me && outranks && levels.user_can_send_state(me, StateEventType::RoomPowerLevels);
+    let assignable_ranks = if can_set_rank {
+        RANKS
+            .into_iter()
+            .filter(|r| mine.is_none_or(|m| i64::from(*r) <= m))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let ignored = client
+        .account()
+        .account_data::<IgnoredUserListEventContent>()
+        .await
+        .ok()
+        .flatten()
+        .and_then(|raw| raw.deserialize().ok())
+        .is_some_and(|list| list.ignored_users.contains_key(target));
+    Ok(UserPermissions {
+        rank: theirs,
+        can_kick: target != me && levels.user_can_kick_user(me, target),
+        can_ban: target != me && levels.user_can_ban_user(me, target),
+        assignable_ranks,
+        ignored,
+    })
+}
+
+/// Give someone a power level in the room.
+#[tauri::command]
+pub async fn set_user_rank(
+    auth: State<'_, AppState>,
+    room_id: String,
+    user_id: String,
+    rank: i32,
+) -> CmdResult<()> {
+    if !RANKS.contains(&rank) {
+        return Err("Unknown rank".into());
+    }
+    let client = current_client(&auth).await?;
+    let room = get_room(&client, &room_id)?;
+    let target = parse_user_id(&user_id)?;
+    room.update_power_levels(vec![(target, Int::from(rank))])
+        .await
+        .map_err(err)?;
+    Ok(())
+}
+
+fn clean_reason(reason: Option<String>) -> Option<String> {
+    reason
+        .map(|r| r.trim().to_owned())
+        .filter(|r| !r.is_empty())
+}
+
+/// Remove someone from the room; they can join again.
+#[tauri::command]
+pub async fn kick_user(
+    auth: State<'_, AppState>,
+    room_id: String,
+    user_id: String,
+    reason: Option<String>,
+) -> CmdResult<()> {
+    let client = current_client(&auth).await?;
+    let room = get_room(&client, &room_id)?;
+    let target = parse_user_id(&user_id)?;
+    room.kick_user(target, clean_reason(reason).as_deref())
+        .await
+        .map_err(err)
+}
+
+/// Remove someone from the room and keep them out.
+#[tauri::command]
+pub async fn ban_user(
+    auth: State<'_, AppState>,
+    room_id: String,
+    user_id: String,
+    reason: Option<String>,
+) -> CmdResult<()> {
+    let client = current_client(&auth).await?;
+    let room = get_room(&client, &room_id)?;
+    let target = parse_user_id(&user_id)?;
+    room.ban_user(target, clean_reason(reason).as_deref())
+        .await
+        .map_err(err)
+}
+
+/// Hide (or show again) everything a user sends us, in every room.
+#[tauri::command]
+pub async fn set_user_ignored(
+    auth: State<'_, AppState>,
+    user_id: String,
+    ignored: bool,
+) -> CmdResult<()> {
+    let client = current_client(&auth).await?;
+    let target = parse_user_id(&user_id)?;
+    let account = client.account();
+    if ignored {
+        account.ignore_user(target).await.map_err(err)
+    } else {
+        account.unignore_user(target).await.map_err(err)
+    }
 }
 
 // ---------------------------------------------------------------------------

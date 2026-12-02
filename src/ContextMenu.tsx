@@ -23,6 +23,11 @@ export function openContextMenu(e: MouseEvent, items: MenuItem[]) {
   setOpen({ items, x: e.clientX, y: e.clientY });
 }
 
+/** Same, at a position: for menus whose items were not known at the click. */
+export function openContextMenuAt(x: number, y: number, items: MenuItem[]) {
+  if (items.some((i) => i !== "separator")) setOpen({ items, x, y });
+}
+
 /** Mount once: draws the menu opened by `openContextMenu`. */
 export default function ContextMenu() {
   let menu: HTMLDivElement | undefined;

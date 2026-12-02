@@ -22,6 +22,7 @@ import { userName } from "./lib/people";
 import { frequentEmoji } from "./lib/emoji";
 import { LinkPreviewCard } from "./LinkPreview";
 import { openContextMenu, type MenuItem } from "./ContextMenu";
+import { openUserMenu } from "./UserActions";
 import ReportDialog from "./ReportDialog";
 import { FORWARDABLE_KINDS, openForward } from "./Forward";
 import { copyText, messageLink } from "./lib/share";
@@ -352,6 +353,11 @@ export default function Message(props: {
     !!ev().event_id &&
     !["redacted", "utd", "state"].includes(kind());
 
+  const userSubject = () => ({
+    userId: ev().sender,
+    roomId: props.actions.roomId,
+    name: ev().sender_name ?? undefined,
+  });
   const isPinned = () => !!ev().event_id && props.actions.pinned().includes(ev().event_id!);
   const canPin = () =>
     props.actions.permissions().can_pin &&
@@ -441,6 +447,10 @@ export default function Message(props: {
               class="avatar message-avatar user-link"
               style={{ background: avatarColor(ev().sender) }}
               title={ev().sender}
+              onContextMenu={(e) => {
+                e.stopPropagation();
+                openUserMenu(e, userSubject());
+              }}
               onClick={(e) =>
                 props.actions.onOpenProfile(ev().sender, e.currentTarget)
               }
@@ -456,6 +466,10 @@ export default function Message(props: {
                 <button
                   class="sender user-link"
                   title={ev().sender}
+                  onContextMenu={(e) => {
+                    e.stopPropagation();
+                    openUserMenu(e, userSubject());
+                  }}
                   onClick={(e) =>
                     props.actions.onOpenProfile(ev().sender, e.currentTarget)
                   }

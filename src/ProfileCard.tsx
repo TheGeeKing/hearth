@@ -1,8 +1,9 @@
-import { createResource, createSignal, onCleanup, onMount, Show } from "solid-js";
-import { getUserProfile, mediaUrl, startDm } from "./lib/api";
+import { createResource, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { getUserProfile, mediaUrl, setUserRank, userPermissions } from "./lib/api";
 import { avatarColor, initials } from "./lib/format";
 import { closeProfile, localpart, notes, saveUserNote, type ProfileTarget } from "./lib/people";
 import { useAction } from "./ui";
+import { userMenuItems } from "./UserActions";
 
 const CARD_WIDTH = 300;
 const MARGIN = 8;
@@ -18,12 +19,15 @@ export default function ProfileCard(props: {
 }) {
   const userId = props.target.userId;
   const [profile] = createResource(() => getUserProfile(userId, props.target.roomId));
+  const roomId = props.target.roomId;
+  const [perms, { refetch: refetchPerms }] = createResource(async () =>
+    roomId ? userPermissions(roomId, userId).catch(() => null) : null,
+  );
   const saved = () => notes[userId] ?? {};
   const [alias, setAlias] = createSignal(saved().alias ?? "");
   const [note, setNote] = createSignal(saved().note ?? "");
   const save = useAction();
-  const dm = useAction();
-  const isMe = userId === props.ownUserId;
+  const rank = useAction();
   let card!: HTMLDivElement;
 
   const displayName = () => profile()?.display_name ?? localpart(userId);
@@ -55,13 +59,19 @@ export default function ProfileCard(props: {
     if (dirty()) await save.run(() => saveUserNote(userId, alias(), note()));
   }
 
-  async function message() {
-    const roomId = await dm.run(() => startDm(userId));
-    if (roomId) {
-      closeProfile();
-      props.onOpenRoom(roomId);
-    }
+  async function changeRank(value: number) {
+    await rank.run(() => setUserRank(roomId!, userId, value));
+    refetchPerms();
   }
+
+  const RANK_NAMES: Record<number, string> = { 0: "Default", 50: "Moderator", 100: "Admin" };
+  /** Levels offered: the ones we may give, plus the current one. */
+  const rankOptions = () => {
+    const p = perms();
+    if (!p || p.assignable_ranks.length === 0) return [];
+    const levels = new Set([...p.assignable_ranks, ...(p.rank === null ? [] : [p.rank])]);
+    return [...levels].sort((a, b) => a - b);
+  };
 
   return (
     <div
@@ -114,15 +124,39 @@ export default function ProfileCard(props: {
               onBlur={saveNotes}
             />
           </label>
-          <Show when={save.error() || dm.error()}>
-            <p class="error small">{save.error() || dm.error()}</p>
+          <Show when={save.error() || rank.error()}>
+            <p class="error small">{save.error() || rank.error()}</p>
           </Show>
 
-          <Show when={!isMe}>
-            <button class="profile-message" onClick={message} disabled={dm.busy()}>
-              {dm.busy() ? "Opening…" : "Message"}
-            </button>
+          <Show when={rankOptions().length > 0}>
+            <label class="profile-field">
+              <span class="profile-label">Rank</span>
+              <select
+                disabled={rank.busy()}
+                value={String(perms()?.rank ?? 0)}
+                onChange={(e) => changeRank(Number(e.currentTarget.value))}
+              >
+                <For each={rankOptions()}>
+                  {(level) => <option value={String(level)}>{RANK_NAMES[level] ?? `Custom (${level})`}</option>}
+                </For>
+              </select>
+            </label>
           </Show>
+
+          <div class="profile-actions context-menu">
+            <For each={userMenuItems({ userId, roomId, name: displayName() }, perms() ?? null)}>
+              {(item) =>
+                item === "separator" ? (
+                  <div class="context-menu-separator" role="separator" />
+                ) : (
+                  <button class="context-menu-item" classList={{ danger: item.danger }} onClick={item.onClick}>
+                    <span class="context-menu-icon">{item.icon?.()}</span>
+                    {item.label}
+                  </button>
+                )
+              }
+            </For>
+          </div>
         </div>
       </div>
     </div>

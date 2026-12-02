@@ -338,6 +338,28 @@ export const searchPublicRooms = (query: string, server: string | null, since: s
   invoke<DirectoryPage>("search_public_rooms", { query, server, since });
 /** Resolves to the room ID of the (new or existing) DM. */
 export const startDm = (userId: string) => invoke<string>("start_dm", { userId });
+/** What we may do about a person in a room. */
+export type UserPermissions = {
+  /** Their power level; null for a room creator. */
+  rank: number | null;
+  can_kick: boolean;
+  can_ban: boolean;
+  /** Power levels we may give them (empty: their rank is not ours to change). */
+  assignable_ranks: number[];
+  /** We ignore them: their messages are hidden from us. */
+  ignored: boolean;
+};
+
+export const userPermissions = (roomId: string, userId: string) =>
+  invoke<UserPermissions>("user_permissions", { roomId, userId });
+export const setUserRank = (roomId: string, userId: string, rank: number) =>
+  invoke<void>("set_user_rank", { roomId, userId, rank });
+export const kickUser = (roomId: string, userId: string, reason: string | null = null) =>
+  invoke<void>("kick_user", { roomId, userId, reason });
+export const banUser = (roomId: string, userId: string, reason: string | null = null) =>
+  invoke<void>("ban_user", { roomId, userId, reason });
+export const setUserIgnored = (userId: string, ignored: boolean) =>
+  invoke<void>("set_user_ignored", { userId, ignored });
 export const createRoom = (opts: {
   name: string;
   topic: string | null;
