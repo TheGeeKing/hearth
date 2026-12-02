@@ -22,9 +22,10 @@ use tokio::sync::Mutex;
 use crate::session::{self, StoredAuth, StoredSession};
 
 /// Name shown on the consent screen and in the user's device list.
-const CLIENT_NAME: &str = "Matrix Client (Tauri)";
-/// Home page advertised to the OAuth server during client registration.
-const CLIENT_URI: &str = "https://github.com/matrix-org/matrix-rust-sdk";
+const CLIENT_NAME: &str = "Hearth";
+/// Home page advertised to the OAuth server during client registration, shown
+/// on the consent screen so users can tell which app they are authorizing.
+const CLIENT_URI: &str = "https://github.com/TheGeeKing/hearth";
 /// How long we wait for the user to finish signing in in the browser.
 const OAUTH_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
