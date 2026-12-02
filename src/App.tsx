@@ -1,9 +1,9 @@
-import { createSignal, Match, onCleanup, onMount, Switch } from "solid-js";
+import { createSignal, Match, Show, onCleanup, onMount, Switch } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
 import Chat from "./Chat";
 import Login from "./Login";
 import UpdateBanner from "./UpdateBanner";
-import { logout, restoreSession, type UserInfo } from "./lib/api";
+import { logout, restoreSession, switchAccount, type UserInfo } from "./lib/api";
 import { checkForUpdate } from "./lib/updater";
 // Bundled colour emoji, so emoji the OS font lacks still render.
 import "@fontsource/noto-color-emoji/emoji.css";
@@ -16,6 +16,10 @@ type Screen =
 
 function App() {
   const [screen, setScreen] = createSignal<Screen>({ kind: "loading" });
+  // Signing in to another account while keeping the current one open.
+  const [adding, setAdding] = createSignal(false);
+  // A problem worth showing while the app stays signed in.
+  const [notice, setNotice] = createSignal("");
   // Narrowed accessors so <Match> can hand typed values to its children.
   const signedOut = () => {
     const s = screen();
@@ -27,9 +31,19 @@ function App() {
   };
 
   onMount(async () => {
-    const unlisten = await listen("session-expired", () =>
-      setScreen({ kind: "signed-out", notice: "Your session has ended. Please sign in again." }),
-    );
+    const unlisten = await listen("session-expired", async () => {
+      // Drop the dead account (so it can be added again), then fall back to another one.
+      const ended = "Your session has ended. Please sign in again.";
+      setAdding(false);
+      await logout().catch(() => {});
+      const next = await restoreSession().catch(() => null);
+      if (next) {
+        setScreen({ kind: "signed-in", user: next });
+        setNotice(ended);
+      } else {
+        setScreen({ kind: "signed-out", notice: ended });
+      }
+    });
     onCleanup(unlisten);
 
     // Release builds only: the dev server has no signed update feed.
@@ -47,12 +61,27 @@ function App() {
     }
   });
 
+  /** Sign out of the current account; another signed-in account takes over. */
   async function signOut() {
     try {
       await logout();
-      setScreen({ kind: "signed-out" });
+      const next = await restoreSession();
+      setScreen(next ? { kind: "signed-in", user: next } : { kind: "signed-out" });
     } catch (e) {
       setScreen({ kind: "signed-out", notice: `Sign-out problem: ${e}` });
+    }
+  }
+
+  async function switchTo(accountId: string) {
+    setNotice("");
+    setScreen({ kind: "loading" });
+    try {
+      setScreen({ kind: "signed-in", user: await switchAccount(accountId) });
+    } catch (e) {
+      // The previous account stays the saved one: reopen it.
+      const back = await restoreSession().catch(() => null);
+      setScreen(back ? { kind: "signed-in", user: back } : { kind: "signed-out" });
+      setNotice(`Could not switch account: ${e}`);
     }
   }
 
@@ -69,9 +98,38 @@ function App() {
         {(s) => <Login notice={s().notice} onSignedIn={(user) => setScreen({ kind: "signed-in", user })} />}
       </Match>
       <Match when={signedInUser()}>
-        {(user) => <Chat user={user()} onSignOut={signOut} />}
+        {(user) => (
+          // Keyed by account: switching starts a fresh Chat with no leftover state.
+          <Show when={user().account_id} keyed>
+            {(_accountId) => (
+              <Chat
+                user={user()}
+                onSignOut={signOut}
+                onSwitchAccount={switchTo}
+                onAddAccount={() => setAdding(true)}
+              />
+            )}
+          </Show>
+        )}
       </Match>
     </Switch>
+    <Show when={adding()}>
+      <div class="login-overlay">
+        <Login
+          onCancel={() => setAdding(false)}
+          onSignedIn={(user) => {
+            setAdding(false);
+            setNotice("");
+            setScreen({ kind: "signed-in", user });
+          }}
+        />
+      </div>
+    </Show>
+    <Show when={notice()}>
+      <p class="notice app-notice" onClick={() => setNotice("")} title="Dismiss">
+        {notice()}
+      </p>
+    </Show>
     </>
   );
 }

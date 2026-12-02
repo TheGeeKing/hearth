@@ -7,7 +7,12 @@ import {
   type UserInfo,
 } from "./lib/api";
 
-export default function Login(props: { onSignedIn: (user: UserInfo) => void; notice?: string }) {
+export default function Login(props: {
+  onSignedIn: (user: UserInfo) => void;
+  notice?: string;
+  /** Set when adding an account to an existing session: shows a way back. */
+  onCancel?: () => void;
+}) {
   const [server, setServer] = createSignal("matrix.org");
   const [info, setInfo] = createSignal<HomeserverInfo | null>(null);
   const [usePassword, setUsePassword] = createSignal(false);
@@ -56,6 +61,11 @@ export default function Login(props: { onSignedIn: (user: UserInfo) => void; not
     <main class="container">
       <h1>Hearth</h1>
       <p class="muted tagline">A warm place to gather on Matrix.</p>
+      <Show when={props.onCancel}>
+        <button class="link" onClick={props.onCancel} disabled={!!busy()}>
+          ← Back to your account
+        </button>
+      </Show>
       <Show when={props.notice}>
         <p class="notice">{props.notice}</p>
       </Show>

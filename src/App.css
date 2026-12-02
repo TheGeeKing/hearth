@@ -1435,3 +1435,11 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
   font-weight: 600;
 }
 .thread-divider::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
+
+/* Adding an account: the sign-in form covers the app until it is done or cancelled. */
+.login-overlay { position: fixed; inset: 0; z-index: 1000; overflow: auto; background: var(--surface); }
+.app-notice {
+  position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 1100;
+  max-width: min(520px, 90vw); margin: 0; padding: 8px 14px; cursor: pointer;
+  background: var(--floating); border-radius: 6px; box-shadow: var(--shadow);
+}

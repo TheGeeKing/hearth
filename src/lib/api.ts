@@ -8,6 +8,8 @@ export type HomeserverInfo = {
 };
 
 export type UserInfo = {
+  /** Local ID of the account (not the Matrix user ID). */
+  account_id: string;
   user_id: string;
   device_id: string;
   homeserver: string;
@@ -24,6 +26,18 @@ export const loginOAuth = (server: string) => invoke<UserInfo>("login_oauth", { 
 export const restoreSession = () => invoke<UserInfo | null>("restore_session");
 
 export const logout = () => invoke<void>("logout");
+
+export type AccountInfo = {
+  account_id: string;
+  user_id: string;
+  active: boolean;
+};
+
+export const listAccounts = () => invoke<AccountInfo[]>("list_accounts");
+
+/** Makes another signed-in account the active one (stops the current one). */
+export const switchAccount = (accountId: string) =>
+  invoke<UserInfo>("switch_account", { accountId });
 
 // --- Rooms and timelines (src-tauri/src/rooms.rs) ---
 

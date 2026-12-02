@@ -36,9 +36,11 @@ import {
   startSync,
   type EncryptionStatus,
   type RoomSummary,
+  type AccountInfo,
   type UserInfo,
   type Verification,
   getUserProfile,
+  listAccounts,
   mediaUrl,
   setTrayUnread,
 } from "./lib/api";
@@ -53,7 +55,12 @@ import {
   type RoomDialog,
 } from "./Rooms";
 
-export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
+export default function Chat(props: {
+  user: UserInfo;
+  onSignOut: () => void;
+  onSwitchAccount: (accountId: string) => void;
+  onAddAccount: () => void;
+}) {
   const [rooms, setRooms] = createStore<RoomSummary[]>([]);
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
   const [error, setError] = createSignal("");
@@ -221,6 +228,36 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
   });
   onCleanup(() => setTrayUnread(0).catch(() => {}));
 
+  /** The account switcher, opened above the user panel. */
+  async function openAccountMenu(anchor: HTMLElement) {
+    let accounts: AccountInfo[] = [];
+    try {
+      accounts = await listAccounts();
+    } catch (e) {
+      console.warn("could not list accounts", e);
+    }
+    const items: MenuItem[] = [
+      { heading: "Accounts" },
+      ...accounts.map((a): MenuItem => ({
+        label: a.active ? `${a.user_id} (current)` : a.user_id,
+        onClick: () => {
+          if (!a.active) props.onSwitchAccount(a.account_id);
+        },
+      })),
+      "separator",
+      { label: "Add account", icon: () => <PlusIcon size={16} />, onClick: props.onAddAccount },
+      {
+        label: "Sign out of this account",
+        icon: () => <LogOutIcon size={16} />,
+        danger: true,
+        onClick: props.onSignOut,
+      },
+    ];
+    const rect = anchor.getBoundingClientRect();
+    // Rough height (rows ~34px) so the menu sits above the panel, not over it.
+    openContextMenuAt(rect.left, rect.top - (items.length * 34 + 16), items);
+  }
+
   configureUserActions({ ownUserId: props.user.user_id, onOpenRoom: openRoom });
 
   const [ownAvatar, setOwnAvatar] = createSignal<string | null>(null);
@@ -368,15 +405,16 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
               {(src) => <img class="avatar-fill" src={mediaUrl(src(), { thumb: 32 })} alt="" />}
             </Show>
           </button>
-          <span class="user-panel-text" title={`${props.user.user_id} (${props.user.device_id})`}>
+          <button
+            class="user-panel-text user-link"
+            title="Switch account"
+            onClick={(e) => void openAccountMenu(e.currentTarget)}
+          >
             <strong>{localpart(props.user.user_id)}</strong>
             <span class="muted small">{props.user.user_id}</span>
-          </span>
+          </button>
           <button class="icon-button" title="Settings" onClick={() => setSettingsOpen(true)}>
             <GearIcon size={18} />
-          </button>
-          <button class="icon-button" title="Sign out" onClick={props.onSignOut}>
-            <LogOutIcon size={18} />
           </button>
         </footer>
       </aside>
