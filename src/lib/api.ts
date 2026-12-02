@@ -402,3 +402,17 @@ export type RoomMember = { user_id: string; display_name: string | null; avatar:
 /** Joined members, and whether we may ping the room with `@room`. */
 export const listRoomMembers = (roomId: string) =>
   invoke<{ members: RoomMember[]; can_mention_room: boolean }>("list_room_members", { roomId });
+
+export type LinkPreview = {
+  title: string | null;
+  description: string | null;
+  site: string | null;
+  /** JSON-encoded MediaSource of the preview image (see `mediaUrl`). */
+  image: string | null;
+  image_width: number | null;
+  image_height: number | null;
+};
+
+/** Open Graph preview of `url`, fetched by the homeserver; null when it has none. */
+export const linkPreview = (url: string) =>
+  invoke<LinkPreview | null>("link_preview", { url });

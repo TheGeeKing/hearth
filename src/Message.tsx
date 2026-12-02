@@ -1,4 +1,5 @@
 import { createSignal, For, Match, Show, Switch } from "solid-js";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   canThumbnail,
   mediaUrl,
@@ -16,6 +17,7 @@ import {
 } from "./lib/format";
 import { userName } from "./lib/people";
 import { frequentEmoji } from "./lib/emoji";
+import { LinkPreviewCard } from "./LinkPreview";
 import { PencilIcon, ReplyIcon, SmileIcon, TrashIcon } from "./icons";
 
 export type MessageActions = {
@@ -62,6 +64,36 @@ function splitMentions(body: string, mentions: EventItem["mentions"]): Piece[] {
   return out;
 }
 
+const URL_RE = /https?:\/\/[^\s<>"]+/g;
+
+/** Split plain text into text and http(s) links, leaving trailing punctuation out of the link. */
+function splitLinks(text: string): (string | { url: string })[] {
+  const out: (string | { url: string })[] = [];
+  let last = 0;
+  for (const m of text.matchAll(URL_RE)) {
+    let url = m[0];
+    // Sentence punctuation, and a closing bracket with no opening one inside the link.
+    for (;;) {
+      const c = url[url.length - 1];
+      if (/[.,;:!?'"]/.test(c) || (c === ")" && !url.includes("("))) {
+        url = url.slice(0, -1);
+      } else break;
+    }
+    if (url.length <= "https://".length) continue;
+    if (m.index > last) out.push(text.slice(last, m.index));
+    out.push({ url });
+    last = m.index + url.length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+/** The first few distinct links of a message, the ones that get a preview card. */
+function firstLinks(body: string): string[] {
+  const urls = splitLinks(body).flatMap((p) => (typeof p === "string" ? [] : [p.url]));
+  return [...new Set(urls)].slice(0, 2);
+}
+
 /** The message text; tagged people show as clickable pills, as the viewer names them. */
 function MessageText(props: {
   body: string;
@@ -72,7 +104,24 @@ function MessageText(props: {
     <For each={splitMentions(props.body, props.mentions)}>
       {(piece) =>
         typeof piece === "string" ? (
-          piece
+          <For each={splitLinks(piece)}>
+            {(part) =>
+              typeof part === "string" ? (
+                part
+              ) : (
+                <a
+                  href={part.url}
+                  title={part.url}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    openUrl(part.url).catch(() => {});
+                  }}
+                >
+                  {part.url}
+                </a>
+              )
+            }
+          </For>
         ) : (
           <button
             type="button"
@@ -331,6 +380,11 @@ export default function Message(props: {
                     <span class="muted small"> (edited)</span>
                   </Show>
                 </div>
+              </Show>
+              <Show when={kind() === "text" && ev().content.body}>
+                <For each={firstLinks(ev().content.body)}>
+                  {(url) => <LinkPreviewCard url={url} eventKey={ev().id} />}
+                </For>
               </Show>
               <Show when={ev().send_state === "failed"}>
                 <span class="error small">Not sent</span>
