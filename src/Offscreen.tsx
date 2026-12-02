@@ -10,6 +10,9 @@ const SETTLE_MS = 6000;
 /** Last measured size of each row, so a remounted row never starts smaller. */
 const knownSizes = new Map<string, { width: number; height: number }>();
 
+/** A remembered height only holds at the width it was measured at. */
+const sameWidth = (a: number, b: number) => Math.abs(a - b) <= 1;
+
 type Listener = (near: boolean) => void;
 
 /** One observer per scroll container, shared by every gated element in it. */
@@ -59,12 +62,27 @@ export function Offscreen(props: { children: JSX.Element; class?: string; id?: s
   let timer: number | undefined;
   let settleTimer: number | undefined;
 
+  /** Width the row has right now, from its container (the box may be pinned). */
+  const availableWidth = () => box.parentElement?.clientWidth ?? 0;
+
   onMount(() => {
+    // Text wraps differently at another width (window resized, sidebar moved):
+    // a height measured back then would leave blank space or cut the row.
+    if (known && !sameWidth(known.width, availableWidth())) {
+      knownSizes.delete(props.id!);
+      setSize(null);
+      setFloor(null);
+    }
     if (floor() !== null) settleTimer = window.setTimeout(() => setFloor(null), SETTLE_MS);
     const stop = observe(box, (isNear) => {
       clearTimeout(timer);
       timer = undefined;
       if (isNear) {
+        if (!near() && size() && !sameWidth(size()!.width, availableWidth())) {
+          // Pinned at a width that no longer applies: let the row size itself.
+          setSize(null);
+          if (props.id) knownSizes.delete(props.id);
+        }
         if (!near() && size()) {
           setFloor(size()!.height);
           clearTimeout(settleTimer);
@@ -75,6 +93,13 @@ export function Offscreen(props: { children: JSX.Element; class?: string; id?: s
       }
       timer = window.setTimeout(() => {
         timer = undefined;
+        // A minimized or tray-hidden window has no real layout: everything
+        // looks out of range and text wraps at a tiny width. Unloading then
+        // would pin rows to nonsense heights, so wait until it is shown again.
+        const root = box.closest(".timeline-scroll");
+        if (document.visibilityState !== "visible" || !root || root.clientWidth < 100 || root.clientHeight < 100) {
+          return;
+        }
         const rect = box.getBoundingClientRect();
         if (rect.height > 0) {
           const measured = { width: rect.width, height: rect.height };
