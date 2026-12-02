@@ -1162,7 +1162,8 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 .settings-nav-item { display: block; width: 100%; margin-bottom: 2px; padding: 6px 10px; border: none; border-radius: 4px; background: none; color: var(--text-muted); font: inherit; font-weight: 500; text-align: left; cursor: pointer; }
 .settings-nav-item:hover { background: var(--hover); color: var(--text); }
 .settings-nav-item.active { background: var(--selected); color: var(--text-strong); }
-.settings-nav-item.danger { color: var(--danger); }
+.settings-nav-item.danger { background: none; color: var(--danger); }
+.settings-nav-item.danger:hover:not(:disabled) { background: var(--hover); color: var(--danger); }
 .settings-nav-separator { height: 1px; margin: 8px 10px; background: var(--border); }
 .settings-content { flex: 1 1 800px; position: relative; overflow-y: auto; }
 .settings-content-inner { max-width: 740px; padding: 60px 40px 80px; box-sizing: border-box; }
