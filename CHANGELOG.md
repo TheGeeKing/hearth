@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.3.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.2.0...hearth-v1.3.0) (2026-12-02)
+
+
+### Features
+
+* **notifications:** mute rooms and spaces for a while or for good ([fee13a0](https://github.com/TheGeeKing/hearth/commit/fee13a0291e406aa1f4fbe2d2fa115eb512ad322))
+* **rooms:** right-click a room or space to mute it ([b86d8ff](https://github.com/TheGeeKing/hearth/commit/b86d8ffed29ebc7d7e29a1499ca0bfde430cdd50))
+
+
+### Bug Fixes
+
+* **timeline:** ignore row heights measured in a hidden or resized window ([545ec8c](https://github.com/TheGeeKing/hearth/commit/545ec8c4bc9b6bf3613cdc986b8450facb0e4069))
+* **timeline:** never move the first-unread anchor backwards ([9dbb315](https://github.com/TheGeeKing/hearth/commit/9dbb3156f56779a356c6faf5190dafa9a158be75))
+* **timeline:** show the new-messages line for messages missed while away ([eb8d0b3](https://github.com/TheGeeKing/hearth/commit/eb8d0b30b95ebbb5c138e4a45d2847973ed66f4b))
+
+
+### Performance Improvements
+
+* **mute:** look up muted rooms through a memoized set ([b1f31d2](https://github.com/TheGeeKing/hearth/commit/b1f31d2ed7694060be6da8f21d3215e369b40837))
+
 ## [1.2.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.1.0...hearth-v1.2.0) (2026-12-02)
 
 
