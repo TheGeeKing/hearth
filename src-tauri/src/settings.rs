@@ -5,7 +5,10 @@
 //! API keys are secrets: they go to the Windows Credential Manager and never
 //! reach the frontend, which only learns whether a key is set.
 
-use std::{collections::HashMap, path::PathBuf};
+use std::{
+    collections::{BTreeSet, HashMap},
+    path::PathBuf,
+};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -75,6 +78,8 @@ pub struct Settings {
     /// Rooms and spaces whose notifications are muted, with the time (ms since
     /// the Unix epoch) the mute ends. A far-future time means until unmuted.
     pub muted_rooms: HashMap<String, u64>,
+    /// People whose messages never raise a desktop notification.
+    pub muted_users: BTreeSet<String>,
 }
 
 pub fn now_ms() -> u64 {
@@ -100,6 +105,7 @@ impl Default for Settings {
         Self {
             notifications: true,
             muted_rooms: HashMap::new(),
+            muted_users: BTreeSet::new(),
             close_to_tray: true,
             gif_provider: GifProvider::default(),
             gif_send_mode: GifSendMode::default(),
@@ -249,6 +255,26 @@ pub fn set_room_mute(
     settings.muted_rooms.retain(|_, until| *until > now);
     save(&app, &settings).map_err(|e| format!("{e:#}"))?;
     Ok(settings.muted_rooms)
+}
+
+/// People muted from notifications.
+#[tauri::command]
+pub fn get_muted_users(app: AppHandle) -> BTreeSet<String> {
+    load(&app).muted_users
+}
+
+/// Stop (or resume) desktop notifications for messages from this person.
+/// Returns everyone muted.
+#[tauri::command]
+pub fn set_user_muted(app: AppHandle, user_id: String, muted: bool) -> CmdResult<BTreeSet<String>> {
+    let mut settings = load(&app);
+    if muted {
+        settings.muted_users.insert(user_id);
+    } else {
+        settings.muted_users.remove(&user_id);
+    }
+    save(&app, &settings).map_err(|e| format!("{e:#}"))?;
+    Ok(settings.muted_users)
 }
 
 /// Save a provider's API key after checking it works, or remove it (`None`).

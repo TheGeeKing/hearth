@@ -3,7 +3,7 @@ import { createStore } from "solid-js/store";
 import { listen } from "@tauri-apps/api/event";
 import RoomList, { RoomAvatar, isSpaceView, roomsInSpaces, spaceRoomIds, type View } from "./RoomList";
 import { prefs, setPref } from "./lib/prefs";
-import { isMutedNow, loadMutes, mutedRoomIds } from "./lib/mute";
+import { isMutedNow, loadMutedUsers, loadMutes, mutedRoomIds } from "./lib/mute";
 import RoomMenu, { roomMenuHandler } from "./RoomMenu";
 import ContextMenu from "./ContextMenu";
 import ForwardDialog from "./Forward";
@@ -210,6 +210,7 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
 
   onMount(async () => {
     loadMutes();
+    loadMutedUsers();
     getUserProfile(props.user.user_id, null)
       .then((p) => setOwnAvatar(p.avatar))
       .catch(() => {});

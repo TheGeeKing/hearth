@@ -397,6 +397,10 @@ export const updateDesktopSettings = (s: { notifications: boolean; closeToTray: 
   invoke<Settings>("update_desktop_settings", s);
 /** Muted rooms and spaces -> end of the mute (ms since the epoch). */
 export const getMutedRooms = () => invoke<Record<string, number>>("get_muted_rooms");
+/** People whose messages raise no desktop notification. */
+export const getMutedUsers = () => invoke<string[]>("get_muted_users");
+export const setUserMuted = (userId: string, muted: boolean) =>
+  invoke<string[]>("set_user_muted", { userId, muted });
 /** Mute until `until` (ms since the epoch), or unmute with null. */
 export const setRoomMute = (roomId: string, until: number | null) =>
   invoke<Record<string, number>>("set_room_mute", { roomId, until });

@@ -115,6 +115,8 @@ pub fn run() {
             settings::update_desktop_settings,
             settings::get_muted_rooms,
             settings::set_room_mute,
+            settings::get_muted_users,
+            settings::set_user_muted,
             tray::set_tray_unread,
             gifs::search_gifs,
             gifs::send_gif,

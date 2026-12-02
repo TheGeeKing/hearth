@@ -1,7 +1,7 @@
 // Muting rooms and spaces. The backend keeps the mutes and checks them before
 // showing a desktop notification; this mirrors them for the interface.
 import { createSignal } from "solid-js";
-import { getMutedRooms, setRoomMute, type RoomSummary } from "./api";
+import { getMutedRooms, getMutedUsers, setRoomMute, setUserMuted, type RoomSummary } from "./api";
 
 /** "Until unmuted": a time so far away it never comes, within JS's safe integer range. */
 export const MUTE_FOREVER = Number.MAX_SAFE_INTEGER;
@@ -29,6 +29,22 @@ export function loadMutes() {
   getMutedRooms()
     .then(setMutes)
     .catch((e) => console.warn("could not load muted rooms", e));
+}
+
+// --- People: no desktop notification for what they send -----------------------
+const [mutedUsers, setMutedUsers] = createSignal<string[]>([]);
+
+export function loadMutedUsers() {
+  getMutedUsers()
+    .then(setMutedUsers)
+    .catch((e) => console.warn("could not load muted users", e));
+}
+
+export const isUserMuted = (userId: string) => mutedUsers().includes(userId);
+
+export function muteUser(userId: string, muted: boolean) {
+  setMutedUsers(muted ? [...mutedUsers(), userId] : mutedUsers().filter((u) => u !== userId));
+  setUserMuted(userId, muted).then(setMutedUsers, (e) => console.warn("could not mute user", e));
 }
 
 /** Mute for `ms` milliseconds, for good with null. */

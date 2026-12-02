@@ -5,9 +5,10 @@ import { createSignal, Show } from "solid-js";
 import { banUser, kickUser, setUserIgnored, startDm, userPermissions, type UserPermissions } from "./lib/api";
 import { copyText, profileLink } from "./lib/share";
 import { requestMention } from "./lib/mentions";
+import { isUserMuted, muteUser } from "./lib/mute";
 import { closeProfile, localpart, notes } from "./lib/people";
 import { openContextMenuAt, type MenuItem } from "./ContextMenu";
-import { BanIcon, CopyAtIcon, DoorIcon, MessageIcon, ShareIcon } from "./icons";
+import { BanIcon, CopyAtIcon, DoorIcon, EyeOffIcon, MessageIcon, ShareIcon } from "./icons";
 import { Modal, useAction } from "./ui";
 
 type Config = { ownUserId: string; onOpenRoom: (roomId: string) => void };
@@ -73,6 +74,17 @@ export function userMenuItems(
     });
   }
   const risky: MenuItem[] = [];
+  if (!isMe) {
+    risky.push({
+      label: isUserMuted(userId) ? "Unmute notifications" : "Mute notifications",
+      icon: () => <EyeOffIcon size={18} />,
+      danger: !isUserMuted(userId),
+      onClick: () => {
+        muteUser(userId, !isUserMuted(userId));
+        after();
+      },
+    });
+  }
   if (roomId && perms?.can_kick) {
     risky.push({
       label: "Kick from room",

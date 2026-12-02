@@ -7,7 +7,7 @@
 //! honored as-is. Rooms and spaces muted from the app (for a while or for good)
 //! are kept in the local settings and checked here.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use matrix_sdk::{
     Client, Room,
@@ -80,7 +80,9 @@ async fn handle(app: AppHandle, notification: Notification, room: Room, client: 
         .user_id()
         .map(|id| id.to_string())
         .unwrap_or_default();
-    let Some((title, body)) = describe(&app, &me, &notification, &room).await else {
+    let Some((title, body)) =
+        describe(&app, &me, &notification, &room, &settings.muted_users).await
+    else {
         return;
     };
     if let Err(e) = app.notification().builder().title(title).body(body).show() {
@@ -99,6 +101,7 @@ async fn describe(
     me: &str,
     notification: &Notification,
     room: &Room,
+    muted_users: &BTreeSet<String>,
 ) -> Option<(String, String)> {
     match &notification.event {
         RawAnySyncOrStrippedTimelineEvent::Sync(raw) => {
@@ -108,6 +111,9 @@ async fn describe(
             else {
                 return None;
             };
+            if muted_users.contains(event.sender.as_str()) {
+                return None;
+            }
             let sender = display_name(app, me, room, &event.sender).await;
             let title = if room.direct_targets_length() > 0 {
                 sender
