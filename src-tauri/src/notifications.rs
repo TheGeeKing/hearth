@@ -76,7 +76,10 @@ async fn handle(app: AppHandle, notification: Notification, room: Room, client: 
         return;
     }
 
-    let me = client.user_id().map(|id| id.to_string()).unwrap_or_default();
+    let me = client
+        .user_id()
+        .map(|id| id.to_string())
+        .unwrap_or_default();
     let Some((title, body)) = describe(&app, &me, &notification, &room).await else {
         return;
     };
