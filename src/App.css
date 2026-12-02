@@ -324,6 +324,44 @@ a { color: var(--link); }
   border-radius: 0 4px 4px 0;
   background: var(--text-strong);
 }
+/* Muted rooms and spaces: dimmed, and they don't light up as unread. */
+.room-item.muted,
+.rail-item.muted .rail-button { opacity: 0.5; }
+
+.context-menu {
+  position: fixed;
+  z-index: 1000;
+  min-width: 200px;
+  max-width: 280px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--raised);
+  box-shadow: 0 0 0 1px var(--border), 0 8px 16px rgb(0 0 0 / 0.24);
+}
+.context-menu-title {
+  padding: 6px 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--text-muted);
+}
+.context-menu button {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  padding: 6px 8px;
+  border-radius: 2px;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  font-size: 14px;
+}
+.context-menu button:hover:not(:disabled) { background: var(--accent); color: #fff; }
+
 .room-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .channel-icon { display: grid; place-items: center; width: 24px; color: var(--channel); }
 

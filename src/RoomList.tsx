@@ -5,6 +5,8 @@ import { prefs } from "./lib/prefs";
 import { avatarColor, initials } from "./lib/format";
 import { HashIcon } from "./icons";
 import { roomName } from "./lib/people";
+import { isRoomMuted } from "./lib/mute";
+import { roomMenuHandler } from "./RoomMenu";
 
 /** "home" lists people, "rooms" lists group rooms, a space ID lists that space's rooms. */
 export type View = "home" | "rooms" | `!${string}`;
@@ -73,7 +75,8 @@ function Section(props: Props & { title: string; filter: (r: RoomSummary) => boo
       <h3 class="room-section">{props.title}</h3>
       <For each={rooms()}>
         {(room) => {
-          const unread = () => room.unread_notifications || (room.marked_unread ? 1 : 0);
+          const muted = () => isRoomMuted(props.rooms, room);
+          const unread = () => (muted() ? 0 : room.unread_notifications || (room.marked_unread ? 1 : 0));
           const usesAvatar = () => room.is_dm || room.is_invite;
           return (
             <button
@@ -82,8 +85,10 @@ function Section(props: Props & { title: string; filter: (r: RoomSummary) => boo
                 selected: props.selected === room.room_id,
                 unread: unread() > 0 || room.is_invite,
                 channel: !usesAvatar(),
+                muted: muted(),
               }}
               onClick={() => props.onSelect(room.room_id)}
+              onContextMenu={room.is_invite ? undefined : roomMenuHandler(room.room_id, roomName(room))}
               title={room.room_id}
             >
               <Show
@@ -97,7 +102,7 @@ function Section(props: Props & { title: string; filter: (r: RoomSummary) => boo
                 <RoomAvatar room={room} />
               </Show>
               <span class="room-name">{roomName(room)}</span>
-              <Show when={room.unread_mentions > 0 || (room.is_dm && room.unread_notifications > 0)}>
+              <Show when={!muted() && (room.unread_mentions > 0 || (room.is_dm && room.unread_notifications > 0))}>
                 <span class="badge mention">{room.unread_mentions || room.unread_notifications}</span>
               </Show>
             </button>

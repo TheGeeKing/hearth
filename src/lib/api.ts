@@ -312,6 +312,11 @@ export const updateSettings = (s: {
 }) => invoke<Settings>("update_settings", s);
 export const updateDesktopSettings = (s: { notifications: boolean; closeToTray: boolean }) =>
   invoke<Settings>("update_desktop_settings", s);
+/** Muted rooms and spaces -> end of the mute (ms since the epoch). */
+export const getMutedRooms = () => invoke<Record<string, number>>("get_muted_rooms");
+/** Mute until `until` (ms since the epoch), or unmute with null. */
+export const setRoomMute = (roomId: string, until: number | null) =>
+  invoke<Record<string, number>>("set_room_mute", { roomId, until });
 /** Unread total shown in the system tray icon's tooltip. */
 export const setTrayUnread = (count: number) => invoke<void>("set_tray_unread", { count });
 /** Checks the key with the provider before saving it; null removes it. */

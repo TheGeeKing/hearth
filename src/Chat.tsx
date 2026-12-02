@@ -3,6 +3,8 @@ import { createStore } from "solid-js/store";
 import { listen } from "@tauri-apps/api/event";
 import RoomList, { RoomAvatar, isSpaceView, roomsInSpaces, spaceRoomIds, type View } from "./RoomList";
 import { prefs } from "./lib/prefs";
+import { isMutedNow, isRoomMuted, loadMutes } from "./lib/mute";
+import RoomMenu, { roomMenuHandler } from "./RoomMenu";
 import {
   ChatIcon,
   CompassIcon,
@@ -83,7 +85,7 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
 
   /** Unread state of a rail entry: a count of mentions, a dot, or nothing. */
   function unreadIn(filter: (r: RoomSummary) => boolean) {
-    const matching = rooms.filter(filter);
+    const matching = rooms.filter((r) => filter(r) && !isRoomMuted(rooms, r));
     const mentions = matching.reduce((n, r) => n + r.unread_mentions, 0);
     if (mentions > 0) return mentions;
     return matching.some((r) => r.is_invite || r.unread_notifications > 0 || r.marked_unread);
@@ -92,7 +94,10 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
   // The tray icon's tooltip shows how many rooms and invites need attention.
   createEffect(() => {
     const count = rooms.filter(
-      (r) => !r.is_space && (r.is_invite || r.unread_notifications > 0 || r.marked_unread),
+      (r) =>
+        !r.is_space &&
+        !isRoomMuted(rooms, r) &&
+        (r.is_invite || r.unread_notifications > 0 || r.marked_unread),
     ).length;
     setTrayUnread(count).catch(() => {});
   });
@@ -101,6 +106,7 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
   const [ownAvatar, setOwnAvatar] = createSignal<string | null>(null);
 
   onMount(async () => {
+    loadMutes();
     getUserProfile(props.user.user_id, null)
       .then((p) => setOwnAvatar(p.avatar))
       .catch(() => {});
@@ -123,6 +129,7 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
 
   return (
     <div class="chat">
+      <RoomMenu />
       <nav class="rail" aria-label="Views">
         <RailButton
           label="Direct messages"
@@ -154,6 +161,8 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
                 label={space.name}
                 active={view() === space.room_id}
                 unread={unread()}
+                muted={isMutedNow(space.room_id)}
+                onContextMenu={roomMenuHandler(space.room_id, space.name)}
                 onClick={() => setView(space.room_id as View)}
               >
                 <RoomAvatar room={space} class="rail-avatar" />
@@ -321,11 +330,13 @@ function RailButton(props: {
   /** A number shows a mention badge; `true` shows the unread pill. */
   unread?: number | boolean;
   variant?: "action";
+  muted?: boolean;
+  onContextMenu?: (e: MouseEvent) => void;
   onClick: () => void;
   children: JSX.Element;
 }) {
   return (
-    <div class="rail-item" classList={{ active: props.active, unread: !!props.unread }}>
+    <div class="rail-item" classList={{ active: props.active, unread: !!props.unread, muted: props.muted }}>
       <button
         class="rail-button"
         classList={{ action: props.variant === "action" }}
@@ -333,6 +344,7 @@ function RailButton(props: {
         aria-label={props.label}
         aria-pressed={props.active}
         onClick={props.onClick}
+        onContextMenu={props.onContextMenu}
       >
         {props.children}
       </button>
