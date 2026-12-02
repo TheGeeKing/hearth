@@ -386,9 +386,32 @@ export default function Timeline(props: {
         if (paths.length > 0) report(sendFiles(roomId, paths, replyTo()?.event_id ?? null));
       }
     });
-    const onFocus = () => scheduleMarkRead();
+    // Leaving the window and coming back: draw the "New" line above whatever
+    // arrived in between, whatever the SDK's read marker says.
+    let awayAnchorId: string | null = null;
+    const lastEventId = () => {
+      for (let i = items().length - 1; i >= 0; i--) if (items()[i].type === "event") return items()[i].id;
+      return null;
+    };
+    const onBlur = () => {
+      if (awayAnchorId === null) awayAnchorId = lastEventId();
+    };
+    const onFocus = () => {
+      if (awayAnchorId !== null) {
+        const from = items().findIndex((i) => i.id === awayAnchorId);
+        const missed = from < 0 ? undefined : items().slice(from + 1).find(
+          (i) => i.type === "event" && !i.is_own && i.content.kind !== "state",
+        );
+        if (missed) setFirstUnreadId(missed.id);
+        awayAnchorId = null;
+      }
+      scheduleMarkRead();
+    };
+    if (!document.hasFocus()) onBlur();
+    window.addEventListener("blur", onBlur);
     window.addEventListener("focus", onFocus);
     onCleanup(() => {
+      window.removeEventListener("blur", onBlur);
       window.removeEventListener("focus", onFocus);
       unlistenTimeline();
       unlistenDrop();
