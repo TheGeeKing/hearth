@@ -161,6 +161,15 @@ export const editMessage = (
 export const deleteMessage = (roomId: string, itemRef: string, threadId: string | null = null) =>
   invoke<void>("delete_message", { roomId, itemRef, threadId });
 
+/** What we may do in a room (from its power levels). */
+export type RoomPermissions = {
+  /** Delete other people's messages. */
+  can_redact_others: boolean;
+};
+
+export const roomPermissions = (roomId: string) =>
+  invoke<RoomPermissions>("room_permissions", { roomId });
+
 export const toggleReaction = (
   roomId: string,
   itemRef: string,

@@ -5,6 +5,7 @@ import RoomList, { RoomAvatar, isSpaceView, roomsInSpaces, spaceRoomIds, type Vi
 import { prefs } from "./lib/prefs";
 import { isMutedNow, loadMutes, mutedRoomIds } from "./lib/mute";
 import RoomMenu, { roomMenuHandler } from "./RoomMenu";
+import ContextMenu from "./ContextMenu";
 import {
   ChatIcon,
   CompassIcon,
@@ -161,6 +162,7 @@ export default function Chat(props: { user: UserInfo; onSignOut: () => void }) {
   return (
     <div class="chat">
       <RoomMenu />
+      <ContextMenu />
       <nav class="rail" aria-label="Views">
         <RailButton
           label="Direct messages"

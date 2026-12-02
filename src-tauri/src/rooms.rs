@@ -705,6 +705,28 @@ pub async fn delete_message(
         .map_err(err)
 }
 
+/// What we may do in a room, from its power levels.
+#[derive(Serialize)]
+pub struct RoomPermissions {
+    /// We may delete other people's messages.
+    can_redact_others: bool,
+}
+
+#[tauri::command]
+pub async fn room_permissions(
+    auth: State<'_, AppState>,
+    room_id: String,
+) -> CmdResult<RoomPermissions> {
+    let client = current_client(&auth).await?;
+    let room_id = RoomId::parse(&room_id).map_err(err)?;
+    let room = client.get_room(&room_id).ok_or("Unknown room")?;
+    let me = client.user_id().ok_or("Not signed in")?;
+    let levels = room.power_levels().await.map_err(err)?;
+    Ok(RoomPermissions {
+        can_redact_others: levels.user_can_redact_event_of_other(me),
+    })
+}
+
 /// Add our reaction with this key, or remove it if already there.
 #[tauri::command]
 pub async fn toggle_reaction(

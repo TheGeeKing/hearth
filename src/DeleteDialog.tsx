@@ -1,5 +1,6 @@
 import { Show } from "solid-js";
 import { deleteMessage, type EventItem } from "./lib/api";
+import { displayName } from "./Message";
 import { Modal, useAction } from "./ui";
 
 export default function DeleteDialog(props: {
@@ -18,7 +19,11 @@ export default function DeleteDialog(props: {
 
   return (
     <Modal title="Delete message?" onClose={props.onClose}>
-      <p class="muted">It will be removed for everyone in the room.</p>
+      <p class="muted">
+        {props.event.is_own
+          ? "It will be removed for everyone in the room."
+          : `This message from ${displayName(props.event)} will be removed for everyone in the room.`}
+      </p>
       <Show when={error()}>
         <p class="error small">{error()}</p>
       </Show>

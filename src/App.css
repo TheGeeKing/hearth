@@ -361,6 +361,15 @@ a { color: var(--link); }
   font-size: 14px;
 }
 .context-menu button:hover:not(:disabled) { background: var(--accent); color: #fff; }
+.context-menu-separator { height: 1px; margin: 4px 0; background: var(--border); }
+.context-menu button.context-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.context-menu-icon { display: grid; place-items: center; width: 18px; flex-shrink: 0; }
+.context-menu button.context-menu-item.danger { color: var(--danger); }
+.context-menu button.context-menu-item.danger:hover:not(:disabled) { background: var(--danger); color: #fff; }
 
 .room-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .channel-icon { display: grid; place-items: center; width: 24px; color: var(--channel); }

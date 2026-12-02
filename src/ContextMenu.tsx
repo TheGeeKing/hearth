@@ -1,0 +1,88 @@
+// A right-click menu made of actions, opened with `openContextMenu`.
+import { createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
+import { Portal } from "solid-js/web";
+
+export type MenuItem =
+  | "separator"
+  | {
+      label: string;
+      icon?: () => JSX.Element;
+      /** Red: an action that removes or restricts something. */
+      danger?: boolean;
+      onClick: () => void;
+    };
+
+type Open = { items: MenuItem[]; x: number; y: number };
+
+const [open, setOpen] = createSignal<Open | null>(null);
+
+/** Show `items` at the pointer. Does nothing when the list has no action. */
+export function openContextMenu(e: MouseEvent, items: MenuItem[]) {
+  if (!items.some((i) => i !== "separator")) return;
+  e.preventDefault();
+  setOpen({ items, x: e.clientX, y: e.clientY });
+}
+
+/** Mount once: draws the menu opened by `openContextMenu`. */
+export default function ContextMenu() {
+  let menu: HTMLDivElement | undefined;
+  const close = () => setOpen(null);
+
+  onMount(() => {
+    const onDown = (e: Event) => {
+      if (!menu?.contains(e.target as Node)) close();
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    // Capture, so a right-click elsewhere closes this menu first.
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("blur", close);
+    window.addEventListener("resize", close);
+    onCleanup(() => {
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("blur", close);
+      window.removeEventListener("resize", close);
+    });
+  });
+
+  /** Keep the menu inside the window once it is measured. */
+  const place = (el: HTMLDivElement) => {
+    menu = el;
+    const o = open();
+    if (!o) return;
+    el.style.left = `${Math.max(4, Math.min(o.x, window.innerWidth - el.offsetWidth - 4))}px`;
+    el.style.top = `${Math.max(4, Math.min(o.y, window.innerHeight - el.offsetHeight - 4))}px`;
+  };
+
+  return (
+    <Show when={open()}>
+      {(o) => (
+        <Portal>
+          <div class="context-menu" role="menu" ref={place}>
+            <For each={o().items}>
+              {(item) =>
+                item === "separator" ? (
+                  <div class="context-menu-separator" role="separator" />
+                ) : (
+                  <button
+                    role="menuitem"
+                    class="context-menu-item"
+                    classList={{ danger: item.danger }}
+                    onClick={() => {
+                      close();
+                      item.onClick();
+                    }}
+                  >
+                    <span class="context-menu-icon">{item.icon?.()}</span>
+                    {item.label}
+                  </button>
+                )
+              }
+            </For>
+          </div>
+        </Portal>
+      )}
+    </Show>
+  );
+}

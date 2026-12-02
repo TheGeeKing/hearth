@@ -9,11 +9,13 @@ import {
   openMedia,
   openRoom,
   paginateBack,
+  roomPermissions,
   saveMedia,
   sendFiles,
   toggleReaction,
   type EventItem,
   type Media,
+  type RoomPermissions,
   type RoomSummary,
   type TimelineItem,
 } from "./lib/api";
@@ -93,6 +95,7 @@ export default function Timeline(props: {
   const [editing, setEditing] = createSignal<EventItem | null>(null);
   const [deleting, setDeleting] = createSignal<EventItem | null>(null);
   const [viewing, setViewing] = createSignal<Media | null>(null);
+  const [permissions, setPermissions] = createSignal<RoomPermissions>({ can_redact_others: false });
   const [dragging, setDragging] = createSignal(false);
   const [reactPicker, setReactPicker] = createSignal<{ ev: EventItem; anchor: DOMRect } | null>(null);
   let scroller!: HTMLDivElement;
@@ -429,6 +432,7 @@ export default function Timeline(props: {
   }
 
   const actions: MessageActions = {
+    permissions,
     onReply: (ev) => {
       setEditing(null);
       setReplyTo(ev);
@@ -506,6 +510,7 @@ export default function Timeline(props: {
   }
 
   onMount(async () => {
+    roomPermissions(roomId).then(setPermissions, () => {});
     const unlistenTimeline = await listen<TimelineUpdate>("timeline", (e) => {
       if (e.payload.room_id !== roomId) return;
       const old = items();

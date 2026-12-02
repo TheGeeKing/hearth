@@ -73,6 +73,7 @@ pub fn run() {
             rooms::mark_read,
             rooms::edit_message,
             rooms::delete_message,
+            rooms::room_permissions,
             rooms::toggle_reaction,
             media::save_media,
             media::open_media,

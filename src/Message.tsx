@@ -7,6 +7,7 @@ import {
   saveMedia,
   type EventItem,
   type Media,
+  type RoomPermissions,
 } from "./lib/api";
 import {
   avatarColor,
@@ -19,9 +20,12 @@ import {
 import { userName } from "./lib/people";
 import { frequentEmoji } from "./lib/emoji";
 import { LinkPreviewCard } from "./LinkPreview";
+import { openContextMenu, type MenuItem } from "./ContextMenu";
 import { PencilIcon, ReplyIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
 
 export type MessageActions = {
+  /** What we may do in the room. */
+  permissions: () => RoomPermissions;
   /** Absent inside a thread. */
   onReply?: (ev: EventItem) => void;
   onEdit: (ev: EventItem) => void;
@@ -323,13 +327,31 @@ export default function Message(props: {
   // The three most used emoji, refreshed whenever the pointer enters a message.
   const [quick, setQuick] = createSignal(frequentEmoji(3));
   const canDelete = () =>
-    ev().is_own && !["redacted", "state"].includes(kind()) && !!ev().item_ref;
+    !["redacted", "state"].includes(kind()) &&
+    !!ev().item_ref &&
+    (ev().is_own || (props.actions.permissions().can_redact_others && !!ev().event_id));
   const canReact = () =>
     !!ev().item_ref && !["redacted", "utd"].includes(kind());
   const canThread = () =>
     !!props.actions.onOpenThread &&
     !!ev().event_id &&
     !["redacted", "utd", "state"].includes(kind());
+
+  /** Right-click on the message: what can be done with it. */
+  function onContextMenu(e: MouseEvent) {
+    // Selected text keeps the webview's own menu (Copy).
+    if (window.getSelection()?.toString()) return;
+    const items: MenuItem[] = [];
+    if (canDelete() && props.actions.onDelete) {
+      items.push({
+        label: "Delete",
+        icon: () => <TrashIcon size={18} />,
+        danger: true,
+        onClick: () => props.actions.onDelete?.(ev()),
+      });
+    }
+    openContextMenu(e, items);
+  }
 
   return (
     <Show
@@ -340,6 +362,7 @@ export default function Message(props: {
         class="message"
         classList={{ "group-start": props.showSender, "mentions-me": ev().mentions_me }}
         onPointerEnter={() => setQuick(frequentEmoji(3))}
+        onContextMenu={onContextMenu}
       >
         <Show when={ev().in_reply_to}>
           {(reply) => (
