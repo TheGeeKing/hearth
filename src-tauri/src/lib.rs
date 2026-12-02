@@ -63,6 +63,8 @@ pub fn run() {
             auth::login_oauth,
             auth::restore_session,
             auth::logout,
+            auth::list_accounts,
+            auth::switch_account,
             rooms::start_sync,
             rooms::open_room,
             rooms::paginate_back,

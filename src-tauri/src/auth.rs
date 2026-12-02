@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use matrix_sdk::{
-    Client, SqliteStoreConfig,
+    Client, SessionChange, SqliteStoreConfig,
     authentication::oauth::{
         ClientRegistrationData,
         registration::{ApplicationType, ClientMetadata, Localized, OAuthGrantType},
@@ -12,7 +12,6 @@ use matrix_sdk::{
     reqwest::Url,
     ruma::{api::client::session::get_login_types::v3::LoginType, serde::Raw},
     utils::local_server::{LocalServerBuilder, LocalServerResponse},
-    {AuthSession, SessionChange},
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -29,10 +28,17 @@ const CLIENT_URI: &str = "https://github.com/TheGeeKing/hearth";
 /// How long we wait for the user to finish signing in in the browser.
 const OAUTH_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
-/// The logged-in client, shared by every command.
+/// The active account's client, shared by every command.
+///
+/// Several accounts can be signed in; the other ones are only stored (see
+/// `session`) until the user switches to them.
 #[derive(Default)]
 pub struct AppState {
     pub client: Mutex<Option<Client>>,
+    /// ID of the account `client` belongs to.
+    active_id: Mutex<Option<String>>,
+    /// Watches the active client for token refreshes and revocation.
+    watcher: Mutex<Option<tauri::async_runtime::JoinHandle<()>>>,
 }
 
 type CmdResult<T> = Result<T, String>;
@@ -55,15 +61,18 @@ pub struct HomeserverInfo {
 /// The signed-in account, as shown to the frontend.
 #[derive(Serialize)]
 pub struct UserInfo {
+    /// Local ID of the account (not the Matrix user ID).
+    pub account_id: String,
     pub user_id: String,
     pub device_id: String,
     pub homeserver: String,
 }
 
 impl UserInfo {
-    fn from_client(client: &Client) -> Option<Self> {
+    fn from_client(account_id: &str, client: &Client) -> Option<Self> {
         let meta = client.session_meta()?;
         Some(Self {
+            account_id: account_id.to_owned(),
             user_id: meta.user_id.to_string(),
             device_id: meta.device_id.to_string(),
             homeserver: client.homeserver().to_string(),
@@ -108,13 +117,16 @@ pub(crate) fn ensure_secure_input(input: &str) -> Result<(), String> {
     ensure_secure(&url)
 }
 
-/// Build a client backed by an encrypted SQLite store in the app data folder.
+fn app_data(app: &AppHandle) -> CmdResult<std::path::PathBuf> {
+    app.path().app_data_dir().map_err(err)
+}
+
+/// Build a client backed by an encrypted SQLite store in `store`.
 async fn build_client(
-    app: &AppHandle,
+    store: std::path::PathBuf,
     server: Server<'_>,
     passphrase: Option<&str>,
 ) -> anyhow::Result<Client> {
-    let store = session::store_dir(app.path().app_data_dir()?);
     let builder = match server {
         Server::UserInput(s) => Client::builder().server_name_or_homeserver_url(s.trim()),
         Server::Resolved(url) => Client::builder().homeserver_url(url),
@@ -140,50 +152,120 @@ async fn build_client(
         .await?)
 }
 
-/// Start a fresh login: wipe any previous local store (it belongs to another
-/// device/session) and build a client with a new store passphrase.
-async fn fresh_client(app: &AppHandle, server: &str) -> anyhow::Result<(Client, String)> {
-    // Before anything is wiped: an insecure server must not cost the old session.
-    ensure_secure_input(server).map_err(anyhow::Error::msg)?;
-    let store = session::store_dir(app.path().app_data_dir()?);
-    if store.exists() {
-        std::fs::remove_dir_all(&store)?;
-    }
-    session::clear()?;
-    let passphrase = session::new_passphrase();
-    let client = build_client(app, Server::UserInput(server), Some(&passphrase)).await?;
-    // .well-known discovery can point a secure name at an insecure server.
-    ensure_secure(&client.homeserver()).map_err(anyhow::Error::msg)?;
-    Ok((client, passphrase))
-}
-
-/// Persist the session, keep it fresh, and make the client available.
-async fn finish_sign_in(
-    app: &AppHandle,
-    state: &AppState,
+/// A client being signed in, with its own new account ID and store folder.
+/// Nothing is saved until sign-in succeeds; `discard` removes what it created.
+struct Fresh {
     client: Client,
     passphrase: String,
-) -> CmdResult<UserInfo> {
-    let auth = StoredAuth::from_client(&client).ok_or("login returned no session")?;
-    session::save(&StoredSession {
-        homeserver: client.homeserver().to_string(),
-        store_passphrase: passphrase,
-        auth,
-    })
-    .map_err(err)?;
-    activate(app, state, client).await
+    id: String,
+    store: std::path::PathBuf,
 }
 
-/// Watch for token refreshes / revocation and store the client in state.
-async fn activate(app: &AppHandle, state: &AppState, client: Client) -> CmdResult<UserInfo> {
+impl Fresh {
+    /// Abandon a failed sign-in: drop the client (closing its store) and delete the folder.
+    fn discard(self) {
+        drop(self.client);
+        let _ = std::fs::remove_dir_all(self.store);
+    }
+}
+
+/// Start signing in a new account. Other accounts and their data are untouched.
+async fn fresh_client(app: &AppHandle, server: &str) -> anyhow::Result<Fresh> {
+    ensure_secure_input(server).map_err(anyhow::Error::msg)?;
+    let data = app.path().app_data_dir()?;
+    session::migrate_legacy(&data)?;
+    let id = session::new_account_id();
+    let store = session::store_dir(&data, &id);
+    let passphrase = session::new_passphrase();
+    let client = build_client(store.clone(), Server::UserInput(server), Some(&passphrase)).await?;
+    let fresh = Fresh {
+        client,
+        passphrase,
+        id,
+        store,
+    };
+    // .well-known discovery can point a secure name at an insecure server.
+    if let Err(e) = ensure_secure(&fresh.client.homeserver()) {
+        fresh.discard();
+        return Err(anyhow::Error::msg(e));
+    }
+    Ok(fresh)
+}
+
+/// Persist the new account, make it the active one and make the client available.
+async fn finish_sign_in(app: &AppHandle, state: &AppState, fresh: Fresh) -> CmdResult<UserInfo> {
+    match register(&fresh) {
+        Ok(()) => {
+            let Fresh { client, id, .. } = fresh;
+            activate(app, state, id, client).await
+        }
+        Err(e) => {
+            // Don't leave a stray device behind on the server.
+            let _ = fresh.client.logout().await;
+            let _ = session::clear(&fresh.id);
+            fresh.discard();
+            Err(e)
+        }
+    }
+}
+
+/// Save the session and add the account to the index.
+fn register(fresh: &Fresh) -> CmdResult<()> {
+    let auth = StoredAuth::from_client(&fresh.client).ok_or("login returned no session")?;
+    let user_id = auth.user_id();
+    let mut index = session::load_index().map_err(err)?;
+    if index.find_user(&user_id).is_some() {
+        return Err(format!("{user_id} is already signed in."));
+    }
+    session::save(
+        &fresh.id,
+        &StoredSession {
+            homeserver: fresh.client.homeserver().to_string(),
+            store_passphrase: fresh.passphrase.clone(),
+            auth,
+        },
+    )
+    .map_err(err)?;
+    index.accounts.push(session::AccountMeta {
+        id: fresh.id.clone(),
+        user_id,
+    });
+    index.active = Some(fresh.id.clone());
+    session::save_index(&index).map_err(err)
+}
+
+/// Stop everything tied to the active account: sync, open rooms, verification
+/// and the token watcher. The client itself is dropped by the caller.
+async fn deactivate(app: &AppHandle, state: &AppState) {
+    app.state::<crate::rooms::ChatState>().shutdown().await;
+    app.state::<crate::crypto::CryptoState>().shutdown().await;
+    if let Some(watcher) = state.watcher.lock().await.take() {
+        watcher.abort();
+    }
+    *state.client.lock().await = None;
+    *state.active_id.lock().await = None;
+}
+
+/// Make `client` the active account: watch it for token refreshes / revocation
+/// and store it in state, replacing (and shutting down) any previous one.
+async fn activate(
+    app: &AppHandle,
+    state: &AppState,
+    id: String,
+    client: Client,
+) -> CmdResult<UserInfo> {
+    let info = UserInfo::from_client(&id, &client).ok_or("client has no session")?;
+    deactivate(app, state).await;
+
     let mut changes = client.subscribe_to_session_changes();
     let watched = client.clone();
     let app_handle = app.clone();
-    tauri::async_runtime::spawn(async move {
+    let watched_id = id.clone();
+    let watcher = tauri::async_runtime::spawn(async move {
         while let Ok(change) = changes.recv().await {
             match change {
                 SessionChange::TokensRefreshed => {
-                    if let Err(e) = session::update_tokens(&watched) {
+                    if let Err(e) = session::update_tokens(&watched_id, &watched) {
                         tracing::warn!("could not save refreshed tokens: {e:#}");
                     }
                 }
@@ -194,9 +276,29 @@ async fn activate(app: &AppHandle, state: &AppState, client: Client) -> CmdResul
         }
     });
 
-    let info = UserInfo::from_client(&client).ok_or("client has no session")?;
+    *state.watcher.lock().await = Some(watcher);
+    *state.active_id.lock().await = Some(id);
     *state.client.lock().await = Some(client);
     Ok(info)
+}
+
+/// Rebuild an account's client from its stored session and make it active.
+async fn open_account(app: &AppHandle, state: &AppState, id: &str) -> CmdResult<UserInfo> {
+    let stored = session::load(id)
+        .map_err(err)?
+        .ok_or("This account's session is missing. Sign in again.")?;
+    let client = build_client(
+        session::store_dir(&app_data(app)?, id),
+        Server::Resolved(&stored.homeserver),
+        Some(&stored.store_passphrase),
+    )
+    .await
+    .map_err(err)?;
+    client
+        .restore_session(stored.auth.into_auth_session())
+        .await
+        .map_err(|e| format!("Could not restore session: {e}"))?;
+    activate(app, state, id.to_owned(), client).await
 }
 
 /// Resolve a server name (e.g. "matrix.org") or URL and list how users can sign in.
@@ -245,15 +347,19 @@ pub async fn login_password(
     username: String,
     password: String,
 ) -> CmdResult<UserInfo> {
-    let (client, passphrase) = fresh_client(&app, &server).await.map_err(err)?;
-    client
+    let fresh = fresh_client(&app, &server).await.map_err(err)?;
+    let login = fresh
+        .client
         .matrix_auth()
         .login_username(username.trim(), &password)
         .initial_device_display_name(CLIENT_NAME)
         .send()
-        .await
-        .map_err(|e| format!("Login failed: {e}"))?;
-    finish_sign_in(&app, &state, client, passphrase).await
+        .await;
+    if let Err(e) = login {
+        fresh.discard();
+        return Err(format!("Login failed: {e}"));
+    }
+    finish_sign_in(&app, &state, fresh).await
 }
 
 pub(crate) fn client_metadata(redirect_uri: Url) -> anyhow::Result<ClientRegistrationData> {
@@ -280,7 +386,16 @@ pub async fn login_oauth(
     state: State<'_, AppState>,
     server: String,
 ) -> CmdResult<UserInfo> {
-    let (client, passphrase) = fresh_client(&app, &server).await.map_err(err)?;
+    let fresh = fresh_client(&app, &server).await.map_err(err)?;
+    if let Err(e) = oauth_flow(&app, &fresh.client).await {
+        fresh.discard();
+        return Err(e);
+    }
+    finish_sign_in(&app, &state, fresh).await
+}
+
+/// The browser round trip of an OAuth sign-in.
+async fn oauth_flow(app: &AppHandle, client: &Client) -> CmdResult<()> {
     let oauth = client.oauth();
 
     let (redirect_uri, redirect) = LocalServerBuilder::new()
@@ -315,58 +430,99 @@ pub async fn login_oauth(
     oauth
         .finish_login(query.into())
         .await
-        .map_err(|e| format!("Sign-in failed: {e}"))?;
-    finish_sign_in(&app, &state, client, passphrase).await
+        .map_err(|e| format!("Sign-in failed: {e}"))
 }
 
-/// Called at startup: rebuild the client from the stored session, if any.
+/// Called at startup: rebuild the active account's client from its stored session, if any.
 #[tauri::command]
 pub async fn restore_session(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CmdResult<Option<UserInfo>> {
-    if let Some(client) = state.client.lock().await.as_ref() {
-        return Ok(UserInfo::from_client(client));
+    if let (Some(client), Some(id)) = (
+        state.client.lock().await.as_ref(),
+        state.active_id.lock().await.as_ref(),
+    ) {
+        return Ok(UserInfo::from_client(id, client));
     }
-    let Some(stored) = session::load().map_err(err)? else {
+    session::migrate_legacy(&app_data(&app)?).map_err(err)?;
+    let Some(id) = session::load_index().map_err(err)?.active_id() else {
         return Ok(None);
     };
-
-    let client = build_client(
-        &app,
-        Server::Resolved(&stored.homeserver),
-        Some(&stored.store_passphrase),
-    )
-    .await
-    .map_err(err)?;
-    let auth: AuthSession = stored.auth.into_auth_session();
-    client
-        .restore_session(auth)
-        .await
-        .map_err(|e| format!("Could not restore session: {e}"))?;
-    activate(&app, &state, client).await.map(Some)
+    open_account(&app, &state, &id).await.map(Some)
 }
 
-/// Sign out on the server, then forget the session and local data.
+/// An account the user is signed in to.
+#[derive(Serialize)]
+pub struct AccountInfo {
+    pub account_id: String,
+    pub user_id: String,
+    pub active: bool,
+}
+
+/// Every signed-in account, in the order they were added.
 #[tauri::command]
-pub async fn logout(
+pub async fn list_accounts(state: State<'_, AppState>) -> CmdResult<Vec<AccountInfo>> {
+    let index = session::load_index().map_err(err)?;
+    let active = state.active_id.lock().await.clone();
+    Ok(index
+        .accounts
+        .into_iter()
+        .map(|a| AccountInfo {
+            active: active.as_deref() == Some(a.id.as_str()),
+            account_id: a.id,
+            user_id: a.user_id,
+        })
+        .collect())
+}
+
+/// Make another signed-in account the active one.
+#[tauri::command]
+pub async fn switch_account(
     app: AppHandle,
     state: State<'_, AppState>,
-    chat: State<'_, crate::rooms::ChatState>,
-    crypto: State<'_, crate::crypto::CryptoState>,
-) -> CmdResult<()> {
-    chat.shutdown().await;
-    crypto.shutdown().await;
-    if let Some(client) = state.client.lock().await.take() {
+    account_id: String,
+) -> CmdResult<UserInfo> {
+    let mut index = session::load_index().map_err(err)?;
+    if !index.accounts.iter().any(|a| a.id == account_id) {
+        return Err("Unknown account".into());
+    }
+    if state.active_id.lock().await.as_deref() == Some(account_id.as_str())
+        && let Some(client) = state.client.lock().await.as_ref()
+    {
+        return UserInfo::from_client(&account_id, client).ok_or_else(|| "no session".into());
+    }
+    // Close the current account first: two clients must never share a store,
+    // and only one account syncs at a time.
+    deactivate(&app, &state).await;
+    let info = open_account(&app, &state, &account_id).await?;
+    index.active = Some(account_id);
+    session::save_index(&index).map_err(err)?;
+    Ok(info)
+}
+
+/// Sign the active account out on the server, then forget its session and
+/// local data. Other accounts stay signed in; `restore_session` opens the next one.
+#[tauri::command]
+pub async fn logout(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    let id = state.active_id.lock().await.clone();
+    let client = state.client.lock().await.clone();
+    deactivate(&app, &state).await;
+    if let Some(client) = client {
         // Best effort: still clear local data if the server is unreachable.
         if let Err(e) = client.logout().await {
             tracing::warn!("server logout failed: {e}");
         }
     }
-    session::clear().map_err(err)?;
-    let store = session::store_dir(app.path().app_data_dir().map_err(err)?);
-    if store.exists() {
-        std::fs::remove_dir_all(store).map_err(err)?;
+    if let Some(id) = id {
+        let mut index = session::load_index().map_err(err)?;
+        index.remove(&id);
+        session::save_index(&index).map_err(err)?;
+        session::clear(&id).map_err(err)?;
+        let store = session::store_dir(&app_data(&app)?, &id);
+        if store.exists() {
+            std::fs::remove_dir_all(store).map_err(err)?;
+        }
     }
     Ok(())
 }
