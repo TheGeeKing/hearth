@@ -156,13 +156,88 @@ fn sanitize_filename(name: &str) -> String {
             }
         })
         .collect();
-    let cleaned = cleaned.trim().trim_matches('.').to_owned();
+    // Windows silently drops trailing dots and spaces, so none may be left.
+    let cleaned = cleaned
+        .trim_matches(|c: char| c == '.' || c.is_whitespace())
+        .to_owned();
     if cleaned.is_empty() {
-        "download".to_owned()
-    } else {
-        cleaned
+        return "download".to_owned();
     }
+    let mut name = cleaned;
+    // Device names (`CON`, `NUL.txt`, ...) can't be created as files.
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    let is_device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ["COM", "LPT"].iter().any(|p| {
+            stem.strip_prefix(p)
+                .is_some_and(|n| n.len() == 1 && ("1"..="9").contains(&n))
+        });
+    if is_device {
+        name.insert(0, '_');
+    }
+    // A file sent by someone else must not run when double-clicked.
+    if has_runnable_extension(&name) {
+        name.push_str(".download");
+    }
+    name
 }
+
+/// Extensions Windows will run or load when the file is opened.
+const RUNNABLE_EXTENSIONS: &[&str] = &[
+    "exe",
+    "com",
+    "scr",
+    "pif",
+    "bat",
+    "cmd",
+    "ps1",
+    "psm1",
+    "vbs",
+    "vbe",
+    "js",
+    "jse",
+    "wsf",
+    "wsh",
+    "hta",
+    "msi",
+    "msp",
+    "msix",
+    "appx",
+    "lnk",
+    "url",
+    "scf",
+    "cpl",
+    "jar",
+    "reg",
+    "dll",
+    "inf",
+    "chm",
+    "application",
+    "gadget",
+];
+
+fn has_runnable_extension(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| RUNNABLE_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+/// Mark a downloaded file as coming from the internet (the "Mark of the Web"),
+/// so SmartScreen and Office treat it as they would a browser download. A
+/// no-op on file systems without alternate data streams.
+#[cfg(windows)]
+async fn mark_from_internet(path: &Path) {
+    let mut stream = path.as_os_str().to_owned();
+    stream.push(":Zone.Identifier");
+    let _ = tokio::fs::write(stream, "[ZoneTransfer]\r\nZoneId=3\r\n").await;
+}
+
+#[cfg(not(windows))]
+async fn mark_from_internet(_path: &Path) {}
 
 /// `name.ext`, or `name (1).ext`, ... if that file already exists.
 fn unique_path(dir: &Path, filename: &str) -> PathBuf {
@@ -197,7 +272,18 @@ pub async fn save_media(app: AppHandle, src: String, filename: String) -> CmdRes
 
     let dir = app.path().download_dir().map_err(err)?;
     let path = unique_path(&dir, &sanitize_filename(&filename));
-    tokio::fs::write(&path, bytes).await.map_err(err)?;
+    // `create_new`: never replace a file that appeared since the name was chosen.
+    let mut file = tokio::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .await
+        .map_err(err)?;
+    tokio::io::AsyncWriteExt::write_all(&mut file, &bytes)
+        .await
+        .map_err(err)?;
+    drop(file);
+    mark_from_internet(&path).await;
     let _ = app.opener().reveal_item_in_dir(&path);
     Ok(path.to_string_lossy().into_owned())
 }
@@ -382,6 +468,24 @@ mod tests {
         assert_eq!(sanitize_filename("a/b\\c:d.png"), "a_b_c_d.png");
         assert_eq!(sanitize_filename("  ..  "), "download");
         assert_eq!(sanitize_filename("report.pdf"), "report.pdf");
+        assert_eq!(sanitize_filename("a .  "), "a");
+    }
+
+    #[test]
+    fn avoids_windows_device_names() {
+        assert_eq!(sanitize_filename("CON"), "_CON");
+        assert_eq!(sanitize_filename("nul.txt"), "_nul.txt");
+        assert_eq!(sanitize_filename("com3.png"), "_com3.png");
+        assert_eq!(sanitize_filename("com10.png"), "com10.png");
+        assert_eq!(sanitize_filename("console.log"), "console.log");
+    }
+
+    #[test]
+    fn defuses_runnable_files() {
+        assert_eq!(sanitize_filename("invoice.EXE"), "invoice.EXE.download");
+        assert_eq!(sanitize_filename("run.ps1"), "run.ps1.download");
+        assert_eq!(sanitize_filename("photo.png"), "photo.png");
+        assert_eq!(sanitize_filename("archive.zip"), "archive.zip");
     }
 
     #[test]
