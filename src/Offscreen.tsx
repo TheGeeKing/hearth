@@ -1,8 +1,8 @@
 import { createSignal, onCleanup, onMount, Show, type JSX } from "solid-js";
 
-/** Media this far (px) from the visible area stays loaded. */
-const KEEP_MARGIN_PX = 1500;
-/** Media must stay out of range this long (ms) before it is unloaded. */
+/** Content this far (px) from the visible area stays loaded. */
+const KEEP_MARGIN_PX = 2000;
+/** Content must stay out of range this long (ms) before it is unloaded. */
 const UNLOAD_DELAY_MS = 3000;
 
 type Listener = (near: boolean) => void;
@@ -37,10 +37,10 @@ function observe(el: Element, listener: Listener): () => void {
 }
 
 /**
- * Keeps heavy media (images, video) in the DOM only while it is near the
- * visible area. Far away, it is unmounted so the webview can free the decoded
- * bitmaps, and the box keeps its measured size so the scroll position holds.
- * Scrolling a message back into range loads it again (from the media cache).
+ * Keeps its children (a message row) in the DOM only while near the visible
+ * area. Far away they are unmounted, freeing the DOM nodes, listeners and
+ * decoded images, and the box keeps its measured size so the scroll position
+ * holds. Scrolling back into range mounts them again.
  */
 export function Offscreen(props: { children: JSX.Element; class?: string }) {
   const [near, setNear] = createSignal(true);
@@ -72,7 +72,7 @@ export function Offscreen(props: { children: JSX.Element; class?: string }) {
   return (
     <div
       ref={box}
-      class={props.class}
+      class={`offscreen ${props.class ?? ""}`}
       style={
         near() || !size()
           ? undefined

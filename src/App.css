@@ -476,6 +476,8 @@ a { color: var(--link); }
   flex-direction: column-reverse;
 }
 .timeline-items { padding: 0 0 24px; }
+/* Contains the message's own margins, so the unloaded box measures the same. */
+.offscreen { display: flow-root; }
 
 .timeline-start { margin: 16px 16px 8px; }
 .timeline-start-icon {

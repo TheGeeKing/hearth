@@ -18,7 +18,6 @@ import {
 import { userName } from "./lib/people";
 import { frequentEmoji } from "./lib/emoji";
 import { LinkPreviewCard } from "./LinkPreview";
-import { Offscreen } from "./Offscreen";
 import { PencilIcon, ReplyIcon, SmileIcon, TrashIcon } from "./icons";
 
 export type MessageActions = {
@@ -192,7 +191,6 @@ function MediaContent(props: {
   return (
     <Switch>
       <Match when={props.kind === "image" || props.kind === "sticker"}>
-        <Offscreen>
         <button
           class="image-button"
           classList={{ sticker: props.kind === "sticker" }}
@@ -206,12 +204,10 @@ function MediaContent(props: {
             loading="lazy"
           />
         </button>
-        </Offscreen>
       </Match>
       <Match when={props.kind === "video"}>
         {/* preload="none": media:// serves whole files, so "metadata" would
             download every video scrolled past. The sender's thumbnail stands in. */}
-        <Offscreen>
         <video
           class="video"
           controls
@@ -221,7 +217,6 @@ function MediaContent(props: {
           }
           src={mediaUrl(m().src, { mime: m().mime })}
         />
-        </Offscreen>
       </Match>
       <Match when={props.kind === "audio"}>
         <audio

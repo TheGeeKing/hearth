@@ -20,6 +20,7 @@ import {
 import { applyDiffs, type ListDiff } from "./lib/listDiff";
 import { formatDay, formatTime } from "./lib/format";
 import Composer from "./Composer";
+import { Offscreen } from "./Offscreen";
 import Message, { firstLinks, type MessageActions } from "./Message";
 import { prefs, setPref } from "./lib/prefs";
 import { FloatingEmojiPicker } from "./Pickers";
@@ -475,12 +476,14 @@ export default function Timeline(props: {
                           <span>New</span>
                         </div>
                       </Show>
-                      <Message
-                        event={ev()}
-                        showSender={startsGroup(index())}
-                        actions={actions}
-                        linkPreviews={previewsOn()}
-                      />
+                      <Offscreen>
+                        <Message
+                          event={ev()}
+                          showSender={startsGroup(index())}
+                          actions={actions}
+                          linkPreviews={previewsOn()}
+                        />
+                      </Offscreen>
                     </>
                   )}
                 </Match>

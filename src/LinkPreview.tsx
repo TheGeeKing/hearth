@@ -1,6 +1,5 @@
 import { createResource, createSignal, Show } from "solid-js";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Offscreen } from "./Offscreen";
 import { linkPreview, mediaUrl, type LinkPreview } from "./lib/api";
 import { CloseIcon } from "./icons";
 
@@ -78,14 +77,12 @@ export function LinkPreviewCard(props: { url: string; eventKey: string }) {
           </Show>
           <Show when={p().image}>
             {(img) => (
-              <Offscreen>
-                <img
-                  class="link-preview-image"
-                  src={mediaUrl(img(), { thumb: 400 })}
-                  alt=""
-                  loading="lazy"
-                />
-              </Offscreen>
+              <img
+                class="link-preview-image"
+                src={mediaUrl(img(), { thumb: 400 })}
+                alt=""
+                loading="lazy"
+              />
             )}
           </Show>
         </div>
