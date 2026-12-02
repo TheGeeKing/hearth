@@ -23,7 +23,8 @@ import { frequentEmoji } from "./lib/emoji";
 import { LinkPreviewCard } from "./LinkPreview";
 import { openContextMenu, type MenuItem } from "./ContextMenu";
 import ReportDialog from "./ReportDialog";
-import { AlertIcon, PencilIcon, ReplyIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
+import { copyText, messageLink } from "./lib/share";
+import { AlertIcon, PencilIcon, ReplyIcon, ShareIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
 
 export type MessageActions = {
   /** What we may do in the room. */
@@ -349,6 +350,13 @@ export default function Message(props: {
     // Selected text keeps the webview's own menu (Copy).
     if (window.getSelection()?.toString()) return;
     const items: MenuItem[] = [];
+    if (ev().event_id) {
+      items.push({
+        label: "Share",
+        icon: () => <ShareIcon size={18} />,
+        onClick: () => copyText(messageLink(props.actions.roomId, ev().event_id!)).catch(() => {}),
+      });
+    }
     if (canReport()) {
       items.push({
         label: "Report",
@@ -356,7 +364,7 @@ export default function Message(props: {
         onClick: () => setReporting(true),
       });
     }
-    if (items.length > 0 && canDelete()) items.push("separator");
+    if (canDelete() && items.length > 0) items.push("separator");
     if (canDelete() && props.actions.onDelete) {
       items.push({
         label: "Delete",
