@@ -43,6 +43,8 @@ let nextStagedId = 0;
 
 export default function Composer(props: {
   roomId: string;
+  /** Send into this thread of the room instead of the room itself. */
+  threadId?: string;
   placeholder: string;
   replyTo: EventItem | null;
   editing: EventItem | null;
@@ -196,10 +198,10 @@ export default function Composer(props: {
     chosen = [];
     props.onCancel();
     try {
-      if (editing?.item_ref) await editMessage(props.roomId, editing.item_ref, raw);
+      if (editing?.item_ref) await editMessage(props.roomId, editing.item_ref, raw, props.threadId ?? null);
       else {
         const { body, mentions, room } = finalizeMentions(raw, picked, canMentionRoom());
-        await sendMessage(props.roomId, body, replyTo, mentions, room);
+        await sendMessage(props.roomId, body, replyTo, mentions, room, props.threadId ?? null);
       }
     } catch (e) {
       props.onError(String(e));
@@ -251,7 +253,13 @@ export default function Composer(props: {
     try {
       for (const [i, item] of items.entries()) {
         setProgress(`${i + 1}/${items.length}`);
-        await sendFileBytes(props.roomId, item.file, i === 0 ? replyTo : null, i === 0 ? text : null);
+        await sendFileBytes(
+          props.roomId,
+          item.file,
+          i === 0 ? replyTo : null,
+          i === 0 ? text : null,
+          props.threadId ?? null,
+        );
         unstage(item.id);
       }
       setCaption("");
@@ -361,6 +369,7 @@ export default function Composer(props: {
       <Show when={panelOpen()}>
         <ExpressionPanel
           roomId={props.roomId}
+          threadId={props.threadId}
           replyTo={props.editing ? null : replyEventId()}
           onEmoji={insertEmoji}
           onSent={() => {

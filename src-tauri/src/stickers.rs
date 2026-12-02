@@ -32,7 +32,7 @@ use tauri::State;
 use crate::{
     auth::AppState,
     pack_store,
-    rooms::{ChatState, timeline_for},
+    rooms::{ChatState, timeline_in},
 };
 
 type CmdResult<T> = Result<T, String>;
@@ -260,6 +260,7 @@ pub async fn send_sticker(
     chat: State<'_, ChatState>,
     room_id: String,
     sticker: StickerRef,
+    thread_id: Option<String>,
 ) -> CmdResult<()> {
     let (client, room) = client_and_room(&auth, &room_id).await?;
     let packs = all_packs(&client, &room).await;
@@ -275,7 +276,7 @@ pub async fn send_sticker(
         .unwrap_or_else(|| sticker.shortcode.clone());
     let info = image.info.clone().unwrap_or_default();
     let content = StickerEventContent::new(body, info, image.url.clone());
-    let timeline = timeline_for(&chat, &room_id).await?;
+    let timeline = timeline_in(&chat, &room_id, thread_id.as_deref()).await?;
     timeline.send(content.into()).await.map_err(err)?;
     Ok(())
 }

@@ -23,7 +23,7 @@ use tauri::{AppHandle, State};
 
 use crate::{
     media,
-    rooms::{ChatState, timeline_for},
+    rooms::{ChatState, timeline_in},
     settings::{self, GifProvider, GifRating, GifSendMode, Settings},
 };
 
@@ -440,12 +440,13 @@ pub async fn send_gif(
     title: String,
     url: String,
     reply_to: Option<String>,
+    thread_id: Option<String>,
 ) -> CmdResult<()> {
     if !is_provider_media(&url) {
         return Err("Not a GIF from a supported provider".into());
     }
     let settings = settings::load(&app);
-    let timeline = timeline_for(&chat, &room_id).await?;
+    let timeline = timeline_in(&chat, &room_id, thread_id.as_deref()).await?;
 
     match settings.gif_send_mode {
         GifSendMode::Upload => {

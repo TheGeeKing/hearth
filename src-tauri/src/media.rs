@@ -32,7 +32,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::{
     auth::AppState,
-    rooms::{ChatState, timeline_for},
+    rooms::{ChatState, timeline_for, timeline_in},
 };
 
 type CmdResult<T> = Result<T, String>;
@@ -662,7 +662,7 @@ fn header_value(request: &tauri::ipc::Request<'_>, name: &str) -> Option<String>
 }
 
 /// Send raw bytes (pasted images). The body is the file; headers carry
-/// `x-room-id`, `x-filename`, `x-mime` and optionally `x-reply-to` and
+/// `x-room-id`, `x-filename`, `x-mime` and optionally `x-reply-to`, `x-thread-id` and
 /// `x-caption`, all percent-encoded.
 #[tauri::command]
 pub async fn send_file_bytes(
@@ -680,6 +680,7 @@ pub async fn send_file_bytes(
         .unwrap_or(mime::APPLICATION_OCTET_STREAM);
     let reply_to = header_value(&request, "x-reply-to");
     let caption = header_value(&request, "x-caption");
+    let thread_id = header_value(&request, "x-thread-id");
 
     let dims = if mime.type_() == mime::IMAGE {
         imagesize::blob_size(bytes).ok()
@@ -687,7 +688,7 @@ pub async fn send_file_bytes(
         None
     };
     let info = attachment_info(&mime, bytes.len(), dims);
-    let timeline = timeline_for(&chat, &room_id).await?;
+    let timeline = timeline_in(&chat, &room_id, thread_id.as_deref()).await?;
     let source = AttachmentSource::Data {
         bytes: bytes.clone(),
         filename,

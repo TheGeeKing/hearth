@@ -450,13 +450,6 @@ export default function Timeline(props: {
     onJumpToEvent: (eventId) => jumpToEvent(eventId),
     onOpenThread: (ev) => ev.event_id && setThreadId(ev.event_id),
   };
-  // The thread panel shows replies the main timeline doesn't hold: reactions
-  // and nested threads stay out of it.
-  const threadActions: MessageActions = {
-    ...actions,
-    onReact: () => {},
-    onOpenThread: undefined,
-  };
 
   /** Scroll to a loaded message and flash it. Does nothing if it isn't loaded. */
   function jumpToEvent(eventId: string) {
@@ -795,9 +788,10 @@ export default function Timeline(props: {
         <Thread
           roomId={roomId}
           threadId={id}
-          root={items().find((i): i is EventItem => i.type === "event" && i.event_id === id) ?? null}
-          actions={threadActions}
+          actions={actions}
           onClose={() => setThreadId(null)}
+          onOpenSettings={props.onOpenSettings}
+          onOpenStore={props.onOpenStore}
         />
       )}
     </Show>

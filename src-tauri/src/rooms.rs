@@ -480,6 +480,24 @@ pub async fn open_room(
     Ok(())
 }
 
+/// The timeline a message goes to: the open thread when `thread_id` is given,
+/// else the room's own.
+pub(crate) async fn timeline_in(
+    chat: &ChatState,
+    room_id: &str,
+    thread_id: Option<&str>,
+) -> CmdResult<Arc<Timeline>> {
+    let Some(thread_id) = thread_id else {
+        return open_timeline(chat, room_id).await;
+    };
+    match chat.thread.lock().await.as_ref() {
+        Some(t) if t.room_id.as_str() == room_id && t.thread_id.as_str() == thread_id => {
+            Ok(t.timeline.clone())
+        }
+        _ => Err("This thread is not open".into()),
+    }
+}
+
 async fn close_thread_inner(chat: &ChatState) {
     if let Some(thread) = chat.thread.lock().await.take() {
         thread.task.abort();
@@ -532,32 +550,6 @@ pub async fn open_thread(
 #[tauri::command]
 pub async fn close_thread(chat: State<'_, ChatState>) -> CmdResult<()> {
     close_thread_inner(&chat).await;
-    Ok(())
-}
-
-/// Send a text reply (Markdown) into the open thread.
-#[tauri::command]
-pub async fn send_thread_message(
-    chat: State<'_, ChatState>,
-    room_id: String,
-    thread_id: String,
-    body: String,
-) -> CmdResult<()> {
-    let body = body.trim();
-    if body.is_empty() {
-        return Ok(());
-    }
-    let timeline = match chat.thread.lock().await.as_ref() {
-        Some(t) if t.room_id.as_str() == room_id && t.thread_id.as_str() == thread_id => {
-            t.timeline.clone()
-        }
-        _ => return Err("This thread is not open".into()),
-    };
-    let content = RoomMessageEventContentWithoutRelation::new(MessageType::text_markdown(body));
-    timeline
-        .send(content.with_relation(None).into())
-        .await
-        .map_err(err)?;
     Ok(())
 }
 
@@ -623,6 +615,7 @@ pub async fn send_message(
     reply_to: Option<String>,
     mentions: Option<Vec<MentionInput>>,
     room_mention: Option<bool>,
+    thread_id: Option<String>,
 ) -> CmdResult<()> {
     let body = body.trim();
     if body.is_empty() {
@@ -648,7 +641,7 @@ pub async fn send_message(
         content = content.add_mentions(mention_set);
     }
 
-    let timeline = open_timeline(&chat, &room_id).await?;
+    let timeline = timeline_in(&chat, &room_id, thread_id.as_deref()).await?;
     match reply_to {
         Some(event_id) => {
             let event_id = EventId::parse(&event_id).map_err(err)?;
@@ -683,12 +676,13 @@ pub async fn edit_message(
     room_id: String,
     item_ref: String,
     body: String,
+    thread_id: Option<String>,
 ) -> CmdResult<()> {
     let body = body.trim();
     if body.is_empty() {
         return Err("A message can't be empty".into());
     }
-    let timeline = open_timeline(&chat, &room_id).await?;
+    let timeline = timeline_in(&chat, &room_id, thread_id.as_deref()).await?;
     let content = RoomMessageEventContentWithoutRelation::new(MessageType::text_markdown(body));
     timeline
         .edit(&item_id(&item_ref)?, EditedContent::RoomMessage(content))
@@ -717,8 +711,9 @@ pub async fn toggle_reaction(
     room_id: String,
     item_ref: String,
     key: String,
+    thread_id: Option<String>,
 ) -> CmdResult<()> {
-    let timeline = open_timeline(&chat, &room_id).await?;
+    let timeline = timeline_in(&chat, &room_id, thread_id.as_deref()).await?;
     timeline
         .toggle_reaction(&item_id(&item_ref)?, &key)
         .await

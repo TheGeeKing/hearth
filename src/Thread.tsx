@@ -3,10 +3,13 @@ import { listen } from "@tauri-apps/api/event";
 import {
   closeThread,
   openThread,
-  sendThreadMessage,
+  toggleReaction,
   type EventItem,
   type TimelineItem,
 } from "./lib/api";
+import { rememberEmoji } from "./lib/emoji";
+import Composer from "./Composer";
+import { FloatingEmojiPicker } from "./Pickers";
 import { applyDiffsPlain, type ListDiff } from "./lib/listDiff";
 import Message, { type MessageActions } from "./Message";
 import { CloseIcon, ThreadIcon } from "./icons";
@@ -24,16 +27,42 @@ export default function Thread(props: {
   roomId: string;
   /** Event ID of the thread root. */
   threadId: string;
-  /** The root message, as shown in the room (for the header). */
-  root: EventItem | null;
+  /** Image viewer, profile card and jumping are the room's. */
   actions: MessageActions;
   onClose: () => void;
+  onOpenSettings: () => void;
+  onOpenStore: () => void;
 }) {
   const [items, setItems] = createSignal<TimelineItem[]>([]);
-  const [text, setText] = createSignal("");
   const [error, setError] = createSignal("");
+  const [editing, setEditing] = createSignal<EventItem | null>(null);
+  const [reactPicker, setReactPicker] = createSignal<{ ev: EventItem; anchor: DOMRect } | null>(
+    null,
+  );
   let scroller!: HTMLDivElement;
-  let input!: HTMLTextAreaElement;
+
+  // No reply or delete here, and reactions/edits go to the thread's timeline.
+  const actions: MessageActions = {
+    ...props.actions,
+    onReply: undefined,
+    onDelete: undefined,
+    onOpenThread: undefined,
+    onEdit: (ev) => setEditing(ev),
+    onReact: (ev, key) => {
+      if (!ev.item_ref) return;
+      if (!ev.reactions.some((r) => r.key === key && r.mine)) rememberEmoji(key);
+      toggleReaction(props.roomId, ev.item_ref, key, props.threadId).catch((e) =>
+        setError(String(e)),
+      );
+    },
+    onPickReaction: (ev, anchor) => setReactPicker({ ev, anchor }),
+  };
+
+  function editLastOwnMessage() {
+    const mine = events().filter((e) => e.is_own && e.can_edit);
+    const last = mine[mine.length - 1];
+    if (last) setEditing(last);
+  }
 
   const events = () => items().filter((i): i is EventItem => i.type === "event");
   const replies = () => events().filter((e) => e.event_id !== props.threadId);
@@ -49,7 +78,6 @@ export default function Thread(props: {
     } catch (e) {
       setError(String(e));
     }
-    input.focus();
   });
   onCleanup(() => {
     closeThread().catch(() => {});
@@ -74,19 +102,6 @@ export default function Thread(props: {
     );
   }
 
-  async function send() {
-    const body = text().trim();
-    if (!body) return;
-    setText("");
-    setError("");
-    try {
-      await sendThreadMessage(props.roomId, props.threadId, body);
-    } catch (e) {
-      setText(body);
-      setError(String(e));
-    }
-  }
-
   return (
     <aside class="thread-panel" aria-label="Thread">
       <header class="thread-header">
@@ -109,9 +124,8 @@ export default function Thread(props: {
               <Message
                 event={ev}
                 showSender={startsGroup(index())}
-                actions={props.actions}
+                actions={actions}
                 linkPreviews={false}
-                bare
               />
               <Show when={ev.event_id === props.threadId && replies().length > 0}>
                 <div class="thread-divider">
@@ -128,23 +142,35 @@ export default function Thread(props: {
         </Show>
       </div>
 
-      <div class="thread-composer">
-        <textarea
-          ref={input}
-          rows={1}
-          value={text()}
-          placeholder="Reply in thread"
-          onInput={(e) => setText(e.currentTarget.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-              e.preventDefault();
-              void send();
-            } else if (e.key === "Escape") {
-              props.onClose();
-            }
-          }}
-        />
-      </div>
+      <Composer
+        roomId={props.roomId}
+        threadId={props.threadId}
+        placeholder="Reply in thread"
+        replyTo={null}
+        editing={editing()}
+        onCancel={() => setEditing(null)}
+        onEditLast={editLastOwnMessage}
+        onError={setError}
+        onOpenSettings={props.onOpenSettings}
+        onOpenStore={props.onOpenStore}
+      />
+
+      <Show when={reactPicker()}>
+        {(r) => (
+          <FloatingEmojiPicker
+            anchor={r().anchor}
+            onPick={(emoji) => {
+              const ev = r().ev;
+              setReactPicker(null);
+              if (ev.item_ref)
+                toggleReaction(props.roomId, ev.item_ref, emoji, props.threadId).catch((e) =>
+                  setError(String(e)),
+                );
+            }}
+            onClose={() => setReactPicker(null)}
+          />
+        )}
+      </Show>
     </aside>
   );
 }

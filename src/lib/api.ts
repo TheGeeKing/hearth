@@ -140,7 +140,8 @@ export const sendMessage = (
   replyTo: string | null = null,
   mentions: MentionInput[] = [],
   roomMention = false,
-) => invoke<void>("send_message", { roomId, body, replyTo, mentions, roomMention });
+  threadId: string | null = null,
+) => invoke<void>("send_message", { roomId, body, replyTo, mentions, roomMention, threadId });
 
 /** Show a thread (a message with no replies yet starts one) as `thread-timeline` events. */
 export const openThread = (roomId: string, threadId: string) =>
@@ -148,19 +149,24 @@ export const openThread = (roomId: string, threadId: string) =>
 
 export const closeThread = () => invoke<void>("close_thread");
 
-export const sendThreadMessage = (roomId: string, threadId: string, body: string) =>
-  invoke<void>("send_thread_message", { roomId, threadId, body });
-
 export const markRead = (roomId: string) => invoke<void>("mark_read", { roomId });
 
-export const editMessage = (roomId: string, itemRef: string, body: string) =>
-  invoke<void>("edit_message", { roomId, itemRef, body });
+export const editMessage = (
+  roomId: string,
+  itemRef: string,
+  body: string,
+  threadId: string | null = null,
+) => invoke<void>("edit_message", { roomId, itemRef, body, threadId });
 
 export const deleteMessage = (roomId: string, itemRef: string) =>
   invoke<void>("delete_message", { roomId, itemRef });
 
-export const toggleReaction = (roomId: string, itemRef: string, key: string) =>
-  invoke<void>("toggle_reaction", { roomId, itemRef, key });
+export const toggleReaction = (
+  roomId: string,
+  itemRef: string,
+  key: string,
+  threadId: string | null = null,
+) => invoke<void>("toggle_reaction", { roomId, itemRef, key, threadId });
 
 // --- Media (src-tauri/src/media.rs) ---
 
@@ -227,6 +233,7 @@ export async function sendFileBytes(
   file: File,
   replyTo: string | null = null,
   caption: string | null = null,
+  threadId: string | null = null,
 ) {
   const headers: Record<string, string> = {
     "x-room-id": encodeURIComponent(roomId),
@@ -234,6 +241,7 @@ export async function sendFileBytes(
     "x-mime": encodeURIComponent(file.type || "application/octet-stream"),
   };
   if (replyTo) headers["x-reply-to"] = encodeURIComponent(replyTo);
+  if (threadId) headers["x-thread-id"] = encodeURIComponent(threadId);
   if (caption?.trim()) headers["x-caption"] = encodeURIComponent(caption);
   const bytes = new Uint8Array(await file.arrayBuffer());
   return invoke<void>("send_file_bytes", bytes, { headers });
@@ -355,7 +363,13 @@ export type GifPage = { provider: GifProvider; gifs: Gif[]; next: number | null 
 export const searchGifs = (provider: GifProvider | null, query: string, cursor: number | null) =>
   invoke<GifPage>("search_gifs", { provider, query, cursor });
 
-export const sendGif = (roomId: string, provider: GifProvider, gif: Gif, replyTo: string | null) =>
+export const sendGif = (
+  roomId: string,
+  provider: GifProvider,
+  gif: Gif,
+  replyTo: string | null,
+  threadId: string | null = null,
+) =>
   invoke<void>("send_gif", {
     roomId,
     provider,
@@ -363,6 +377,7 @@ export const sendGif = (roomId: string, provider: GifProvider, gif: Gif, replyTo
     title: gif.title,
     url: gif.full.url,
     replyTo,
+    threadId,
   });
 
 export type Sticker = {
@@ -376,8 +391,12 @@ export type Sticker = {
 export type StickerPack = { id: string; name: string; avatar: string | null; stickers: Sticker[] };
 
 export const stickerPacks = (roomId: string) => invoke<StickerPack[]>("sticker_packs", { roomId });
-export const sendSticker = (roomId: string, packId: string, shortcode: string) =>
-  invoke<void>("send_sticker", { roomId, sticker: { pack_id: packId, shortcode } });
+export const sendSticker = (
+  roomId: string,
+  packId: string,
+  shortcode: string,
+  threadId: string | null = null,
+) => invoke<void>("send_sticker", { roomId, sticker: { pack_id: packId, shortcode }, threadId });
 
 // --- Pack store (pack_store.rs) ---
 

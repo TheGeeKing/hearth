@@ -22,9 +22,11 @@ import { LinkPreviewCard } from "./LinkPreview";
 import { PencilIcon, ReplyIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
 
 export type MessageActions = {
-  onReply: (ev: EventItem) => void;
+  /** Absent inside a thread. */
+  onReply?: (ev: EventItem) => void;
   onEdit: (ev: EventItem) => void;
-  onDelete: (ev: EventItem) => void;
+  /** Absent inside a thread. */
+  onDelete?: (ev: EventItem) => void;
   onReact: (ev: EventItem, key: string) => void;
   onOpenImage: (media: Media) => void;
   /** Open the full emoji picker next to `anchor`. */
@@ -315,8 +317,6 @@ export default function Message(props: {
   actions: MessageActions;
   /** Show preview cards for links (the room and the settings decide). */
   linkPreviews: boolean;
-  /** Read-only display (the thread panel): no hover toolbar. */
-  bare?: boolean;
 }) {
   const ev = () => props.event;
   const kind = () => ev().content.kind;
@@ -325,7 +325,7 @@ export default function Message(props: {
   const canDelete = () =>
     ev().is_own && !["redacted", "state"].includes(kind()) && !!ev().item_ref;
   const canReact = () =>
-    !props.bare && !!ev().item_ref && !["redacted", "utd"].includes(kind());
+    !!ev().item_ref && !["redacted", "utd"].includes(kind());
   const canThread = () =>
     !!props.actions.onOpenThread &&
     !!ev().event_id &&
@@ -498,7 +498,6 @@ export default function Message(props: {
           </div>
         </div>
 
-        <Show when={!props.bare}>
         <div class="message-actions">
           <Show when={canReact()}>
             <For each={quick()}>
@@ -532,8 +531,8 @@ export default function Message(props: {
               <ThreadIcon />
             </button>
           </Show>
-          <Show when={ev().can_reply}>
-            <button title="Reply" onClick={() => props.actions.onReply(ev())}>
+          <Show when={ev().can_reply && props.actions.onReply}>
+            <button title="Reply" onClick={() => props.actions.onReply?.(ev())}>
               <ReplyIcon />
             </button>
           </Show>
@@ -542,17 +541,16 @@ export default function Message(props: {
               <PencilIcon />
             </button>
           </Show>
-          <Show when={canDelete()}>
+          <Show when={canDelete() && props.actions.onDelete}>
             <button
               class="danger"
               title="Delete"
-              onClick={() => props.actions.onDelete(ev())}
+              onClick={() => props.actions.onDelete?.(ev())}
             >
               <TrashIcon />
             </button>
           </Show>
         </div>
-        </Show>
       </article>
     </Show>
   );

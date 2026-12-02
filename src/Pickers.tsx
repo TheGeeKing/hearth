@@ -244,6 +244,7 @@ const SEARCH_DELAY_MS = 500;
 
 export function GifPicker(props: {
   roomId: string;
+  threadId?: string;
   replyTo: string | null;
   onSent: () => void;
   onOpenSettings: () => void;
@@ -310,7 +311,7 @@ export function GifPicker(props: {
     setSending(gif.id);
     setError("");
     try {
-      await sendGif(props.roomId, p, gif, props.replyTo);
+      await sendGif(props.roomId, p, gif, props.replyTo, props.threadId ?? null);
       props.onSent();
     } catch (e) {
       setError(String(e));
@@ -412,7 +413,12 @@ export function GifPicker(props: {
 // Stickers
 // ---------------------------------------------------------------------------
 
-export function StickerPicker(props: { roomId: string; onSent: () => void; onOpenStore: () => void }) {
+export function StickerPicker(props: {
+  roomId: string;
+  threadId?: string;
+  onSent: () => void;
+  onOpenStore: () => void;
+}) {
   const [packs] = createResource(() => props.roomId, stickerPacks);
   const [error, setError] = createSignal("");
   const [sending, setSending] = createSignal(false);
@@ -423,7 +429,7 @@ export function StickerPicker(props: { roomId: string; onSent: () => void; onOpe
     setSending(true);
     setError("");
     try {
-      await sendSticker(props.roomId, packId, shortcode);
+      await sendSticker(props.roomId, packId, shortcode, props.threadId ?? null);
       props.onSent();
     } catch (e) {
       setError(String(e));
@@ -518,6 +524,7 @@ const [lastTab, setLastTab] = createSignal<Tab>("emoji");
 
 export function ExpressionPanel(props: {
   roomId: string;
+  threadId?: string;
   replyTo: string | null;
   onEmoji: (emoji: string) => void;
   onSent: () => void;
@@ -553,13 +560,14 @@ export function ExpressionPanel(props: {
       <Show when={lastTab() === "gif"}>
         <GifPicker
           roomId={props.roomId}
+          threadId={props.threadId}
           replyTo={props.replyTo}
           onSent={props.onSent}
           onOpenSettings={props.onOpenSettings}
         />
       </Show>
       <Show when={lastTab() === "sticker"}>
-        <StickerPicker roomId={props.roomId} onSent={props.onSent} onOpenStore={props.onOpenStore} />
+        <StickerPicker roomId={props.roomId} threadId={props.threadId} onSent={props.onSent} onOpenStore={props.onOpenStore} />
       </Show>
     </div>
   );
