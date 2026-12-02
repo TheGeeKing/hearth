@@ -1,7 +1,8 @@
 import { createSignal, For, Match, Show, Switch } from "solid-js";
+import { prefs } from "./lib/prefs";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
-  canThumbnail,
+  isAnimatable,
   mediaUrl,
   saveMedia,
   type EventItem,
@@ -164,17 +165,26 @@ function MediaContent(props: {
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal("");
   const m = () => props.media;
-  // Server thumbnails don't animate, so GIFs and the like are loaded in full.
-  // Stickers are shown at most STICKER_SIZE px, so they get a smaller one.
-  const imageSrc = () =>
+  // A GIF or animated WebP shows a still frame until it should play (see the
+  // "Animated images" setting): a still is small, a playing 4K GIF is not.
+  const animatable = () =>
+    (props.kind === "image" || props.kind === "sticker") && isAnimatable(m().mime);
+  const [active, setActive] = createSignal(false);
+  const mode = () => prefs().animatedImages;
+  const playing = () => animatable() && (mode() === "always" || active());
+  const boxSize = () => (props.kind === "sticker" ? STICKER_SIZE : true);
+  const stillSrc = () =>
     m().thumb
       ? mediaUrl(m().thumb!, { mime: "image/jpeg" })
-      : mediaUrl(m().src, {
-          thumb:
-            canThumbnail(m().mime) &&
-            (props.kind === "sticker" ? STICKER_SIZE : true),
-          mime: m().mime,
-        });
+      : mediaUrl(m().src, { thumb: boxSize(), still: true, mime: m().mime });
+  // Server thumbnails don't animate, so playing pictures are loaded in full.
+  // Stickers are shown at most STICKER_SIZE px, so they get a smaller one.
+  const imageSrc = () => {
+    if (animatable()) return playing() ? mediaUrl(m().src, { mime: m().mime }) : stillSrc();
+    return m().thumb
+      ? mediaUrl(m().thumb!, { mime: "image/jpeg" })
+      : mediaUrl(m().src, { thumb: boxSize(), mime: m().mime });
+  };
 
   async function save() {
     setSaving(true);
@@ -191,19 +201,39 @@ function MediaContent(props: {
   return (
     <Switch>
       <Match when={props.kind === "image" || props.kind === "sticker"}>
-        <button
-          class="image-button"
-          classList={{ sticker: props.kind === "sticker" }}
-          onClick={() => props.kind === "image" && props.onOpenImage(m())}
-          title={m().filename}
+        <span
+          class="image-wrap"
+          onMouseEnter={() => mode() === "hover" && setActive(true)}
+          onMouseLeave={() => mode() === "hover" && setActive(false)}
         >
-          <img
-            src={imageSrc()}
-            alt={m().filename}
-            style={fitSize(m())}
-            loading="lazy"
-          />
-        </button>
+          <button
+            class="image-button"
+            classList={{ sticker: props.kind === "sticker" }}
+            onClick={() => props.kind === "image" && props.onOpenImage(m())}
+            title={m().filename}
+          >
+            <img
+              src={imageSrc()}
+              alt={m().filename}
+              style={fitSize(m())}
+              loading="lazy"
+              decoding="async"
+            />
+          </button>
+          <Show when={animatable() && mode() !== "always"}>
+            <button
+              class="gif-badge"
+              classList={{ playing: playing() }}
+              title={mode() === "click" ? "Play or pause" : "Plays while hovered"}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (mode() === "click") setActive(!active());
+              }}
+            >
+              {mode() === "click" && playing() ? "❚❚" : "GIF"}
+            </button>
+          </Show>
+        </span>
       </Match>
       <Match when={props.kind === "video"}>
         {/* preload="none": media:// serves whole files, so "metadata" would

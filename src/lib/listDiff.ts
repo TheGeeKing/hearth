@@ -58,3 +58,51 @@ export function applyDiffs<T>(setList: SetStoreFunction<T[]>, diffs: ListDiff<T>
     }),
   );
 }
+
+/**
+ * Apply diffs to a plain array and return the new one. For lists kept in a
+ * signal instead of a store: items stay plain objects, with no reactive proxy
+ * per item and field, which costs a lot of memory on long timelines.
+ */
+export function applyDiffsPlain<T>(list: T[], diffs: ListDiff<T>[]): T[] {
+  const out = list.slice();
+  for (const d of diffs) {
+    switch (d.op) {
+      case "append":
+        for (const v of d.values) out.push(v);
+        break;
+      case "clear":
+        out.length = 0;
+        break;
+      case "pushFront":
+        out.unshift(d.value);
+        break;
+      case "pushBack":
+        out.push(d.value);
+        break;
+      case "popFront":
+        out.shift();
+        break;
+      case "popBack":
+        out.pop();
+        break;
+      case "insert":
+        out.splice(d.index, 0, d.value);
+        break;
+      case "set":
+        out[d.index] = d.value;
+        break;
+      case "remove":
+        out.splice(d.index, 1);
+        break;
+      case "truncate":
+        out.length = d.length;
+        break;
+      case "reset":
+        out.length = 0;
+        for (const v of d.values) out.push(v);
+        break;
+    }
+  }
+  return out;
+}

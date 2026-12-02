@@ -2,7 +2,15 @@
 // need the backend (GIF providers, keys) live in settings.rs instead.
 import { createSignal } from "solid-js";
 
+/** When animated pictures (GIF, animated WebP) play in the timeline. */
+export type AnimatedImages = "always" | "hover" | "click";
+
 export type Prefs = {
+  /**
+   * Animated pictures play always, while hovered, or when their badge is
+   * clicked. Otherwise they show a still frame, which also uses far less memory.
+   */
+  animatedImages: AnimatedImages;
   /** The Rooms view only lists rooms that don't belong to a joined space. */
   hideSpaceRooms: boolean;
   /** Show a preview card under messages that contain a link. */
@@ -19,6 +27,7 @@ export type Prefs = {
 
 const KEY = "prefs";
 const DEFAULTS: Prefs = {
+  animatedImages: "hover",
   hideSpaceRooms: false,
   linkPreviews: true,
   encryptedLinkPreviews: false,

@@ -13,7 +13,7 @@ import {
 } from "./lib/api";
 import { avatarColor, initials } from "./lib/format";
 import { CloseIcon } from "./icons";
-import { prefs, setPref } from "./lib/prefs";
+import { prefs, setPref, type AnimatedImages } from "./lib/prefs";
 import { useAction } from "./ui";
 import { checkForUpdate, installUpdate, updateState } from "./lib/updater";
 import { getVersion } from "@tauri-apps/api/app";
@@ -370,6 +370,21 @@ export default function SettingsDialog(props: {
 
           <Show when={page() === "gifs"}>
             <SettingsPage title="GIFs">
+              <label class="settings-field">
+                <span>Animated images in the timeline</span>
+                <select
+                  value={prefs().animatedImages}
+                  onChange={(e) => setPref("animatedImages", e.currentTarget.value as AnimatedImages)}
+                >
+                  <option value="hover">Play while hovered</option>
+                  <option value="click">Play when clicked</option>
+                  <option value="always">Always play</option>
+                </select>
+                <span class="muted small">
+                  Until they play, GIFs and animated WebP show one still frame. That uses much less
+                  memory than playing every animation in the history.
+                </span>
+              </label>
               <GifSettings />
             </SettingsPage>
           </Show>

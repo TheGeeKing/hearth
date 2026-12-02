@@ -156,22 +156,33 @@ export function canThumbnail(mime: string | null | undefined): boolean {
   return !/^image\/(gif|webp|apng)$/i.test(mime ?? "");
 }
 
+/** The picture may be animated: a thumbnail would flatten it to one frame. */
+export const isAnimatable = (mime: string | null | undefined) => !canThumbnail(mime);
+
 /**
  * URL for <img>/<video>/<audio>. `thumb` asks the server for a smaller image:
  * `true` for the timeline size, or the CSS pixel size of the box it is shown
  * in (avatars, icons), so the webview decodes a small bitmap.
  */
-export function mediaUrl(src: string, opts: { thumb?: boolean | number; mime?: string | null } = {}) {
+export function mediaUrl(
+  src: string,
+  opts: { thumb?: boolean | number; mime?: string | null; still?: boolean } = {},
+) {
   const query = new URLSearchParams();
   if (typeof opts.thumb === "number") {
     query.set("thumb", String(Math.ceil(opts.thumb * (window.devicePixelRatio || 1))));
   } else if (opts.thumb) {
     query.set("thumb", "1");
   }
+  if (opts.still) query.set("still", "1");
   if (opts.mime) query.set("mime", opts.mime);
   const qs = query.toString();
   return convertFileSrc(src, "media") + (qs ? `?${qs}` : "");
 }
+
+/** Downloads to a temporary file and opens it with the system's default app. */
+export const openMedia = (src: string, filename: string) =>
+  invoke<void>("open_media", { src, filename });
 
 /** Saves into Downloads and reveals the file. Resolves to the saved path. */
 export const saveMedia = (src: string, filename: string) =>
