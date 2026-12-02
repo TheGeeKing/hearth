@@ -160,6 +160,15 @@ pub struct ReplyView {
     body: Option<String>,
 }
 
+/// The thread a message starts: how many replies it has and the latest one.
+#[derive(Serialize)]
+pub struct ThreadView {
+    reply_count: u32,
+    latest_sender: Option<String>,
+    latest_sender_name: Option<String>,
+    latest_body: Option<String>,
+}
+
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 #[allow(clippy::large_enum_variant)]
@@ -182,6 +191,8 @@ pub enum TimelineItemView {
         send_state: Option<&'static str>,
         reactions: Vec<ReactionView>,
         in_reply_to: Option<ReplyView>,
+        /// Set when this message is the root of a thread.
+        thread: Option<ThreadView>,
         can_edit: bool,
         can_reply: bool,
         mentions: Vec<MentionView>,
@@ -272,6 +283,24 @@ fn event_view(id: String, ev: &EventTimelineItem, own_user_id: &UserId) -> Timel
         _ => None,
     };
 
+    let thread = match ev.content() {
+        TimelineItemContent::MsgLike(msg_like) => msg_like.thread_summary.as_ref().map(|summary| {
+            let mut view = ThreadView {
+                reply_count: summary.num_replies,
+                latest_sender: None,
+                latest_sender_name: None,
+                latest_body: None,
+            };
+            if let TimelineDetails::Ready(latest) = &summary.latest_event {
+                view.latest_sender = Some(latest.sender.to_string());
+                view.latest_sender_name = profile_name(&latest.sender_profile);
+                view.latest_body = Some(content_view(&latest.content).0.body);
+            }
+            view
+        }),
+        _ => None,
+    };
+
     let (content, edited) = content_view(ev.content());
     let (mentions, mentions_me) = mentions_of(ev.content(), own_user_id);
     TimelineItemView::Event {
@@ -288,6 +317,7 @@ fn event_view(id: String, ev: &EventTimelineItem, own_user_id: &UserId) -> Timel
         send_state,
         reactions,
         in_reply_to,
+        thread,
         can_edit: ev.is_editable(),
         can_reply: ev.can_be_replied_to(),
         mentions,

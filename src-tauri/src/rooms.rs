@@ -11,7 +11,7 @@ use matrix_sdk::{
     Room, RoomState,
     room::edit::EditedContent,
     ruma::{
-        EventId, OwnedRoomId, OwnedUserId, RoomId,
+        EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId,
         api::client::receipt::create_receipt::v3::ReceiptType,
         events::{
             Mentions,
@@ -26,7 +26,7 @@ use matrix_sdk::{
 use matrix_sdk_ui::{
     room_list_service::{RoomListService, filters::new_filter_non_left},
     sync_service::SyncService,
-    timeline::{RoomExt, Timeline, TimelineEventItemId},
+    timeline::{RoomExt, Timeline, TimelineEventItemId, TimelineFocus},
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State, async_runtime::JoinHandle};
@@ -63,11 +63,20 @@ struct OpenRoom {
     task: JoinHandle<()>,
 }
 
+/// The thread panel of the open room.
+struct OpenThread {
+    room_id: OwnedRoomId,
+    thread_id: OwnedEventId,
+    timeline: Arc<Timeline>,
+    task: JoinHandle<()>,
+}
+
 /// Running sync and the room currently shown in the UI.
 #[derive(Default)]
 pub struct ChatState {
     sync: Mutex<Option<SyncHandle>>,
     open: Mutex<Option<OpenRoom>>,
+    thread: Mutex<Option<OpenThread>>,
 }
 
 impl ChatState {
@@ -82,6 +91,9 @@ impl ChatState {
 
     /// Stop everything (used on sign-out).
     pub async fn shutdown(&self) {
+        if let Some(thread) = self.thread.lock().await.take() {
+            thread.task.abort();
+        }
         if let Some(open) = self.open.lock().await.take() {
             open.task.abort();
         }
@@ -237,6 +249,13 @@ struct TimelineUpdate<'a> {
     diffs: &'a [ListDiff<TimelineItemView>],
 }
 
+#[derive(Serialize, Clone)]
+struct ThreadUpdate<'a> {
+    room_id: &'a str,
+    thread_id: &'a str,
+    diffs: &'a [ListDiff<TimelineItemView>],
+}
+
 // ---------------------------------------------------------------------------
 // Background tasks
 // ---------------------------------------------------------------------------
@@ -292,6 +311,39 @@ async fn timeline_task(app: AppHandle, room_id: OwnedRoomId, timeline: Arc<Timel
                 diffs: &diffs,
             },
         );
+    }
+}
+
+async fn thread_task(
+    app: AppHandle,
+    room_id: OwnedRoomId,
+    thread_id: OwnedEventId,
+    timeline: Arc<Timeline>,
+) {
+    let (items, stream) = timeline.subscribe().await;
+    let (room_id, thread_id) = (room_id.to_string(), thread_id.to_string());
+    let me = timeline.room().own_user_id().to_owned();
+    let emit = |diffs: &[ListDiff<TimelineItemView>]| {
+        let _ = app.emit(
+            "thread-timeline",
+            ThreadUpdate {
+                room_id: &room_id,
+                thread_id: &thread_id,
+                diffs,
+            },
+        );
+    };
+    emit(&[ListDiff::Reset {
+        values: items.iter().map(|i| timeline_item_view(i, &me)).collect(),
+    }]);
+
+    pin_mut!(stream);
+    while let Some(diffs) = stream.next().await {
+        let diffs: Vec<_> = diffs
+            .into_iter()
+            .map(|d| ListDiff::map(d, |i| timeline_item_view(&i, &me)))
+            .collect();
+        emit(&diffs);
     }
 }
 
@@ -381,6 +433,7 @@ pub async fn open_room(
             .await;
     }
 
+    close_thread_inner(&chat).await;
     let timeline = {
         let mut open = chat.open.lock().await;
         // Drop the previous timeline before building the new one: the event
@@ -396,7 +449,16 @@ pub async fn open_room(
                 tokio::time::sleep(EVENT_CACHE_SHRINK_DELAY).await;
             }
         }
-        let timeline = Arc::new(room.timeline().await.map_err(err)?);
+        // Replies in a thread live in the thread panel, not in the main flow.
+        let timeline = Arc::new(
+            room.timeline_builder()
+                .with_focus(TimelineFocus::Live {
+                    hide_threaded_events: true,
+                })
+                .build()
+                .await
+                .map_err(err)?,
+        );
         let task =
             tauri::async_runtime::spawn(timeline_task(app, room_id.clone(), timeline.clone()));
         *open = Some(OpenRoom {
@@ -415,6 +477,87 @@ pub async fn open_room(
         // newest message is actually visible, so the unread state survives
         // until the user has seen it.
     });
+    Ok(())
+}
+
+async fn close_thread_inner(chat: &ChatState) {
+    if let Some(thread) = chat.thread.lock().await.take() {
+        thread.task.abort();
+        let _ = thread.task.await;
+        drop(thread.timeline);
+    }
+}
+
+/// Open the thread rooted at `thread_id` in the open room. A message with no
+/// replies yet works too: sending the first reply is what creates the thread.
+#[tauri::command]
+pub async fn open_thread(
+    app: AppHandle,
+    chat: State<'_, ChatState>,
+    room_id: String,
+    thread_id: String,
+) -> CmdResult<()> {
+    let room = open_timeline(&chat, &room_id).await?.room().clone();
+    let thread_id = EventId::parse(&thread_id).map_err(err)?;
+    close_thread_inner(&chat).await;
+    let timeline = Arc::new(
+        room.timeline_builder()
+            .with_focus(TimelineFocus::Thread {
+                thread_id: thread_id.clone(),
+            })
+            .build()
+            .await
+            .map_err(err)?,
+    );
+    let task = tauri::async_runtime::spawn(thread_task(
+        app,
+        room.room_id().to_owned(),
+        thread_id.clone(),
+        timeline.clone(),
+    ));
+    *chat.thread.lock().await = Some(OpenThread {
+        room_id: room.room_id().to_owned(),
+        thread_id,
+        timeline: timeline.clone(),
+        task,
+    });
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = timeline.paginate_backwards(PAGINATION_BATCH).await {
+            tracing::warn!("thread pagination failed: {e}");
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn close_thread(chat: State<'_, ChatState>) -> CmdResult<()> {
+    close_thread_inner(&chat).await;
+    Ok(())
+}
+
+/// Send a text reply (Markdown) into the open thread.
+#[tauri::command]
+pub async fn send_thread_message(
+    chat: State<'_, ChatState>,
+    room_id: String,
+    thread_id: String,
+    body: String,
+) -> CmdResult<()> {
+    let body = body.trim();
+    if body.is_empty() {
+        return Ok(());
+    }
+    let timeline = match chat.thread.lock().await.as_ref() {
+        Some(t) if t.room_id.as_str() == room_id && t.thread_id.as_str() == thread_id => {
+            t.timeline.clone()
+        }
+        _ => return Err("This thread is not open".into()),
+    };
+    let content = RoomMessageEventContentWithoutRelation::new(MessageType::text_markdown(body));
+    timeline
+        .send(content.with_relation(None).into())
+        .await
+        .map_err(err)?;
     Ok(())
 }
 
