@@ -4,6 +4,7 @@ use matrix_sdk::ruma::{
     Int, UserId,
     events::{
         StateEventContentChange,
+        poll::start::PollKind,
         room::{
             MediaSource,
             guest_access::GuestAccess,
@@ -46,6 +47,8 @@ pub struct ContentView {
     /// The sender's formatted (HTML) body, already sanitized. Text, notice
     /// and emote messages only, and only when they carry one.
     html: Option<String>,
+    /// Set for polls (`kind` is "poll"; `body` is the question).
+    poll: Option<PollView>,
 }
 
 /// `text`, found in the body, jumps to the message `event_id`.
@@ -63,6 +66,7 @@ impl ContentView {
             media: None,
             link: None,
             html: None,
+            poll: None,
         }
     }
 }
@@ -418,6 +422,11 @@ fn event_view(id: String, ev: &EventTimelineItem, own_user_id: &UserId) -> Timel
         }
         _ => {}
     }
+    if let TimelineItemContent::MsgLike(msg_like) = ev.content()
+        && let MsgLikeKind::Poll(poll) = &msg_like.kind
+    {
+        content.poll = Some(poll_view(poll, own_user_id));
+    }
     let (mentions, mentions_me) = mentions_of(ev.content(), own_user_id);
     TimelineItemView::Event {
         id,
@@ -443,6 +452,62 @@ fn event_view(id: String, ev: &EventTimelineItem, own_user_id: &UserId) -> Timel
             .keys()
             .filter(|user| user.as_str() != own_user_id.as_str())
             .map(ToString::to_string)
+            .collect(),
+    }
+}
+
+#[derive(Serialize)]
+pub struct PollAnswerView {
+    id: String,
+    text: String,
+    /// Votes for this answer; 0 while results are hidden.
+    votes: usize,
+    /// We chose this answer.
+    mine: bool,
+}
+
+#[derive(Serialize)]
+pub struct PollView {
+    question: String,
+    /// Results can be seen before the poll ends.
+    disclosed: bool,
+    /// Results are hidden from us until the poll ends.
+    hidden: bool,
+    max_selections: u64,
+    ended: bool,
+    answers: Vec<PollAnswerView>,
+    /// People who voted; 0 while results are hidden.
+    voters: usize,
+}
+
+fn poll_view(poll: &matrix_sdk_ui::timeline::PollState, me: &UserId) -> PollView {
+    let results = poll.results();
+    let ended = results.end_time.is_some();
+    let disclosed = results.kind == PollKind::Disclosed;
+    let hidden = !disclosed && !ended;
+    let mut voters: Vec<&matrix_sdk::ruma::OwnedUserId> =
+        results.votes.values().flatten().collect();
+    voters.sort();
+    voters.dedup();
+    PollView {
+        question: results.question.clone(),
+        disclosed,
+        hidden,
+        max_selections: results.max_selections,
+        ended,
+        voters: if hidden { 0 } else { voters.len() },
+        answers: results
+            .answers
+            .iter()
+            .map(|a| {
+                let who = results.votes.get(&a.id);
+                PollAnswerView {
+                    id: a.id.clone(),
+                    text: a.text.clone(),
+                    votes: if hidden { 0 } else { who.map_or(0, Vec::len) },
+                    mine: who.is_some_and(|w| w.iter().any(|u| u == me)),
+                }
+            })
             .collect(),
     }
 }
@@ -772,6 +837,7 @@ fn message_view(msgtype: &MessageType, body: &str) -> ContentView {
                 )),
                 link: None,
                 html: None,
+                poll: None,
             }
         }
         MessageType::Video(c) => {
@@ -789,6 +855,7 @@ fn message_view(msgtype: &MessageType, body: &str) -> ContentView {
                 )),
                 link: None,
                 html: None,
+                poll: None,
             }
         }
         MessageType::Audio(c) => {
@@ -806,6 +873,7 @@ fn message_view(msgtype: &MessageType, body: &str) -> ContentView {
                 )),
                 link: None,
                 html: None,
+                poll: None,
             }
         }
         MessageType::File(c) => {
@@ -823,6 +891,7 @@ fn message_view(msgtype: &MessageType, body: &str) -> ContentView {
                 )),
                 link: None,
                 html: None,
+                poll: None,
             }
         }
         _ => ContentView::new("other", body),
@@ -854,13 +923,14 @@ pub fn content_view(content: &TimelineItemContent) -> (ContentView, bool) {
                     )),
                     link: None,
                     html: None,
+                    poll: None,
                 }
             }
             MsgLikeKind::Redacted => ContentView::new("redacted", "Message deleted"),
             MsgLikeKind::UnableToDecrypt(_) => {
                 ContentView::new("utd", "Unable to decrypt this message")
             }
-            MsgLikeKind::Poll(_) => ContentView::new("other", "Poll (not supported yet)"),
+            MsgLikeKind::Poll(poll) => ContentView::new("poll", poll.results().question),
             _ => ContentView::new("other", "Unsupported message"),
         },
         TimelineItemContent::MembershipChange(change) => {

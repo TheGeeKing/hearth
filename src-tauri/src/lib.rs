@@ -7,6 +7,7 @@ mod media;
 mod membership;
 mod notifications;
 mod pack_store;
+mod polls;
 mod previews;
 mod profile;
 mod room_settings;
@@ -85,6 +86,9 @@ pub fn run() {
             profile::list_room_members,
             rooms::mark_read,
             rooms::typing_notice,
+            polls::create_poll,
+            polls::vote_poll,
+            polls::end_poll,
             search_index::start_search_index,
             search_index::search_messages,
             search_index::search_status,
