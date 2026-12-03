@@ -694,4 +694,128 @@ mod tests {
         assert!(e.search("hello", None, 5).unwrap().is_empty());
         let _ = fs::remove_dir_all(&dir);
     }
+
+    /// Memory and speed on a synthetic account. Run by hand:
+    /// `HEARTH_PROBE_N=100000 cargo test --release memory_probe -- --ignored --nocapture`
+    #[test]
+    #[ignore = "a measurement, not a check"]
+    fn memory_probe() {
+        use std::time::Instant;
+
+        fn rss_mb() -> f64 {
+            let out = std::process::Command::new("powershell")
+                .args([
+                    "-NoProfile",
+                    "-Command",
+                    &format!("(Get-Process -Id {}).WorkingSet64", std::process::id()),
+                ])
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&out.stdout)
+                .trim()
+                .parse::<f64>()
+                .unwrap_or(0.0)
+                / 1_048_576.0
+        }
+
+        let n: usize = std::env::var("HEARTH_PROBE_N")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(100_000);
+        // A 6000-word vocabulary, drawn with a Zipf-like skew.
+        let vocab: Vec<String> = (0..6000)
+            .map(|i| {
+                let len = 3 + (i * 7) % 8;
+                (0..len)
+                    .map(|k| (b'a' + ((i * 31 + k * 17 + k * k) % 26) as u8) as char)
+                    .collect::<String>()
+                    + (i % 13).to_string().as_str()
+            })
+            .collect();
+        let mut seed = 0x9E3779B97F4A7C15u64;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let dir = std::env::temp_dir().join(format!("hearth-probe-{}", std::process::id()));
+        let log = dir.join("search.log");
+        let _ = fs::remove_dir_all(&dir);
+
+        let base = rss_mb();
+        let started = Instant::now();
+        let mut text_bytes = 0usize;
+        {
+            let mut e = Engine::open(Some(&log), CODEC).unwrap();
+            for i in 0..n {
+                let words = 4 + (next() % 20) as usize;
+                let body: Vec<&str> = (0..words)
+                    .map(|_| {
+                        let r = (next() % 1_000_000) as f64 / 1_000_000.0;
+                        &vocab[((r * r * r) * vocab.len() as f64) as usize % vocab.len()][..]
+                    })
+                    .collect();
+                let body = body.join(" ");
+                text_bytes += body.len();
+                e.put(doc(
+                    &i.to_string(),
+                    &format!("!room{}", i % 80),
+                    i as u64,
+                    &body,
+                ))
+                .unwrap();
+            }
+            e.flush().unwrap();
+            println!(
+                "indexed {n} messages ({:.1} MB of text) in {:.1}s",
+                text_bytes as f64 / 1e6,
+                started.elapsed().as_secs_f64()
+            );
+            println!(
+                "RSS after indexing: {:.0} MB (baseline {:.0} MB)",
+                rss_mb(),
+                base
+            );
+        }
+        println!("RSS after dropping the engine: {:.0} MB", rss_mb());
+        println!(
+            "log on disk: {:.1} MB",
+            fs::metadata(&log).unwrap().len() as f64 / 1e6
+        );
+
+        let started = Instant::now();
+        let e = Engine::open(Some(&log), CODEC).unwrap();
+        println!(
+            "restart: replayed {} messages in {:.1}s",
+            e.len(),
+            started.elapsed().as_secs_f64()
+        );
+        println!("RSS after restart replay: {:.0} MB", rss_mb());
+
+        for q in [
+            vocab[10].as_str(),
+            &vocab[200][..4],
+            &format!("{} {}", vocab[5], vocab[40]),
+            "zzzzqqq",
+            &vocab[3000],
+        ] {
+            let started = Instant::now();
+            let hits = e.search(q, None, 50).unwrap();
+            println!(
+                "search {q:?}: {} hits in {:.0} ms",
+                hits.len(),
+                started.elapsed().as_secs_f64() * 1000.0
+            );
+        }
+        let started = Instant::now();
+        let hits = e.search(&vocab[10], Some("!room7"), 50).unwrap();
+        println!(
+            "search in one room: {} hits in {:.0} ms",
+            hits.len(),
+            started.elapsed().as_secs_f64() * 1000.0
+        );
+        println!("RSS after searches: {:.0} MB", rss_mb());
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
