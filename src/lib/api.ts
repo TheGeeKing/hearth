@@ -75,6 +75,7 @@ export type ContentKind =
   | "utd"
   | "state"
   | "poll"
+  | "location"
   | "other";
 
 export type Media = {
@@ -131,6 +132,8 @@ export type TimelineItem =
         html: string | null;
         /** Set for polls (`body` is the question). */
         poll: Poll | null;
+        /** Set for locations (`body` describes the place). */
+        location: GeoPoint | null;
       };
       edited: boolean;
       send_state: "sending" | "failed" | "sent" | null;
@@ -208,6 +211,28 @@ export type SearchIndexProgress = {
   rooms_done: number;
   rooms_total: number;
 };
+
+// --- Locations (src-tauri/src/locations.rs) ---
+
+export type GeoPoint = { lat: number; lon: number; accuracy: number | null };
+
+/** The point in typed or pasted coordinates, a geo: URI or a map link; null if there is none. */
+export const readCoordinates = (text: string) => invoke<GeoPoint | null>("read_coordinates", { text });
+
+export const sendLocation = (
+  roomId: string,
+  point: GeoPoint,
+  label: string | null = null,
+  threadId: string | null = null,
+) =>
+  invoke<void>("send_location", {
+    roomId,
+    lat: point.lat,
+    lon: point.lon,
+    accuracy: point.accuracy,
+    label,
+    threadId,
+  });
 
 // --- Polls (src-tauri/src/polls.rs) ---
 

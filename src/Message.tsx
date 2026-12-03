@@ -10,6 +10,7 @@ import {
   votePoll,
   type EventItem,
   type Media,
+  type GeoPoint,
   type Poll,
   type RoomPermissions,
 } from "./lib/api";
@@ -22,6 +23,7 @@ import {
   initials,
 } from "./lib/format";
 import { userName } from "./lib/people";
+import { formatPoint, mapUrl } from "./lib/geo";
 import { highlightHtml, splitFences } from "./lib/code";
 import { frequentEmoji } from "./lib/emoji";
 import { LinkPreviewCard } from "./LinkPreview";
@@ -30,7 +32,7 @@ import { openUserMenu } from "./UserActions";
 import ReportDialog from "./ReportDialog";
 import { FORWARDABLE_KINDS, openForward } from "./Forward";
 import { copyText, messageLink } from "./lib/share";
-import { AlertIcon, EyeOffIcon, ForwardIcon, PencilIcon, PinIcon, ReplyIcon, ShareIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
+import { AlertIcon, EyeOffIcon, ForwardIcon, PencilIcon, PinIcon, MapPinIcon, ReplyIcon, ShareIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
 
 export type MessageActions = {
   /** What we may do in the room. */
@@ -152,6 +154,38 @@ function CodeBlock(props: { lang: string; code: string }) {
           {(html) => <code class={`hljs language-${props.lang}`} innerHTML={html()} />}
         </Show>
       </pre>
+    </div>
+  );
+}
+
+/** A shared place: what it is, where, and a way to see it on a map. */
+function LocationCard(props: { place: GeoPoint; title: string }) {
+  const [copied, setCopied] = createSignal(false);
+  return (
+    <div class="location-card">
+      <span class="location-pin">
+        <MapPinIcon size={20} />
+      </span>
+      <div class="location-text">
+        <strong>{props.title}</strong>
+        <span class="muted small">{formatPoint(props.place)}</span>
+        <span class="location-actions">
+          <button type="button" class="link" onClick={() => openUrl(mapUrl(props.place)).catch(() => {})}>
+            Open in OpenStreetMap
+          </button>
+          <button
+            type="button"
+            class="link"
+            onClick={() => {
+              copyText(`${props.place.lat}, ${props.place.lon}`);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1500);
+            }}
+          >
+            {copied() ? "Copied" : "Copy coordinates"}
+          </button>
+        </span>
+      </div>
     </div>
   );
 }
@@ -772,7 +806,10 @@ export default function Message(props: {
                   <PollCard poll={poll()} eventId={ev().event_id} isOwn={ev().is_own} actions={props.actions} />
                 )}
               </Show>
-              <Show when={ev().content.body && kind() !== "poll"}>
+              <Show when={kind() === "location" && ev().content.location}>
+                {(place) => <LocationCard place={place()} title={ev().content.body} />}
+              </Show>
+              <Show when={ev().content.body && kind() !== "poll" && !(kind() === "location" && ev().content.location)}>
                 <div>
                   <Show
                     when={kind() === "emote"}

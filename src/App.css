@@ -1577,3 +1577,11 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 .poll-answer-input input { flex: 1; }
 .poll-add { display: inline-flex; align-items: center; gap: 0.25rem; margin-top: 0.3rem; align-self: flex-start; }
 .poll-option { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.5rem; cursor: pointer; }
+
+/* Locations */
+.location-card { display: flex; gap: 0.75rem; max-width: 420px; padding: 0.6rem 0.75rem; border: 1px solid rgb(128 128 128 / 0.3); border-radius: 8px; }
+.location-pin { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; flex: none; border-radius: 50%; background: var(--accent-soft, rgb(88 101 242 / 0.3)); }
+.location-text { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.location-text strong { overflow-wrap: anywhere; }
+.location-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 0.15rem; }
+.location-here { display: inline-flex; align-items: center; gap: 0.4rem; margin-bottom: 0.25rem; }
