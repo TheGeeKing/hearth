@@ -36,7 +36,7 @@ import { openSource } from "./ViewSource";
 import { renderMath } from "./lib/math";
 import { describeAgo } from "./lib/presence";
 import { copyText, messageLink } from "./lib/share";
-import { AlertIcon, CodeIcon, EyeOffIcon, ForwardIcon, PencilIcon, PinIcon, MapPinIcon, ReplyIcon, ShareIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
+import { AlertIcon, CodeIcon, EyeOffIcon, ForwardIcon, PencilIcon, PinIcon, MapPinIcon, ReplyIcon, ShareIcon, ShieldAlertIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
 
 export type MessageActions = {
   /** What we may do in the room. */
@@ -888,6 +888,13 @@ export default function Message(props: {
                 <time title={formatDay(ev().timestamp)}>
                   {formatStamp(ev().timestamp)}
                 </time>
+                <Show when={ev().shield}>
+                  {(shield) => (
+                    <span class={`shield-badge ${shield().level}`} title={shield().text}>
+                      <ShieldAlertIcon size={14} />
+                    </span>
+                  )}
+                </Show>
                 <Show when={isPinned()}>
                   <span class="pin-badge" title="Pinned message">
                     <PinIcon size={13} />

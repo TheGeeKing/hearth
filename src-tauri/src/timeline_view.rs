@@ -1,5 +1,6 @@
 //! What the frontend sees of a timeline item.
 
+use matrix_sdk::deserialized_responses::{VerificationLevel, VerificationState};
 use matrix_sdk::ruma::{
     Int, UserId,
     events::{
@@ -258,6 +259,8 @@ pub enum TimelineItemView {
         /// Other people whose read receipt sits on this message: it is the
         /// last one they have read.
         read_by: Vec<String>,
+        /// Why this message's authenticity is in doubt (red shield), if it is.
+        shield: Option<ShieldView>,
     },
     DateDivider {
         id: String,
@@ -480,7 +483,40 @@ fn event_view(id: String, ev: &EventTimelineItem, own_user_id: &UserId) -> Timel
             .filter(|user| user.as_str() != own_user_id.as_str())
             .map(ToString::to_string)
             .collect(),
+        shield: shield_of(ev),
     }
+}
+
+#[derive(Serialize)]
+pub struct ShieldView {
+    /// "warning" for a changed identity, "unverified" otherwise.
+    level: &'static str,
+    text: &'static str,
+}
+
+/// The warning to show next to an encrypted message whose sender we can't vouch
+/// for. Verified senders and merely not-yet-verified identities get none.
+fn shield_of(ev: &EventTimelineItem) -> Option<ShieldView> {
+    let VerificationState::Unverified(level) = &ev.encryption_info()?.verification_state else {
+        return None;
+    };
+    let (level, text) = match level {
+        VerificationLevel::UnverifiedIdentity => return None,
+        VerificationLevel::VerificationViolation => (
+            "warning",
+            "The sender's verified identity has changed since you verified them.",
+        ),
+        VerificationLevel::UnsignedDevice => (
+            "unverified",
+            "Encrypted by a device not verified by its owner.",
+        ),
+        VerificationLevel::None(_) => ("unverified", "Encrypted by an unknown or deleted device."),
+        VerificationLevel::MismatchedSender => (
+            "warning",
+            "The sender doesn't match the owner of the device that encrypted this message.",
+        ),
+    };
+    Some(ShieldView { level, text })
 }
 
 #[derive(Serialize)]

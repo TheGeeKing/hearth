@@ -157,6 +157,8 @@ export type TimelineItem =
       mentions_me: boolean;
       /** Other people whose latest read message is this one. */
       read_by: string[];
+      /** Set when the sender's authenticity is in doubt. */
+      shield: { level: "warning" | "unverified"; text: string } | null;
     }
   | { type: "dateDivider"; id: string; timestamp: number }
   | { type: "readMarker"; id: string }

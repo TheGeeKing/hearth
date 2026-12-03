@@ -173,6 +173,12 @@ export const PinIcon = (p: P) => (
     <path d="M12 17v5M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9A2 2 0 0 1 15 10.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
   </Icon>
 );
+export const ShieldAlertIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z" />
+    <path d="M12 8v5M12 16v.01" />
+  </Icon>
+);
 export const ForwardIcon = (p: P) => (
   <Icon size={p.size}>
     <path d="M15 14l5-5-5-5" />
