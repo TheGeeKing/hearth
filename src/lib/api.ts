@@ -81,6 +81,7 @@ export type ContentKind =
   | "state"
   | "poll"
   | "location"
+  | "live_location"
   | "other";
 
 export type Media = {
@@ -139,6 +140,8 @@ export type TimelineItem =
         poll: Poll | null;
         /** Set for locations (`body` describes the place). */
         location: GeoPoint | null;
+        /** For live locations: `location` is the latest position. */
+        live: { live: boolean; ends_at: number; updated_at: number | null } | null;
       };
       edited: boolean;
       send_state: "sending" | "failed" | "sent" | null;
@@ -905,3 +908,11 @@ export const knockRequests = (roomId: string) => invoke<KnockList>("knock_reques
 export const answerKnock = (roomId: string, userId: string, accept: boolean, ban = false) =>
   invoke<void>("answer_knock", { roomId, userId, accept, ban });
 export const cancelKnock = (roomId: string) => invoke<void>("cancel_knock", { roomId });
+
+export const liveShareStatus = (roomId: string) =>
+  invoke<{ ends_at: number } | null>("live_share_status", { roomId });
+export const startLiveShare = (roomId: string, minutes: number, description: string | null) =>
+  invoke<{ ends_at: number }>("start_live_share", { roomId, minutes, description });
+export const sendLivePosition = (roomId: string, p: GeoPoint) =>
+  invoke<void>("send_live_position", { roomId, lat: p.lat, lon: p.lon, accuracy: p.accuracy });
+export const stopLiveShare = (roomId: string) => invoke<void>("stop_live_share", { roomId });

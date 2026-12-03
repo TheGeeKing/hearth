@@ -2,6 +2,7 @@ import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 import { readCoordinates, sendLocation, type GeoPoint } from "./lib/api";
 import { formatPoint } from "./lib/geo";
 import { Modal, useAction } from "./ui";
+import { startShare } from "./lib/liveShare";
 import { MapPinIcon } from "./icons";
 
 /** Share where you are, or any place: coordinates, or a link from a map site. */
@@ -16,6 +17,7 @@ export default function LocationDialog(props: {
   const [point, setPoint] = createSignal<GeoPoint | null>(null);
   const [locating, setLocating] = createSignal(false);
   const [unreadable, setUnreadable] = createSignal(false);
+  const [minutes, setMinutes] = createSignal(60);
 
   // Read the typed text after a short pause.
   createEffect(() => {
@@ -71,6 +73,14 @@ export default function LocationDialog(props: {
     if (done) props.onClose();
   }
 
+  async function startLive() {
+    const done = await run(async () => {
+      await startShare(props.roomId, minutes(), label().trim() || null);
+      return true;
+    });
+    if (done) props.onClose();
+  }
+
   return (
     <Modal title="Share a location" onClose={props.onClose}>
       <button type="button" class="location-here" onClick={locate} disabled={locating() || busy()}>
@@ -106,6 +116,23 @@ export default function LocationDialog(props: {
       <Show when={error()}>
         <p class="error small">{error()}</p>
       </Show>
+      <div class="live-start">
+        <span class="profile-label">Or share your live location</span>
+        <div class="row">
+          <select value={minutes()} onChange={(e) => setMinutes(Number(e.currentTarget.value))}>
+            <option value={15}>for 15 minutes</option>
+            <option value={60}>for 1 hour</option>
+            <option value={480}>for 8 hours</option>
+          </select>
+          <button type="button" onClick={startLive} disabled={busy() || locating()}>
+            Share live location
+          </button>
+        </div>
+        <span class="muted small">
+          Your position is sent every 30 seconds while Hearth is open, to everyone in the room, until
+          the time runs out or you stop. The name above is shown with it.
+        </span>
+      </div>
       <div class="modal-actions">
         <button class="link" onClick={props.onClose} disabled={busy()}>
           Cancel

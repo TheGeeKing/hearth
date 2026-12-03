@@ -34,6 +34,7 @@ import ReportDialog from "./ReportDialog";
 import { FORWARDABLE_KINDS, openForward } from "./Forward";
 import { openSource } from "./ViewSource";
 import { renderMath } from "./lib/math";
+import { describeAgo } from "./lib/presence";
 import { copyText, messageLink } from "./lib/share";
 import { AlertIcon, CodeIcon, EyeOffIcon, ForwardIcon, PencilIcon, PinIcon, MapPinIcon, ReplyIcon, ShareIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
 
@@ -194,6 +195,48 @@ function LocationCard(props: { place: GeoPoint; title: string }) {
 }
 
 /** A poll: the question, answers to click, and the results when they may be seen. */
+/** A live location: the latest position and whether the share is still going. */
+function LiveLocationCard(props: {
+  place: GeoPoint | null;
+  live: NonNullable<EventItem["content"]["live"]>;
+  title: string;
+}) {
+  const status = () => {
+    const l = props.live;
+    if (l.live) return `Live until ${formatTime(l.ends_at)}`;
+    return l.updated_at ? `Ended. Last seen ${describeAgo(Date.now() - l.updated_at)}` : "Ended";
+  };
+  return (
+    <div class="location-card" classList={{ "is-live": props.live.live }}>
+      <span class="location-pin">
+        <MapPinIcon size={20} />
+      </span>
+      <div class="location-text">
+        <strong>{props.title}</strong>
+        <span class="muted small">{status()}</span>
+        <Show
+          when={props.place}
+          fallback={<span class="muted small">{props.live.live ? "Waiting for the first position…" : "No position was shared."}</span>}
+        >
+          {(p) => (
+            <>
+              <span class="muted small">
+                {formatPoint(p())}
+                {props.live.updated_at ? ` · updated ${describeAgo(Date.now() - props.live.updated_at)}` : ""}
+              </span>
+              <span class="location-actions">
+                <button type="button" class="link" onClick={() => openUrl(mapUrl(p())).catch(() => {})}>
+                  Open in OpenStreetMap
+                </button>
+              </span>
+            </>
+          )}
+        </Show>
+      </div>
+    </div>
+  );
+}
+
 /** Asks again for the keys of a room's unreadable messages. */
 function RetryDecryption(props: { roomId: string }) {
   const [state, setState] = createSignal<"idle" | "busy" | "still" | "error">("idle");
@@ -874,10 +917,13 @@ export default function Message(props: {
                   <PollCard poll={poll()} eventId={ev().event_id} isOwn={ev().is_own} actions={props.actions} />
                 )}
               </Show>
+              <Show when={kind() === "live_location" && ev().content.live}>
+                {(live) => <LiveLocationCard place={ev().content.location} live={live()} title={ev().content.body} />}
+              </Show>
               <Show when={kind() === "location" && ev().content.location}>
                 {(place) => <LocationCard place={place()} title={ev().content.body} />}
               </Show>
-              <Show when={ev().content.body && kind() !== "poll" && !(kind() === "location" && ev().content.location)}>
+              <Show when={ev().content.body && kind() !== "poll" && kind() !== "live_location" && !(kind() === "location" && ev().content.location)}>
                 <div>
                   <Show
                     when={kind() === "emote"}

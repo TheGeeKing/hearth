@@ -1635,3 +1635,8 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 .formatted div[data-mx-maths] { margin: 6px 0; overflow-x: auto; }
 .formatted div[data-mx-maths] pre { margin: 0; }
 .formatted math { font-family: "Cambria Math", "STIX Two Math", serif; }
+
+.live-start { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.live-start select { font: inherit; padding: 0.35em 0.5em; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+.location-card.is-live .location-pin { color: #3ba55d; }
+.live-share-bar { flex-wrap: wrap; }

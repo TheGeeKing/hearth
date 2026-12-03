@@ -27,6 +27,8 @@ import SettingsDialog from "./Settings";
 import RoomSettingsDialog from "./RoomSettingsDialog";
 import { ReplacedBanner } from "./RoomUpgrade";
 import JoinRequests from "./JoinRequests";
+import LiveShareBar from "./LiveShareBar";
+import { resetLiveShares } from "./lib/liveShare";
 import { requestJump } from "./lib/jump";
 import ProfileCard from "./ProfileCard";
 import { accountUnread, unreadElsewhere } from "./lib/accounts";
@@ -249,6 +251,7 @@ export default function Chat(props: {
     resetPeople();
     resetMutes();
     resetPresence();
+    resetLiveShares();
     clearMentionRequest();
     closeForward();
     closeSource();
@@ -487,6 +490,7 @@ export default function Chat(props: {
                   }
                 >
                   <JoinRequests roomId={room().room_id} />
+                  <LiveShareBar roomId={room().room_id} />
                   <ReplacedBanner roomId={room().room_id} onOpen={openRoom} />
                   <Timeline
                     room={room()}

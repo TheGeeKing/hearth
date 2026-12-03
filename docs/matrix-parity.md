@@ -15,10 +15,10 @@ mainly in what the UI exposes and in how timeline events are rendered.
 
 | Measure | Estimate |
 | --- | --- |
-| Everyday chat (read, write, react, reply, media, E2EE, DMs, invites) | **~78%** |
+| Everyday chat (read, write, react, reply, media, E2EE, DMs, invites) | **~79%** |
 | Room and space administration | **~40%** |
 | Rendering of timeline events (incoming) | **~80%** |
-| Whole client, against an Element-class feature set | **~78%** |
+| Whole client, against an Element-class feature set | **~79%** |
 
 The "Room setting changed (m.room.…)" lines used to come from a single generic
 string in [`content_view`](../src-tauri/src/timeline_view.rs). Most state events
@@ -45,7 +45,7 @@ covers call, widget and unknown state.
 | Link previews | ✅ | |
 | Formatted (HTML) bodies, incoming | ✅ | Sanitized in the backend (spec tag set, no images or styles), with mention pills and highlighted code. Inline images are not shown. |
 | Polls | ✅ | Create (question, up to 20 answers, single or multiple choice, results hidden until the end or not), vote, end your own poll. Uses the `org.matrix.msc3381.poll.*` events the SDK timeline understands. Editing a poll is not supported. |
-| Location sharing | 🟡 | Static locations (`m.location`) are shown as a card with the coordinates, "Open in OpenStreetMap" and copy. Send your current position (if Windows allows it), typed coordinates or a pasted map link. No embedded map (tiles would tell a map server where the place is) and no live location (beacons) yet. |
+| Location sharing | ✅ | Static locations (`m.location`) show as a card with the coordinates, "Open in OpenStreetMap" and copy; send your current position (if Windows allows it), typed coordinates or a pasted map link. Live location (beacons): share for 15 minutes, 1 hour or 8 hours from the same dialog; Hearth sends your position every 30 seconds while it runs, a bar above the room shows the share with Stop (and Resume after a restart), and other people's live shares show their latest position and when they end. No embedded map (tiles would tell a map server where the place is), so shares open in the browser. Positions are only sent while Hearth is open. |
 | Spoilers | ✅ | Incoming `data-mx-spoiler` text is hidden until clicked (with its reason shown). Type `||hidden||` to send one; the plain body says `[spoiler]`. |
 | Maths | ✅ | Incoming `data-mx-maths` (inline and block) is drawn with KaTeX as MathML, loaded on first use; a formula that doesn't parse shows its source. Type `$$x^2$$` to send one (alone on its line it is a block). Links, macros that loop and huge formulas are refused. |
 | Custom HTML styling | ❌ | Colours and fonts from senders are dropped on purpose. |
@@ -152,7 +152,7 @@ Ordered by how visible the gap is against how little it costs.
 3. ~~**Typing indicators and other people's read receipts.**~~ Done (receipts show names, not avatars yet).
 4. ~~**Room settings screen.**~~ Done for name, topic, picture, join rule and history. Addresses, permissions and room upgrade done.
 5. ~~**Message search.**~~ Done (see the table). Next: phrase queries and sender/date filters.
-6. ~~**Polls**~~ and ~~**location**~~ (static) done. Live location and an opt-in map preview are left.
+6. ~~**Polls**~~ and ~~**location**~~ (static) done. Live location done. An opt-in map preview is left.
 7. ~~**Device list**~~ done. Key backup screen done too. Notification settings done.
 8. **Calls.** Largest item by far.
 
