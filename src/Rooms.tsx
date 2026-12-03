@@ -2,11 +2,13 @@
 import { createResource, createSignal, For, onMount, Show } from "solid-js";
 import {
   acceptInvite,
+  cancelKnock,
   createRoom,
   declineInvite,
   inviteDetails,
   inviteUser,
   joinRoom,
+  knockRoom,
   leaveRoom,
   searchPublicRooms,
   startDm,
@@ -53,6 +55,35 @@ export function InviteView(props: { room: RoomSummary; onDeclined: () => void })
         {/* Once joined, the room list update swaps this view for the timeline. */}
         <button disabled={busy()} onClick={() => run(() => acceptInvite(props.room.room_id))}>
           {busy() ? "Joining…" : "Accept"}
+        </button>
+      </div>
+      <Show when={error()}>
+        <p class="error small">{error()}</p>
+      </Show>
+    </section>
+  );
+}
+
+/** Shown instead of the timeline for a room we asked to join. */
+export function KnockedView(props: { room: RoomSummary; onCancelled: () => void }) {
+  const { busy, error, run } = useAction();
+  return (
+    <section class="invite-view">
+      <RoomAvatar room={props.room} class="avatar large" />
+      <h2>{props.room.name}</h2>
+      <p class="muted">
+        You asked to join this room. You'll get an invitation if the people in charge accept.
+      </p>
+      <div class="row">
+        <button
+          class="danger"
+          disabled={busy()}
+          onClick={async () => {
+            await run(() => cancelKnock(props.room.room_id));
+            if (!error()) props.onCancelled();
+          }}
+        >
+          {busy() ? "Cancelling…" : "Cancel request"}
         </button>
       </div>
       <Show when={error()}>
@@ -118,6 +149,9 @@ export function ExploreDialog(props: { onClose: () => void; onOpened: (roomId: s
   const [address, setAddress] = createSignal("");
   const search = useAction();
   const join = useAction();
+  /** The room being asked to join, and what the asker writes to the admins. */
+  const [asking, setAsking] = createSignal<string | null>(null);
+  const [reason, setReason] = createSignal("");
   let debounce: number | undefined;
 
   async function load(append: boolean) {
@@ -136,6 +170,11 @@ export function ExploreDialog(props: { onClose: () => void; onOpened: (roomId: s
 
   async function joinTarget(target: string) {
     const roomId = await join.run(() => joinRoom(target));
+    if (roomId) props.onOpened(roomId);
+  }
+
+  async function knockTarget(target: string) {
+    const roomId = await join.run(() => knockRoom(target, reason().trim() || null));
     if (roomId) props.onOpened(roomId);
   }
 
@@ -217,9 +256,50 @@ export function ExploreDialog(props: { onClose: () => void; onOpened: (roomId: s
                 when={!room.joined}
                 fallback={<button onClick={() => props.onOpened(room.room_id)}>View</button>}
               >
-                <button disabled={join.busy()} onClick={() => joinTarget(room.alias ?? room.room_id)}>
-                  Join
-                </button>
+                <Show
+                  when={room.join_rule === "knock"}
+                  fallback={
+                    <button disabled={join.busy()} onClick={() => joinTarget(room.alias ?? room.room_id)}>
+                      Join
+                    </button>
+                  }
+                >
+                  <Show
+                    when={!room.requested}
+                    fallback={<button disabled>Requested</button>}
+                  >
+                    <button
+                      disabled={join.busy()}
+                      title="This room needs an admin's approval"
+                      onClick={() => {
+                        setReason("");
+                        setAsking(asking() === room.room_id ? null : room.room_id);
+                      }}
+                    >
+                      Ask to join
+                    </button>
+                  </Show>
+                </Show>
+              </Show>
+              <Show when={asking() === room.room_id}>
+                <form
+                  class="row-form knock-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    knockTarget(room.alias ?? room.room_id);
+                  }}
+                >
+                  <input
+                    value={reason()}
+                    onInput={(e) => setReason(e.currentTarget.value)}
+                    placeholder="Say why you'd like to join (optional)"
+                    maxLength={500}
+                    autofocus
+                  />
+                  <button type="submit" disabled={join.busy()}>
+                    Send request
+                  </button>
+                </form>
               </Show>
             </li>
           )}

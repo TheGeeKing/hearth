@@ -48,6 +48,8 @@ export type RoomSummary = {
   /** For a DM with a single other person: their user ID. */
   dm_user: string | null;
   is_invite: boolean;
+  /** We asked to join and nobody has answered yet. */
+  is_knocked: boolean;
   is_space: boolean;
   /** End-to-end encrypted (or not known yet: treated as encrypted). */
   encrypted: boolean;
@@ -511,6 +513,10 @@ export type PublicRoom = {
   topic: string | null;
   members: number;
   joined: boolean;
+  /** A request to join is already waiting for an answer. */
+  requested: boolean;
+  /** Rooms with "knock" are asked to, not joined. */
+  join_rule: "public" | "knock" | "other";
 };
 
 export type DirectoryPage = { rooms: PublicRoom[]; next_batch: string | null };
@@ -887,3 +893,15 @@ export type Presence = {
 /** Presence of the people the server answers for; the others are left out. */
 export const userPresence = (userIds: string[]) =>
   invoke<Record<string, Presence>>("user_presence", { userIds });
+
+export type KnockView = { user_id: string; display_name: string | null; reason: string | null };
+export type KnockList = { requests: KnockView[]; can_answer: boolean };
+
+/** Ask to join a room that isn't open to everyone; returns its room ID. */
+export const knockRoom = (target: string, reason: string | null) =>
+  invoke<string>("knock_room", { target, reason });
+export const knockRequests = (roomId: string) => invoke<KnockList>("knock_requests", { roomId });
+/** Accept invites them; otherwise they are removed, and banned when `ban` is set. */
+export const answerKnock = (roomId: string, userId: string, accept: boolean, ban = false) =>
+  invoke<void>("answer_knock", { roomId, userId, accept, ban });
+export const cancelKnock = (roomId: string) => invoke<void>("cancel_knock", { roomId });

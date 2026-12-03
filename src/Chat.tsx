@@ -26,6 +26,7 @@ import { avatarColor, initials } from "./lib/format";
 import SettingsDialog from "./Settings";
 import RoomSettingsDialog from "./RoomSettingsDialog";
 import { ReplacedBanner } from "./RoomUpgrade";
+import JoinRequests from "./JoinRequests";
 import { requestJump } from "./lib/jump";
 import ProfileCard from "./ProfileCard";
 import { accountUnread, unreadElsewhere } from "./lib/accounts";
@@ -58,6 +59,7 @@ import {
   ExploreDialog,
   InviteUserDialog,
   InviteView,
+  KnockedView,
   LeaveRoomDialog,
   NewRoomDialog,
   StartChatDialog,
@@ -475,9 +477,16 @@ export default function Chat(props: {
             >
               {(room) => (
                 <Show
-                  when={!room().is_invite}
-                  fallback={<InviteView room={room()} onDeclined={() => setSelectedId(null)} />}
+                  when={!room().is_invite && !room().is_knocked}
+                  fallback={
+                    room().is_knocked ? (
+                      <KnockedView room={room()} onCancelled={() => setSelectedId(null)} />
+                    ) : (
+                      <InviteView room={room()} onDeclined={() => setSelectedId(null)} />
+                    )
+                  }
                 >
+                  <JoinRequests roomId={room().room_id} />
                   <ReplacedBanner roomId={room().room_id} onOpen={openRoom} />
                   <Timeline
                     room={room()}

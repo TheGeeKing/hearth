@@ -211,13 +211,14 @@ export default function RoomList(props: Props) {
     );
   };
   /** Rooms with no tag, which stay in their usual section. */
-  const plain = (r: RoomSummary) => !r.favourite && !r.low_priority;
+  const plain = (r: RoomSummary) => !r.favourite && !r.low_priority && !r.is_knocked;
   const inView = (r: RoomSummary) => !r.is_invite && visible().some((v) => v.room_id === r.room_id);
   return (
     <nav class="room-list">
       <Show when={!isSpaceView(props.view)}>
         <Section {...props} title="Invites" filter={(r) => r.is_invite} />
       </Show>
+      <Section {...props} title="Requests sent" filter={(r) => r.is_knocked && inView(r)} />
       <Section {...props} title="Favourites" filter={(r) => r.favourite && inView(r)} />
       <Show when={props.view === "home"}>
         <Section {...props} title="Direct messages" filter={(r) => !r.is_invite && !r.is_space && r.is_dm && plain(r)} />

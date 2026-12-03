@@ -15,10 +15,10 @@ mainly in what the UI exposes and in how timeline events are rendered.
 
 | Measure | Estimate |
 | --- | --- |
-| Everyday chat (read, write, react, reply, media, E2EE, DMs, invites) | **~76%** |
+| Everyday chat (read, write, react, reply, media, E2EE, DMs, invites) | **~77%** |
 | Room and space administration | **~40%** |
 | Rendering of timeline events (incoming) | **~80%** |
-| Whole client, against an Element-class feature set | **~76%** |
+| Whole client, against an Element-class feature set | **~77%** |
 
 The "Room setting changed (m.room.…)" lines used to come from a single generic
 string in [`content_view`](../src-tauri/src/timeline_view.rs). Most state events
@@ -100,7 +100,7 @@ their type.
 | Edit room name, topic, avatar | ✅ | Room settings dialog from the room header, limited by the user's power levels. |
 | Edit room settings (join rules, history visibility, alias, permissions) | 🟡 | Join rule (invite-only or public), history visibility and addresses are editable. Addresses: list, add and remove those on your homeserver, and choose the main one. Permissions: the rank needed to send, invite, kick, ban, delete messages and change the name, picture, topic and other settings. Not covered: publishing to the room directory, per-event-type and per-user custom levels, and space-restricted joining. |
 | Room upgrade | ✅ | Room settings shows the room version and upgrades it to a version the server offers, then opens the new room. A replaced room shows a bar with a link to its successor. Members are not invited automatically, and there is no "upgrade to new version" prompt for rooms the server has marked unsafe. |
-| Knocking (request to join) | ❌ | Shown in the timeline only. |
+| Knocking (request to join) | ✅ | Rooms in the directory that need approval show "Ask to join" with an optional message. Requests you sent are listed under "Requests sent" and can be cancelled. Admins see a bar above the room to let people in, decline or ban. Knocking by typed address only works through the directory (the address box still tries a plain join). |
 | Room member list | ✅ | |
 | Mark unread, mark read | ✅ | |
 | Ignore user | ✅ | |

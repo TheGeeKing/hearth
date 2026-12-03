@@ -870,12 +870,13 @@ audio { display: block; margin: 0.2rem 0; }
 .directory { list-style: none; margin: 0.5rem 0; padding: 0; max-height: 45vh; overflow-y: auto; }
 .directory-item {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
   padding: 0.5rem 0.25rem;
   border-bottom: 1px solid var(--border);
 }
-.directory-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.directory-text { flex: 1; min-width: 120px; display: flex; flex-direction: column; }
 .directory-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topic {
   display: -webkit-box;
@@ -1623,3 +1624,9 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 .presence-dot.inline { position: static; display: inline-block; margin-right: 6px; border: none; width: 9px; height: 9px; vertical-align: middle; }
 .presence-dot.inline.off { background: var(--text-muted); }
 .profile-presence { margin: 4px 0 8px; }
+
+.knock-form { flex-basis: 100%; margin-top: 6px; }
+.join-requests { flex-wrap: wrap; }
+.join-request-list { flex-basis: 100%; list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.join-request-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.join-request-who { min-width: 0; word-break: break-word; }
