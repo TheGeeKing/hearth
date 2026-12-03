@@ -18,7 +18,7 @@ mainly in what the UI exposes and in how timeline events are rendered.
 | Everyday chat (read, write, react, reply, media, E2EE, DMs, invites) | **~75%** |
 | Room and space administration | **~40%** |
 | Rendering of timeline events (incoming) | **~80%** |
-| Whole client, against an Element-class feature set | **~70%** |
+| Whole client, against an Element-class feature set | **~71%** |
 
 The "Room setting changed (m.room.…)" lines used to come from a single generic
 string in [`content_view`](../src-tauri/src/timeline_view.rs). Most state events
@@ -103,7 +103,7 @@ their type.
 | Room member list | ✅ | |
 | Mark unread, mark read | ✅ | |
 | Ignore user | ✅ | |
-| Room tags (favourites, low priority) | ❌ | |
+| Room tags (favourites, low priority) | ✅ | Right-click a room: add to favourites or move to low priority. Favourites are listed first and low priority last, in every view. Stored as the account's `m.favourite` / `m.lowpriority` tags, so Element shows the same. Custom tags and ordering within a tag are not supported. |
 
 ## Presence and ephemeral data
 

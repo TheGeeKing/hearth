@@ -204,19 +204,23 @@ export default function RoomList(props: Props) {
           : !r.is_space && (r.is_invite || r.is_dm),
     );
   };
+  /** Rooms with no tag, which stay in their usual section. */
+  const plain = (r: RoomSummary) => !r.favourite && !r.low_priority;
+  const inView = (r: RoomSummary) => !r.is_invite && visible().some((v) => v.room_id === r.room_id);
   return (
     <nav class="room-list">
       <Show when={!isSpaceView(props.view)}>
         <Section {...props} title="Invites" filter={(r) => r.is_invite} />
       </Show>
+      <Section {...props} title="Favourites" filter={(r) => r.favourite && inView(r)} />
       <Show when={props.view === "home"}>
-        <Section {...props} title="Direct messages" filter={(r) => !r.is_invite && !r.is_space && r.is_dm} />
+        <Section {...props} title="Direct messages" filter={(r) => !r.is_invite && !r.is_space && r.is_dm && plain(r)} />
       </Show>
       <Show when={inSpace()}>
         {(space) => (
           <>
             <Section {...props} title="Invites" filter={(r) => r.is_invite && space().has(r.room_id)} />
-            <Section {...props} title="Rooms" filter={(r) => !r.is_invite && !r.is_space && space().has(r.room_id)} />
+            <Section {...props} title="Rooms" filter={(r) => !r.is_invite && !r.is_space && space().has(r.room_id) && plain(r)} />
           </>
         )}
       </Show>
@@ -224,9 +228,10 @@ export default function RoomList(props: Props) {
         <Section
           {...props}
           title="Text rooms"
-          filter={(r) => groupRoom(r, roomsInSpaces(props.rooms))}
+          filter={(r) => groupRoom(r, roomsInSpaces(props.rooms)) && plain(r)}
         />
       </Show>
+      <Section {...props} title="Low priority" filter={(r) => r.low_priority && inView(r)} />
       <Show when={props.rooms.length === 0}>
         <p class="muted pad">Loading rooms…</p>
       </Show>

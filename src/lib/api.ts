@@ -55,6 +55,9 @@ export type RoomSummary = {
   unread_notifications: number;
   unread_mentions: number;
   marked_unread: boolean;
+  /** Tagged favourite or low priority (never both). */
+  favourite: boolean;
+  low_priority: boolean;
   last_activity: number | null;
   /** JSON-encoded MediaSource of the room avatar (see `mediaUrl`). */
   avatar: string | null;
@@ -281,6 +284,9 @@ export type TypingUpdate = {
 export const markRead = (roomId: string) => invoke<void>("mark_read", { roomId });
 
 /** Mark any room read (the room-level "unread" is done from a message). */
+/** Put a room under Favourites or Low priority, or neither with null. */
+export const setRoomTag = (roomId: string, tag: "favourite" | "low_priority" | null) =>
+  invoke<void>("set_room_tag", { roomId, tag });
 export const setRoomUnread = (roomId: string, unread: boolean) =>
   invoke<void>("set_room_unread", { roomId, unread });
 

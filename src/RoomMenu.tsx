@@ -1,7 +1,7 @@
 // Right-click menu of a room or space: mute its notifications.
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
-import { setRoomUnread, type RoomSummary } from "./lib/api";
+import { setRoomTag, setRoomUnread, type RoomSummary } from "./lib/api";
 import { describeMute, isMutedNow, MUTE_CHOICES, muteEnd, muteRoom, unmuteRoom } from "./lib/mute";
 
 type Open = { roomId: string; name: string; room?: RoomSummary; x: number; y: number };
@@ -72,6 +72,33 @@ export default function RoomMenu() {
                 }}
               >
                 Mark as read
+              </button>
+              <div class="context-menu-separator" role="separator" />
+            </Show>
+            <Show when={o().room && !o().room!.is_space}>
+              <button
+                role="menuitem"
+                onClick={() => {
+                  const room = o().room!;
+                  setRoomTag(o().roomId, room.favourite ? null : "favourite").catch((e) =>
+                    console.warn("could not change the tag", e),
+                  );
+                  close();
+                }}
+              >
+                {o().room!.favourite ? "Remove from favourites" : "Add to favourites"}
+              </button>
+              <button
+                role="menuitem"
+                onClick={() => {
+                  const room = o().room!;
+                  setRoomTag(o().roomId, room.low_priority ? null : "low_priority").catch((e) =>
+                    console.warn("could not change the tag", e),
+                  );
+                  close();
+                }}
+              >
+                {o().room!.low_priority ? "Remove from low priority" : "Move to low priority"}
               </button>
               <div class="context-menu-separator" role="separator" />
             </Show>
