@@ -14,6 +14,7 @@ mod polls;
 mod previews;
 mod profile;
 mod push_settings;
+mod room_aliases;
 mod room_settings;
 mod rooms;
 mod search;
@@ -141,6 +142,10 @@ pub fn run() {
             push_settings::set_push_default,
             push_settings::add_push_keyword,
             push_settings::remove_push_keyword,
+            room_aliases::room_aliases,
+            room_aliases::add_room_alias,
+            room_aliases::set_main_alias,
+            room_aliases::remove_room_alias,
             membership::invite_details,
             membership::accept_invite,
             membership::decline_invite,

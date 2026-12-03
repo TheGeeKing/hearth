@@ -1,0 +1,205 @@
+//! A room's addresses (`#name:server`): the ones published on this account's
+//! homeserver, and which of them is the main one shown to people.
+
+use matrix_sdk::{
+    Client, Room,
+    ruma::{
+        OwnedRoomAliasId, RoomAliasId, RoomId,
+        api::client::room::aliases,
+        events::{StateEventType, room::canonical_alias::RoomCanonicalAliasEventContent},
+    },
+};
+use serde::Serialize;
+use tauri::State;
+
+use crate::auth::AppState;
+
+type CmdResult<T> = Result<T, String>;
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+async fn current_client(auth: &AppState) -> CmdResult<Client> {
+    auth.client
+        .lock()
+        .await
+        .clone()
+        .ok_or_else(|| "Not signed in".to_owned())
+}
+
+fn get_room(client: &Client, room_id: &str) -> CmdResult<Room> {
+    let room_id = RoomId::parse(room_id).map_err(err)?;
+    client
+        .get_room(&room_id)
+        .ok_or_else(|| "Unknown room".to_owned())
+}
+
+#[derive(Serialize)]
+pub struct RoomAliases {
+    /// The main address, if any.
+    main: Option<String>,
+    /// Addresses published on the homeserver for this room.
+    local: Vec<String>,
+    /// Other addresses listed on the room, hosted anywhere.
+    other: Vec<String>,
+    /// Domain new addresses are created on.
+    server: String,
+    can_set_main: bool,
+}
+
+/// `#localpart:server` for what the user typed. Accepts the bare name or the
+/// full address.
+fn build_alias(input: &str, server: &str) -> CmdResult<OwnedRoomAliasId> {
+    let name = input.trim().trim_start_matches('#');
+    let name = name.split(':').next().unwrap_or_default();
+    if name.is_empty() {
+        return Err("Type a name for the address".into());
+    }
+    if name.len() > 100
+        || name
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '#' | ':' | '/' | '\\'))
+    {
+        return Err("An address can't contain spaces, # : or slashes".into());
+    }
+    RoomAliasId::parse(format!("#{}:{server}", name.to_lowercase())).map_err(err)
+}
+
+async fn read(client: &Client, room: &Room) -> CmdResult<RoomAliases> {
+    let me = client.user_id().ok_or("Not signed in")?;
+    let levels = room.power_levels().await.map_err(err)?;
+    let mut local: Vec<String> = client
+        .send(aliases::v3::Request::new(room.room_id().to_owned()))
+        .await
+        .map(|r| r.aliases.iter().map(|a| a.to_string()).collect())
+        .unwrap_or_default();
+    local.sort();
+    let main = room.canonical_alias();
+    let mut other: Vec<String> = room
+        .alt_aliases()
+        .iter()
+        .map(|a| a.to_string())
+        .filter(|a| !local.contains(a))
+        .collect();
+    other.sort();
+    Ok(RoomAliases {
+        main: main.map(|a| a.to_string()),
+        local,
+        other,
+        server: me.server_name().to_string(),
+        can_set_main: levels.user_can_send_state(me, StateEventType::RoomCanonicalAlias),
+    })
+}
+
+#[tauri::command]
+pub async fn room_aliases(auth: State<'_, AppState>, room_id: String) -> CmdResult<RoomAliases> {
+    let client = current_client(&auth).await?;
+    let room = get_room(&client, &room_id)?;
+    read(&client, &room).await
+}
+
+/// Publish a new address for the room. The first one becomes the main address
+/// when the room has none and you may set it.
+#[tauri::command]
+pub async fn add_room_alias(
+    auth: State<'_, AppState>,
+    room_id: String,
+    name: String,
+) -> CmdResult<RoomAliases> {
+    let client = current_client(&auth).await?;
+    let room = get_room(&client, &room_id)?;
+    let server = client.user_id().ok_or("Not signed in")?.server_name();
+    let alias = build_alias(&name, server.as_str())?;
+    if !client.is_room_alias_available(&alias).await.map_err(err)? {
+        return Err(format!("{alias} is already taken"));
+    }
+    client
+        .create_room_alias(&alias, room.room_id())
+        .await
+        .map_err(|e| format!("Could not create {alias}: {e}"))?;
+    let state = read(&client, &room).await?;
+    if state.main.is_none() && state.can_set_main {
+        // Best effort: the address exists either way.
+        let _ = set_canonical(&room, Some(alias), None).await;
+        return read(&client, &room).await;
+    }
+    Ok(state)
+}
+
+/// Rewrite `m.room.canonical_alias`. `main` replaces the main address;
+/// `drop_alt` removes one from the other-addresses list.
+async fn set_canonical(
+    room: &Room,
+    main: Option<OwnedRoomAliasId>,
+    drop_alt: Option<&RoomAliasId>,
+) -> CmdResult<()> {
+    let mut content = RoomCanonicalAliasEventContent::new();
+    content.alias = main;
+    content.alt_aliases = room
+        .alt_aliases()
+        .into_iter()
+        .filter(|a| Some(a.as_ref()) != drop_alt && Some(a) != content.alias.as_ref())
+        .collect();
+    room.send_state_event(content).await.map_err(err)?;
+    Ok(())
+}
+
+/// Choose the main address, or clear it with `None`.
+#[tauri::command]
+pub async fn set_main_alias(
+    auth: State<'_, AppState>,
+    room_id: String,
+    alias: Option<String>,
+) -> CmdResult<RoomAliases> {
+    let client = current_client(&auth).await?;
+    let room = get_room(&client, &room_id)?;
+    let alias = alias
+        .map(|a| RoomAliasId::parse(a).map_err(err))
+        .transpose()?;
+    set_canonical(&room, alias, None).await?;
+    read(&client, &room).await
+}
+
+/// Delete an address from the homeserver, and from the room's list if it was
+/// there and you may edit it.
+#[tauri::command]
+pub async fn remove_room_alias(
+    auth: State<'_, AppState>,
+    room_id: String,
+    alias: String,
+) -> CmdResult<RoomAliases> {
+    let client = current_client(&auth).await?;
+    let room = get_room(&client, &room_id)?;
+    let alias = RoomAliasId::parse(alias).map_err(err)?;
+    client
+        .remove_room_alias(&alias)
+        .await
+        .map_err(|e| format!("Could not remove {alias}: {e}"))?;
+    let state = read(&client, &room).await?;
+    if state.can_set_main {
+        let main = room.canonical_alias().filter(|m| *m != alias);
+        let listed = room.alt_aliases().contains(&alias);
+        if main != room.canonical_alias() || listed {
+            let _ = set_canonical(&room, main, Some(&alias)).await;
+            return read(&client, &room).await;
+        }
+    }
+    Ok(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builds_addresses() {
+        let a = |s: &str| build_alias(s, "example.org").map(|a| a.to_string());
+        assert_eq!(a("Lounge").unwrap(), "#lounge:example.org");
+        assert_eq!(a("#lounge").unwrap(), "#lounge:example.org");
+        assert_eq!(a("#lounge:other.net").unwrap(), "#lounge:example.org");
+        assert!(a("").is_err());
+        assert!(a("two words").is_err());
+        assert!(a("a/b").is_err());
+    }
+}
