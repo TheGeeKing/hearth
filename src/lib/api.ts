@@ -805,3 +805,27 @@ export const setMainAlias = (roomId: string, alias: string | null) =>
   invoke<RoomAliases>("set_main_alias", { roomId, alias });
 export const removeRoomAlias = (roomId: string, alias: string) =>
   invoke<RoomAliases>("remove_room_alias", { roomId, alias });
+
+/** The rank (power level) a room asks for before someone may do each thing. */
+export type RoomRequirements = {
+  send_messages: number | null;
+  invite: number | null;
+  kick: number | null;
+  ban: number | null;
+  delete_messages: number | null;
+  room_name: number | null;
+  room_avatar: number | null;
+  room_topic: number | null;
+  other_settings: number | null;
+};
+
+export type RoomPermissionsView = RoomRequirements & {
+  can_edit: boolean;
+  /** Highest rank we may ask for; null for a room creator. */
+  my_level: number | null;
+};
+
+export const roomRequirements = (roomId: string) =>
+  invoke<RoomPermissionsView>("room_requirements", { roomId });
+export const updateRoomPermissions = (roomId: string, change: Partial<RoomRequirements>) =>
+  invoke<RoomPermissionsView>("update_room_permissions", { roomId, change });

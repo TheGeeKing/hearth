@@ -18,7 +18,7 @@ mainly in what the UI exposes and in how timeline events are rendered.
 | Everyday chat (read, write, react, reply, media, E2EE, DMs, invites) | **~75%** |
 | Room and space administration | **~40%** |
 | Rendering of timeline events (incoming) | **~80%** |
-| Whole client, against an Element-class feature set | **~68%** |
+| Whole client, against an Element-class feature set | **~69%** |
 
 The "Room setting changed (m.room.…)" lines used to come from a single generic
 string in [`content_view`](../src-tauri/src/timeline_view.rs). Most state events
@@ -97,7 +97,7 @@ their type.
 | Kick, ban, unban | ✅ | |
 | Per-user rank (power level) | ✅ | Presets only (Muted, Default, Moderator, Admin). |
 | Edit room name, topic, avatar | ✅ | Room settings dialog from the room header, limited by the user's power levels. |
-| Edit room settings (join rules, history visibility, alias, permissions) | 🟡 | Join rule (invite-only or public), history visibility and addresses are editable. Addresses: list, add and remove those on your homeserver, and choose the main one. Not covered: publishing to the room directory, permissions and space-restricted joining. |
+| Edit room settings (join rules, history visibility, alias, permissions) | 🟡 | Join rule (invite-only or public), history visibility and addresses are editable. Addresses: list, add and remove those on your homeserver, and choose the main one. Permissions: the rank needed to send, invite, kick, ban, delete messages and change the name, picture, topic and other settings. Not covered: publishing to the room directory, per-event-type and per-user custom levels, and space-restricted joining. |
 | Room upgrade | ❌ | |
 | Knocking (request to join) | ❌ | Shown in the timeline only. |
 | Room member list | ✅ | |
@@ -148,7 +148,7 @@ Ordered by how visible the gap is against how little it costs.
    "Room setting changed" lines. Raises timeline rendering from ~35% to ~70%.
 2. ~~**Incoming HTML bodies.**~~ Done.
 3. ~~**Typing indicators and other people's read receipts.**~~ Done (receipts show names, not avatars yet).
-4. ~~**Room settings screen.**~~ Done for name, topic, picture, join rule and history. Addresses done. Still missing: permissions, room upgrade.
+4. ~~**Room settings screen.**~~ Done for name, topic, picture, join rule and history. Addresses and permissions done. Still missing: room upgrade.
 5. ~~**Message search.**~~ Done (see the table). Next: phrase queries and sender/date filters.
 6. ~~**Polls**~~ and ~~**location**~~ (static) done. Live location and an opt-in map preview are left.
 7. ~~**Device list**~~ done. Key backup screen done too. Notification settings done except per-room server overrides.

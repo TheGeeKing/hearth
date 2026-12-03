@@ -1,0 +1,88 @@
+// Which rank each action in a room needs, inside the room settings dialog.
+// Changes apply at once; they don't wait for the dialog's Save button.
+import { createResource, For, Show } from "solid-js";
+import {
+  roomRequirements,
+  updateRoomPermissions,
+  type RoomPermissionsView,
+  type RoomRequirements,
+} from "./lib/api";
+import { useAction } from "./ui";
+
+const ROWS: { key: keyof RoomRequirements; label: string }[] = [
+  { key: "send_messages", label: "Send messages" },
+  { key: "invite", label: "Invite people" },
+  { key: "kick", label: "Remove people" },
+  { key: "ban", label: "Ban people" },
+  { key: "delete_messages", label: "Delete other people's messages" },
+  { key: "room_name", label: "Change the room name" },
+  { key: "room_avatar", label: "Change the room picture" },
+  { key: "room_topic", label: "Change the topic" },
+  { key: "other_settings", label: "Change other settings" },
+];
+
+const RANKS: [number, string][] = [
+  [0, "Everyone"],
+  [50, "Moderators"],
+  [100, "Admins"],
+];
+
+export default function RoomPermissionsSection(props: { roomId: string }) {
+  const [data, { mutate }] = createResource(() => roomRequirements(props.roomId));
+  const { busy, error, run } = useAction();
+
+  const change = (key: keyof RoomRequirements, level: number) =>
+    run(async () => {
+      mutate(await updateRoomPermissions(props.roomId, { [key]: level }));
+      return true;
+    });
+
+  const options = (d: RoomPermissionsView, current: number | null) => {
+    const list = RANKS.filter(([level]) => d.my_level === null || level <= d.my_level);
+    // Keep a level the room already uses, even when it is not one of ours.
+    if (current !== null && !list.some(([level]) => level === current)) {
+      list.push([current, `Rank ${current}`]);
+      list.sort((a, b) => a[0] - b[0]);
+    }
+    return list;
+  };
+
+  return (
+    <div class="profile-field room-permissions">
+      <span class="profile-label">Who can…</span>
+      <Show when={data()} fallback={<span class="muted small">Loading…</span>}>
+        {(d) => (
+          <>
+            <For each={ROWS}>
+              {(row) => (
+                <label class="settings-field">
+                  <span>{row.label}</span>
+                  <select
+                    disabled={!d().can_edit || busy() || d()[row.key] === null}
+                    onChange={(e) => change(row.key, Number(e.currentTarget.value))}
+                  >
+                    <For each={options(d(), d()[row.key])}>
+                      {([level, label]) => (
+                        <option value={level} selected={d()[row.key] === level}>
+                          {label}
+                        </option>
+                      )}
+                    </For>
+                  </select>
+                </label>
+              )}
+            </For>
+            <span class="muted small">
+              {d().can_edit
+                ? "Someone needs at least the rank you pick. You can't pick a rank above your own. Changes apply immediately."
+                : "Only people who may change permissions can edit this."}
+            </span>
+          </>
+        )}
+      </Show>
+      <Show when={error()}>
+        <p class="error small">{error()}</p>
+      </Show>
+    </div>
+  );
+}
