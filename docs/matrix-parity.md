@@ -16,9 +16,9 @@ mainly in what the UI exposes and in how timeline events are rendered.
 | Measure | Estimate |
 | --- | --- |
 | Everyday chat (read, write, react, reply, media, E2EE, DMs, invites) | **~75%** |
-| Room and space administration | **~25%** |
+| Room and space administration | **~40%** |
 | Rendering of timeline events (incoming) | **~80%** |
-| Whole client, against an Element-class feature set | **~50%** |
+| Whole client, against an Element-class feature set | **~55%** |
 
 The "Room setting changed (m.room.…)" lines used to come from a single generic
 string in [`content_view`](../src-tauri/src/timeline_view.rs). Most state events
@@ -96,8 +96,8 @@ their type.
 | Leave room | ✅ | |
 | Kick, ban, unban | ✅ | |
 | Per-user rank (power level) | ✅ | Presets only (Muted, Default, Moderator, Admin). |
-| Edit room name, topic, avatar | ❌ | |
-| Edit room settings (join rules, history visibility, alias, permissions) | ❌ | |
+| Edit room name, topic, avatar | ✅ | Room settings dialog from the room header, limited by the user's power levels. |
+| Edit room settings (join rules, history visibility, alias, permissions) | 🟡 | Join rule (invite-only or public) and history visibility are editable. Alias, permissions and space-restricted joining are not. |
 | Room upgrade | ❌ | |
 | Knocking (request to join) | ❌ | Shown in the timeline only. |
 | Room member list | ✅ | |
@@ -148,7 +148,7 @@ Ordered by how visible the gap is against how little it costs.
    "Room setting changed" lines. Raises timeline rendering from ~35% to ~70%.
 2. ~~**Incoming HTML bodies.**~~ Done.
 3. ~~**Typing indicators and other people's read receipts.**~~ Done (receipts show names, not avatars yet).
-4. **Room settings screen.** Name, topic, avatar, permissions, join rules.
+4. ~~**Room settings screen.**~~ Done for name, topic, picture, join rule and history. Still missing: alias, permissions, room upgrade.
 5. **Message search.**
 6. **Polls, then location.**
 7. **Device list, key backup screen, notification settings.**
