@@ -29,7 +29,8 @@ use matrix_sdk_ui::{
     room_list_service::{RoomListService, filters::new_filter_non_left},
     sync_service::SyncService,
     timeline::{
-        MsgLikeKind, RoomExt, Timeline, TimelineEventItemId, TimelineFocus, TimelineItemContent,
+        EncryptedMessage, MsgLikeKind, RoomExt, Timeline, TimelineEventItemId, TimelineFocus,
+        TimelineItemContent,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -1037,6 +1038,57 @@ pub async fn set_room_tag(
         }
         Some(other) => Err(format!("Unknown tag \"{other}\"")),
     }
+}
+
+/// Try again to read the open room's undecryptable messages: fetch their keys
+/// from the server-side key backup when there is one, then decrypt again with
+/// whatever keys this device has. Other devices are asked for keys by the SDK
+/// on its own. Returns how many messages are still unreadable.
+#[tauri::command]
+pub async fn retry_decryption(
+    auth: State<'_, AppState>,
+    chat: State<'_, ChatState>,
+    room_id: String,
+) -> CmdResult<usize> {
+    let client = current_client(&auth).await?;
+    let timeline = open_timeline(&chat, &room_id).await?;
+    let room_id = RoomId::parse(&room_id).map_err(err)?;
+
+    let undecryptable = |item: &matrix_sdk_ui::timeline::TimelineItem| -> Option<String> {
+        match &item.as_event()?.content().as_msglike()?.kind {
+            MsgLikeKind::UnableToDecrypt(EncryptedMessage::MegolmV1AesSha2 {
+                session_id, ..
+            }) => Some(session_id.clone()),
+            _ => None,
+        }
+    };
+    let sessions: std::collections::BTreeSet<String> = timeline
+        .items()
+        .await
+        .iter()
+        .filter_map(|item| undecryptable(item))
+        .collect();
+    if sessions.is_empty() {
+        return Ok(0);
+    }
+
+    let backups = client.encryption().backups();
+    if backups.are_enabled().await {
+        for session in &sessions {
+            if let Err(e) = backups.download_room_key(&room_id, session).await {
+                tracing::debug!("backup key {session}: {e}");
+            }
+        }
+    }
+    timeline.retry_decryption(sessions).await;
+    // Decryption runs in the background: give it a moment before counting.
+    tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+    Ok(timeline
+        .items()
+        .await
+        .iter()
+        .filter(|item| undecryptable(item).is_some())
+        .count())
 }
 
 /// Mark a room unread (a dot in the room list), or read: the flag is cleared

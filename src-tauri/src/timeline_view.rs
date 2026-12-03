@@ -14,12 +14,33 @@ use matrix_sdk::ruma::{
         },
     },
 };
+use matrix_sdk_base::crypto::types::events::UtdCause;
 use matrix_sdk_ui::timeline::{
     AnyOtherStateEventContentChange, EventSendState, EventTimelineItem, MemberProfileChange,
     MembershipChange, MsgLikeKind, RoomMembershipChange, TimelineDetails, TimelineEventItemId,
     TimelineItem, TimelineItemContent, VirtualTimelineItem,
 };
 use serde::Serialize;
+
+/// Why a message can't be read, in words, with what to try where there is
+/// something to try.
+fn utd_text(cause: Option<UtdCause>) -> &'static str {
+    match cause {
+        Some(UtdCause::SentBeforeWeJoined) => {
+            "Unable to decrypt: this was sent before you joined the room."
+        }
+        Some(UtdCause::HistoricalMessageAndBackupIsDisabled) => {
+            "Unable to decrypt: this is from before this session was set up. Turn on key backup to read old messages."
+        }
+        Some(UtdCause::UnsignedDevice | UtdCause::UnknownDevice) => {
+            "Unable to decrypt: it was sent from a session that isn't verified, so it didn't share the key."
+        }
+        Some(UtdCause::VerificationViolation) => {
+            "Unable to decrypt: the sender's identity changed, so the key was not shared."
+        }
+        _ => "Unable to decrypt this message. Its key hasn't arrived yet.",
+    }
+}
 
 /// A downloadable file or image. Sources are JSON-encoded `MediaSource`s:
 /// the frontend passes them back as-is to the `media://` protocol.
@@ -978,9 +999,7 @@ pub fn content_view(content: &TimelineItemContent) -> (ContentView, bool) {
                 }
             }
             MsgLikeKind::Redacted => ContentView::new("redacted", "Message deleted"),
-            MsgLikeKind::UnableToDecrypt(_) => {
-                ContentView::new("utd", "Unable to decrypt this message")
-            }
+            MsgLikeKind::UnableToDecrypt(utd) => ContentView::new("utd", utd_text(utd.utd_cause())),
             MsgLikeKind::Poll(poll) => ContentView::new("poll", poll.results().question),
             _ => ContentView::new("other", "Unsupported message"),
         },
@@ -1021,6 +1040,13 @@ fn membership_text(change: &RoomMembershipChange) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn undecryptable_messages_say_why() {
+        assert!(utd_text(Some(UtdCause::SentBeforeWeJoined)).contains("before you joined"));
+        assert!(utd_text(Some(UtdCause::HistoricalMessageAndBackupIsDisabled)).contains("backup"));
+        assert!(utd_text(None).contains("key"));
+    }
+
     use super::*;
     use matrix_sdk::ruma::events::room::{
         join_rules::RoomJoinRulesEventContent, name::RoomNameEventContent,
