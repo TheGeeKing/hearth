@@ -1,0 +1,158 @@
+# Matrix feature parity
+
+How much of the Matrix client-server surface Hearth covers today. This is a
+hand audit of the code (`src-tauri/src/*.rs`, `src/*.tsx`) against the spec and
+against what a full client such as Element offers. It is an estimate, not a
+test result, so re-check a row before relying on it.
+
+Hearth is built on `matrix-sdk` / `matrix-sdk-ui` 0.20 (sliding sync, OAuth
+login, the SDK timeline), so the protocol plumbing is mostly there. The gaps are
+mainly in what the UI exposes and in how timeline events are rendered.
+
+**Legend:** ✅ done · 🟡 partial · ❌ not started
+
+## Summary
+
+| Measure | Estimate |
+| --- | --- |
+| Everyday chat (read, write, react, reply, media, E2EE, DMs, invites) | **~75%** |
+| Room and space administration | **~25%** |
+| Rendering of timeline events (incoming) | **~75%** |
+| Whole client, against an Element-class feature set | **~40–45%** |
+
+The "Room setting changed (m.room.…)" lines used to come from a single generic
+string in [`content_view`](../src-tauri/src/timeline_view.rs). Most state events
+now have their own sentence (`other_state_text`). Remaining generic wording
+covers call, widget and unknown state.
+
+## Messages and timeline
+
+| Feature | Status | Notes |
+| --- | --- | --- |
+| Text, notice, emote (`m.text`, `m.notice`, `m.emote`) | ✅ | Markdown on send. |
+| Images, video, audio, files | ✅ | Captions and thumbnails supported. Voice messages are not distinguished from audio. |
+| Stickers, custom emoji, sticker packs | ✅ | Beyond the spec: pack store and pack spaces. |
+| GIFs | ✅ | Sent as links through a GIF provider, not a spec feature. |
+| Edits | ✅ | |
+| Redactions (delete) | ✅ | Shown as "Message deleted". |
+| Replies | ✅ | |
+| Threads | ✅ | Side panel with its own timeline. |
+| Reactions | ✅ | |
+| Mentions (user pings) | ✅ | Linked in the formatted body. Room pings (`@room`) not verified. |
+| Forward | ✅ | |
+| Pinned messages | ✅ | Panel in the room header, pin events link to the message. |
+| Report content | ✅ | |
+| Link previews | ✅ | |
+| Formatted (HTML) bodies, incoming | 🟡 | Only user links and code fences are read. Bold, lists, quotes and links from other clients show as plain text. |
+| Polls | ❌ | Placeholder text "Poll (not supported yet)". |
+| Location sharing | ❌ | Shows as "Unsupported message" or plain text. |
+| Spoilers, custom HTML, KaTeX | ❌ | |
+| Message search | ❌ | |
+| Unable to decrypt | 🟡 | Shown as an error line. No "request keys" or retry action. |
+| View source | ❌ | |
+
+## State events in the timeline
+
+These are the events behind the "Room setting changed" lines. Each one needs a
+sentence of its own (the SDK already provides the previous and new content).
+
+| Event | Status | What is shown today |
+| --- | --- | --- |
+| `m.room.member` (join, leave, invite, kick, ban, knock) | ✅ | "X joined the room" and similar. |
+| `m.room.member` profile change | ✅ | Says whether the name or the picture changed, with the old and new name. |
+| `m.room.power_levels` | 🟡 | Only per-user rank changes. Permission changes show as "changed a room setting". |
+| `m.room.pinned_events` | ✅ | |
+| `m.room.name` | ✅ | A sentence. |
+| `m.room.topic` | ✅ | A sentence. |
+| `m.room.avatar` | ✅ | A sentence. |
+| `m.room.canonical_alias` | ✅ | A sentence. |
+| `m.room.join_rules` | ✅ | A sentence. |
+| `m.room.history_visibility` | ✅ | A sentence. |
+| `m.room.guest_access` | ✅ | A sentence. |
+| `m.room.encryption` | ✅ | "turned on end-to-end encryption". |
+| `m.room.create` | ✅ | A sentence. |
+| `m.room.tombstone` (room upgrade) | 🟡 | A sentence, but no link to the new room. |
+| `m.room.server_acl` | ✅ | A sentence. |
+| `m.room.third_party_invite` | ✅ | A sentence. |
+| `m.space.child` / `m.space.parent` | ✅ | A sentence. |
+| Call and widget state (`m.call.member`, `im.vector.modular.widgets`) | 🟡 | "changed a room setting". The raw event type is no longer shown. |
+
+Cheapest fix: map the SDK's `AnyOtherStateEventContentChange` variants to
+sentences in `timeline_view.rs`, the same way `pin_change_text` and
+`rank_change_text` already do. Hide events that carry no meaning for a reader
+(for example `m.room.create`, widget and call-member state) instead of printing
+their type.
+
+## Rooms, spaces and membership
+
+| Feature | Status | Notes |
+| --- | --- | --- |
+| Room list with unread and highlight counts | ✅ | Sliding sync room list. |
+| Spaces (rail) | 🟡 | Browsing yes. Creating, editing and managing a space no. |
+| Direct messages (start, list) | ✅ | |
+| Create room | 🟡 | Basic creation. Options are limited. |
+| Join by alias or ID, public room directory | ✅ | |
+| Invites (view, accept, decline, send) | ✅ | |
+| Leave room | ✅ | |
+| Kick, ban, unban | ✅ | |
+| Per-user rank (power level) | ✅ | Presets only (Muted, Default, Moderator, Admin). |
+| Edit room name, topic, avatar | ❌ | |
+| Edit room settings (join rules, history visibility, alias, permissions) | ❌ | |
+| Room upgrade | ❌ | |
+| Knocking (request to join) | ❌ | Shown in the timeline only. |
+| Room member list | ✅ | |
+| Mark unread, mark read | ✅ | |
+| Ignore user | ✅ | |
+| Room tags (favourites, low priority) | ❌ | |
+
+## Presence and ephemeral data
+
+| Feature | Status | Notes |
+| --- | --- | --- |
+| Read receipts and read marker | 🟡 | Own receipts sent. Showing other people's receipts is not confirmed. |
+| Typing indicators | ❌ | Neither sent nor shown. |
+| Presence (online, away) | ❌ | |
+
+## Encryption and account
+
+| Feature | Status | Notes |
+| --- | --- | --- |
+| End-to-end encryption (Olm, Megolm) | ✅ | Provided by the SDK. |
+| Device verification (SAS emoji) | ✅ | |
+| Cross-signing and secret storage | ✅ | Recovery key flow. |
+| Key backup | 🟡 | Enabled through recovery setup. No standalone management screen. |
+| Device list and remote sign-out | ❌ | |
+| Password login | ✅ | |
+| OAuth / OIDC login | ✅ | |
+| Multiple accounts | ✅ | |
+| Profile (name, avatar) editing | ✅ | |
+| Push rules / notification settings | 🟡 | Desktop notifications follow the account's server rules. No UI to edit them. Per-room mute is local. |
+| Account data sync (settings across devices) | 🟡 | Used for packs and notes. |
+| Deactivate account, change password | ❌ | |
+
+## Calls and integrations
+
+| Feature | Status | Notes |
+| --- | --- | --- |
+| Voice and video calls (1:1, MatrixRTC, Element Call) | ❌ | |
+| Widgets and integrations | ❌ | |
+| Bridged-room niceties | ❌ | Nothing specific. |
+
+## Suggested order of work
+
+Ordered by how visible the gap is against how little it costs.
+
+1. ~~**State event sentences.**~~ Done except power-level permission changes and the tombstone link. Name, topic, avatar, encryption, join rules,
+   history visibility, tombstone, alias, plus profile changes with real detail.
+   Hide the noise. Small, local to `timeline_view.rs`, and removes the
+   "Room setting changed" lines. Raises timeline rendering from ~35% to ~70%.
+2. **Incoming HTML bodies.** Render sanitized `formatted_body`. Everyone else's
+   messages currently lose their formatting.
+3. **Typing indicators and other people's read receipts.** Visible every day.
+4. **Room settings screen.** Name, topic, avatar, permissions, join rules.
+5. **Message search.**
+6. **Polls, then location.**
+7. **Device list, key backup screen, notification settings.**
+8. **Calls.** Largest item by far.
+
+Doing 1 to 3 would move the whole-client estimate to roughly 50%.
