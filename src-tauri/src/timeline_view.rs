@@ -857,8 +857,11 @@ fn sanitize_html(html: &str) -> String {
         .add_tag_attributes("a", &["href"])
         .add_tag_attributes("ol", &["start"])
         .add_tag_attributes("code", &["class"])
+        .add_tag_attributes("span", &["data-mx-spoiler"])
         .attribute_filter(|element, attribute, value| match (element, attribute) {
             ("code", "class") => is_code_language(value).then(|| value.into()),
+            // The reason is shown next to the hidden text: keep it short.
+            ("span", "data-mx-spoiler") => Some(value.chars().take(120).collect::<String>().into()),
             _ => Some(value.into()),
         })
         .url_schemes(["http", "https", "mailto", "matrix"].into())
@@ -1082,6 +1085,16 @@ mod tests {
         assert!(ok.contains("class=\"language-rust\""));
         let bad = sanitize_html("<code class=\"language-a b hidden\">x</code>");
         assert!(!bad.contains("class"), "{bad}");
+    }
+
+    #[test]
+    fn spoilers_keep_their_marker_and_a_short_reason() {
+        let html = sanitize_html("<span data-mx-spoiler>secret</span>");
+        assert!(html.contains("data-mx-spoiler"), "{html}");
+        let long = format!("<span data-mx-spoiler=\"{}\">x</span>", "r".repeat(500));
+        assert!(sanitize_html(&long).len() < 250);
+        let style = sanitize_html("<span style=\"color:red\" data-mx-spoiler>x</span>");
+        assert!(!style.contains("style"), "{style}");
     }
 
     #[test]

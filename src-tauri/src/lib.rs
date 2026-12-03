@@ -23,6 +23,7 @@ mod search;
 mod search_index;
 mod session;
 mod settings;
+mod spoilers;
 mod stickers;
 mod timeline_view;
 mod tray;

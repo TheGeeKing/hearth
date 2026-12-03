@@ -744,7 +744,19 @@ pub async fn send_message(
     let mut mention_set = Mentions::with_user_ids(user_ids);
     mention_set.room = room_mention.unwrap_or(false);
 
-    let msgtype = if mentions.is_empty() {
+    let msgtype = if let Some(spoilered) = crate::spoilers::find(body) {
+        let source = if mentions.is_empty() {
+            spoilered.marked
+        } else {
+            link_mentions(&spoilered.marked, &mentions)
+        };
+        let html = FormattedBody::markdown(&source)
+            .map(|f| f.body)
+            .unwrap_or_else(|| crate::spoilers::escape(&source));
+        let mut text = TextMessageEventContent::plain(spoilered.plain);
+        text.formatted = Some(FormattedBody::html(crate::spoilers::finish(&html)));
+        MessageType::Text(text)
+    } else if mentions.is_empty() {
         MessageType::text_markdown(body)
     } else {
         let mut text = TextMessageEventContent::plain(body);
