@@ -17,8 +17,8 @@ mainly in what the UI exposes and in how timeline events are rendered.
 | --- | --- |
 | Everyday chat (read, write, react, reply, media, E2EE, DMs, invites) | **~75%** |
 | Room and space administration | **~25%** |
-| Rendering of timeline events (incoming) | **~75%** |
-| Whole client, against an Element-class feature set | **~40–45%** |
+| Rendering of timeline events (incoming) | **~80%** |
+| Whole client, against an Element-class feature set | **~45–50%** |
 
 The "Room setting changed (m.room.…)" lines used to come from a single generic
 string in [`content_view`](../src-tauri/src/timeline_view.rs). Most state events
@@ -43,7 +43,7 @@ covers call, widget and unknown state.
 | Pinned messages | ✅ | Panel in the room header, pin events link to the message. |
 | Report content | ✅ | |
 | Link previews | ✅ | |
-| Formatted (HTML) bodies, incoming | 🟡 | Only user links and code fences are read. Bold, lists, quotes and links from other clients show as plain text. |
+| Formatted (HTML) bodies, incoming | ✅ | Sanitized in the backend (spec tag set, no images or styles), with mention pills and highlighted code. Inline images, spoilers and math are not shown. |
 | Polls | ❌ | Placeholder text "Poll (not supported yet)". |
 | Location sharing | ❌ | Shows as "Unsupported message" or plain text. |
 | Spoilers, custom HTML, KaTeX | ❌ | |
@@ -146,8 +146,7 @@ Ordered by how visible the gap is against how little it costs.
    history visibility, tombstone, alias, plus profile changes with real detail.
    Hide the noise. Small, local to `timeline_view.rs`, and removes the
    "Room setting changed" lines. Raises timeline rendering from ~35% to ~70%.
-2. **Incoming HTML bodies.** Render sanitized `formatted_body`. Everyone else's
-   messages currently lose their formatting.
+2. ~~**Incoming HTML bodies.**~~ Done.
 3. **Typing indicators and other people's read receipts.** Visible every day.
 4. **Room settings screen.** Name, topic, avatar, permissions, join rules.
 5. **Message search.**
