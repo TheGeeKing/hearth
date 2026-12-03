@@ -60,7 +60,6 @@ export default function Composer(props: {
   const [text, setText] = createSignal("");
   const [panelOpen, setPanelOpen] = createSignal(false);
   const [staged, setStaged] = createSignal<Staged[]>([]);
-  const [caption, setCaption] = createSignal("");
   /** "2/5" while a batch uploads, else null. */
   const [progress, setProgress] = createSignal<string | null>(null);
   // @-mentions: the room's members (loaded on first use), the popup state and
@@ -76,7 +75,6 @@ export default function Composer(props: {
   let chosen: Chosen[] = [];
   let membersFor = "";
   let input!: HTMLTextAreaElement;
-  let captionInput: HTMLInputElement | undefined;
   let filePicker!: HTMLInputElement;
   const replyEventId = () => props.replyTo?.event_id ?? null;
 
@@ -213,6 +211,7 @@ export default function Composer(props: {
   }
 
   async function send() {
+    if (staged().length > 0 && !props.editing) return sendStaged();
     const raw = text().trim();
     if (!raw) return;
     const editing = props.editing;
@@ -245,23 +244,19 @@ export default function Composer(props: {
       preview: file.type.startsWith("image/") ? URL.createObjectURL(file) : null,
     }));
     setStaged([...staged(), ...added]);
-    queueMicrotask(() => captionInput?.focus());
+    queueMicrotask(() => input.focus());
   }
 
   function unstage(id: number) {
     const item = staged().find((s) => s.id === id);
     if (item?.preview) URL.revokeObjectURL(item.preview);
     setStaged(staged().filter((s) => s.id !== id));
-    if (staged().length === 0) {
-      setCaption("");
-      input.focus();
-    }
+    if (staged().length === 0) input.focus();
   }
 
   function clearStaged() {
     for (const s of staged()) if (s.preview) URL.revokeObjectURL(s.preview);
     setStaged([]);
-    setCaption("");
   }
   onCleanup(clearStaged);
 
@@ -274,7 +269,9 @@ export default function Composer(props: {
     const items = staged();
     if (items.length === 0 || progress()) return;
     const replyTo = props.editing ? null : replyEventId();
-    const text = caption().trim() || null;
+    const picked = chosen;
+    const raw = text().trim();
+    const caption = raw ? finalizeMentions(raw, picked, canMentionRoom()).body : null;
     try {
       for (const [i, item] of items.entries()) {
         setProgress(`${i + 1}/${items.length}`);
@@ -282,13 +279,15 @@ export default function Composer(props: {
           props.roomId,
           item.file,
           i === 0 ? replyTo : null,
-          i === 0 ? text : null,
+          i === 0 ? caption : null,
           props.threadId ?? null,
         );
         unstage(item.id);
       }
-      setCaption("");
-      if (!props.editing) props.onCancel();
+      setText("");
+      setToken(null);
+      chosen = [];
+      props.onCancel();
     } catch (e) {
       props.onError(String(e));
     } finally {
@@ -366,29 +365,9 @@ export default function Composer(props: {
               <PlusIcon size={24} />
             </button>
           </div>
-          <form
-            class="staging-caption"
-            onSubmit={(e) => {
-              e.preventDefault();
-              sendStaged();
-            }}
-          >
-            <input
-              ref={captionInput}
-              type="text"
-              placeholder="Add a caption (optional)"
-              value={caption()}
-              disabled={!!progress()}
-              onInput={(e) => setCaption(e.currentTarget.value)}
-              onPaste={onPaste}
-            />
-            <button type="button" class="link small" disabled={!!progress()} onClick={clearStaged}>
-              Cancel
-            </button>
-            <button type="submit" class="primary" disabled={!!progress()}>
-              {progress() ? `Sending ${progress()}…` : `Send ${staged().length}`}
-            </button>
-          </form>
+          <Show when={progress()}>
+            <span class="small muted">Sending {progress()}…</span>
+          </Show>
         </div>
       </Show>
       <Show when={panelOpen()}>
@@ -561,6 +540,9 @@ export default function Composer(props: {
             if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
               e.preventDefault();
               send();
+            } else if (e.key === "Escape" && staged().length > 0 && !progress()) {
+              e.preventDefault();
+              clearStaged();
             } else if (e.key === "Escape" && (props.replyTo || props.editing)) {
               e.preventDefault();
               props.onCancel();

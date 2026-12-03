@@ -1043,8 +1043,6 @@ audio { display: block; margin: 0.2rem 0; }
 .staged-remove:hover:not(:disabled) { background: var(--danger); }
 .staged-add { display: grid; place-items: center; padding: 0; color: var(--text-muted); border: 2px dashed var(--border); background: none; }
 .staged-add:hover:not(:disabled) { color: var(--text); }
-.staging-caption { display: flex; align-items: center; gap: 8px; }
-.staging-caption input { flex: 1; min-width: 0; }
 
 /* --- Emoji, GIF and sticker pickers ----------------------------------- */
 
