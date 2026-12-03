@@ -721,3 +721,28 @@ export type LinkPreview = {
 /** Open Graph preview of `url`, fetched by the homeserver; null when it has none. */
 export const linkPreview = (url: string) =>
   invoke<LinkPreview | null>("link_preview", { url });
+
+export type DeviceView = {
+  device_id: string;
+  name: string | null;
+  last_seen_ip: string | null;
+  /** Milliseconds since the epoch. */
+  last_seen: number | null;
+  current: boolean;
+  verified: boolean;
+};
+
+export type DeviceList = {
+  devices: DeviceView[];
+  /** Accounts managed by OAuth sign sessions out on the provider's page. */
+  oauth: boolean;
+  management_url: string | null;
+};
+
+export const listDevices = () => invoke<DeviceList>("list_devices");
+export const renameDevice = (deviceId: string, name: string) =>
+  invoke<void>("rename_device", { deviceId, name });
+/** Rejects with "password required" when the server wants the account password. */
+export const signOutDevices = (deviceIds: string[], password?: string) =>
+  invoke<void>("sign_out_devices", { deviceIds, password: password ?? null });
+export const verifyDevice = (deviceId: string) => invoke<void>("verify_device", { deviceId });
