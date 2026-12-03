@@ -72,6 +72,8 @@ pub struct ContentView {
     poll: Option<PollView>,
     /// Set for locations (`kind` is "location"; `body` describes the place).
     location: Option<crate::locations::GeoPoint>,
+    /// Set for live locations (`kind` is "live_location"): `location` is the latest position.
+    live: Option<crate::live_location::LiveView>,
 }
 
 /// `text`, found in the body, jumps to the message `event_id`.
@@ -91,6 +93,7 @@ impl ContentView {
             html: None,
             poll: None,
             location: None,
+            live: None,
         }
     }
 }
@@ -914,6 +917,7 @@ fn message_view(msgtype: &MessageType, body: &str) -> ContentView {
                 html: None,
                 poll: None,
                 location: None,
+                live: None,
             }
         }
         MessageType::Video(c) => {
@@ -933,6 +937,7 @@ fn message_view(msgtype: &MessageType, body: &str) -> ContentView {
                 html: None,
                 poll: None,
                 location: None,
+                live: None,
             }
         }
         MessageType::Audio(c) => {
@@ -952,6 +957,7 @@ fn message_view(msgtype: &MessageType, body: &str) -> ContentView {
                 html: None,
                 poll: None,
                 location: None,
+                live: None,
             }
         }
         MessageType::File(c) => {
@@ -971,6 +977,7 @@ fn message_view(msgtype: &MessageType, body: &str) -> ContentView {
                 html: None,
                 poll: None,
                 location: None,
+                live: None,
             }
         }
         _ => ContentView::new("other", body),
@@ -1004,10 +1011,30 @@ pub fn content_view(content: &TimelineItemContent) -> (ContentView, bool) {
                     html: None,
                     poll: None,
                     location: None,
+                    live: None,
                 }
             }
             MsgLikeKind::Redacted => ContentView::new("redacted", "Message deleted"),
             MsgLikeKind::UnableToDecrypt(utd) => ContentView::new("utd", utd_text(utd.utd_cause())),
+            MsgLikeKind::LiveLocation(state) => {
+                let title = state
+                    .description()
+                    .map(|d| format!("Live location: {d}"))
+                    .unwrap_or_else(|| "Live location".to_owned());
+                let mut view = ContentView::new("live_location", title);
+                view.location = state
+                    .latest_location()
+                    .and_then(|l| crate::locations::parse_geo_uri(l.geo_uri()));
+                let start = u64::from(state.ts().0);
+                view.live = Some(crate::live_location::LiveView {
+                    live: state.is_live(),
+                    ends_at: start.saturating_add(
+                        u64::try_from(state.timeout().as_millis()).unwrap_or(u64::MAX),
+                    ),
+                    updated_at: state.latest_location().map(|l| u64::from(l.ts().0)),
+                });
+                view
+            }
             MsgLikeKind::Poll(poll) => ContentView::new("poll", poll.results().question),
             _ => ContentView::new("other", "Unsupported message"),
         },

@@ -6,6 +6,7 @@ mod diff;
 mod gifs;
 mod key_backup;
 mod knocking;
+mod live_location;
 mod locations;
 mod maths;
 mod media;
@@ -99,6 +100,10 @@ pub fn run() {
             rooms::typing_notice,
             locations::read_coordinates,
             locations::send_location,
+            live_location::live_share_status,
+            live_location::start_live_share,
+            live_location::send_live_position,
+            live_location::stop_live_share,
             devices::list_devices,
             devices::rename_device,
             devices::sign_out_devices,

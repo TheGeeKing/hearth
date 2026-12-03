@@ -26,7 +26,7 @@ pub struct GeoPoint {
     pub accuracy: Option<f64>,
 }
 
-fn point(lat: f64, lon: f64, accuracy: Option<f64>) -> Option<GeoPoint> {
+pub(crate) fn point(lat: f64, lon: f64, accuracy: Option<f64>) -> Option<GeoPoint> {
     ((-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon)).then_some(GeoPoint {
         lat,
         lon,
