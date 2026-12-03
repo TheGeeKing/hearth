@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.7.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.6.0...hearth-v1.7.0) (2026-12-03)
+
+
+### Features
+
+* **composer:** send staged images with the normal text box ([5af3ea2](https://github.com/TheGeeKing/hearth/commit/5af3ea22c2d9929eefa034ffd1b38a1d1c440d45))
+* **timeline:** mark a message and all below it as unread ([29ab63b](https://github.com/TheGeeKing/hearth/commit/29ab63bf7dae77c1488a987cfe83b505d09952ce))
+* **timeline:** show "Original message unavailable" when a reply target fails to load ([2b88a44](https://github.com/TheGeeKing/hearth/commit/2b88a442d3530ec0de6573b7d2fc8124dc50a088))
+* **tray:** highlight the app icon when unread and badge pings ([7af34e3](https://github.com/TheGeeKing/hearth/commit/7af34e3c0c54188582c0f4479ccdbe61092a6231))
+
+
+### Bug Fixes
+
+* **rooms:** drop room-level "Mark as unread" from the room menu ([53f8d50](https://github.com/TheGeeKing/hearth/commit/53f8d509a05a98e1b49b14a00d5ddcea331d2647))
+* **timeline:** fetch unloaded reply targets so previews stop sticking on loading ([16842e8](https://github.com/TheGeeKing/hearth/commit/16842e8321850e71716d724876b736ba4a2673da))
+
 ## [1.6.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.5.0...hearth-v1.6.0) (2026-12-03)
 
 
