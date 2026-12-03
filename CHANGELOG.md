@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.6.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.5.0...hearth-v1.6.0) (2026-12-03)
+
+
+### Features
+
+* **accounts:** keep other accounts syncing in the background ([1b93c0f](https://github.com/TheGeeKing/hearth/commit/1b93c0f96dbc80b9ce4d19457e090f483b8663f6))
+* **accounts:** scope muted rooms and people to each account ([1e5a25e](https://github.com/TheGeeKing/hearth/commit/1e5a25e503cb040ca3d01300d8afcf1513a7bab3))
+* **accounts:** show unread counts of other accounts ([3591227](https://github.com/TheGeeKing/hearth/commit/35912278a77c3b3632ae7895e760be6892bd0e5c))
+* **accounts:** switch, add and sign out of accounts from the user panel ([f5db438](https://github.com/TheGeeKing/hearth/commit/f5db43820a471b7c57f5d5bf289605da9c959291))
+* **timeline:** highlight code blocks in all highlight.js languages ([51c9ed2](https://github.com/TheGeeKing/hearth/commit/51c9ed299bfd4cde3053e541bbbdba21190ad883))
+* **timeline:** render fenced code blocks with syntax highlighting ([d0461ef](https://github.com/TheGeeKing/hearth/commit/d0461efa516f41aee4d265bda417cc9efec36a69))
+
+
+### Bug Fixes
+
+* **accounts:** reset per-account frontend state when switching ([a604aff](https://github.com/TheGeeKing/hearth/commit/a604affa2359e2a5ecd2a4cc4b941f4448a0cbb8))
+* **session:** explain how to unblock the store migration ([5e21587](https://github.com/TheGeeKing/hearth/commit/5e2158725295cbd676ef4be5537c201dfb5a5656))
+
+
+### Performance Improvements
+
+* **timeline:** load highlight.js on first code block ([bb2a8e4](https://github.com/TheGeeKing/hearth/commit/bb2a8e40578dfba28105c642c41e53d4fbd43463))
+
 ## [1.5.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.4.0...hearth-v1.5.0) (2026-12-02)
 
 
