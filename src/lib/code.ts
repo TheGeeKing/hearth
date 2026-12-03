@@ -1,6 +1,6 @@
 // Fenced code blocks in message text: finding them, and highlighting them with
-// highlight.js (its "common" bundle: the ~40 most used languages).
-import hljs from "highlight.js/lib/common";
+// highlight.js (full set: 190+ languages).
+import hljs from "highlight.js";
 
 export type Segment =
   | { kind: "text"; text: string }
