@@ -9,7 +9,7 @@ use std::sync::Arc;
 use futures_util::{StreamExt, pin_mut};
 use matrix_sdk::{
     Room, RoomState,
-    room::edit::EditedContent,
+    room::{Receipts, edit::EditedContent},
     ruma::{
         EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId,
         api::client::receipt::create_receipt::v3::ReceiptType,
@@ -870,6 +870,27 @@ pub async fn set_room_unread(
         .mark_as_read(ReceiptType::Read)
         .await
         .map_err(err)?;
+    Ok(())
+}
+
+/// Mark a message and everything after it as unread: the fully-read marker
+/// moves back to `before_event_id`, the event right above that message. The
+/// room is also flagged unread so it shows a dot while it is not on screen.
+#[tauri::command]
+pub async fn mark_unread_from(
+    auth: State<'_, AppState>,
+    room_id: String,
+    before_event_id: String,
+) -> CmdResult<()> {
+    let client = current_client(&auth).await?;
+    let room_id = RoomId::parse(&room_id).map_err(err)?;
+    let room = client.get_room(&room_id).ok_or("Unknown room")?;
+    let event_id = EventId::parse(&before_event_id).map_err(err)?;
+    room.send_multiple_receipts(Receipts::new().fully_read_marker(event_id))
+        .await
+        .map_err(err)?;
+    // Sending receipts clears the flag: set it after.
+    room.set_unread_flag(true).await.map_err(err)?;
     Ok(())
 }
 

@@ -165,9 +165,13 @@ export const closeThread = () => invoke<void>("close_thread");
 
 export const markRead = (roomId: string) => invoke<void>("mark_read", { roomId });
 
-/** Mark any room unread (a dot), or read. */
+/** Mark any room read (the room-level "unread" is done from a message). */
 export const setRoomUnread = (roomId: string, unread: boolean) =>
   invoke<void>("set_room_unread", { roomId, unread });
+
+/** Mark the message after `beforeEventId`, and all below it, as unread. */
+export const markUnreadFrom = (roomId: string, beforeEventId: string) =>
+  invoke<void>("mark_unread_from", { roomId, beforeEventId });
 
 export const editMessage = (
   roomId: string,

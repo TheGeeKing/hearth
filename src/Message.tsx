@@ -27,7 +27,7 @@ import { openUserMenu } from "./UserActions";
 import ReportDialog from "./ReportDialog";
 import { FORWARDABLE_KINDS, openForward } from "./Forward";
 import { copyText, messageLink } from "./lib/share";
-import { AlertIcon, ForwardIcon, PencilIcon, PinIcon, ReplyIcon, ShareIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
+import { AlertIcon, EyeOffIcon, ForwardIcon, PencilIcon, PinIcon, ReplyIcon, ShareIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
 
 export type MessageActions = {
   /** What we may do in the room. */
@@ -38,6 +38,8 @@ export type MessageActions = {
   pinned: () => string[];
   /** Pin or unpin a message. */
   onTogglePin: (ev: EventItem, pin: boolean) => void;
+  /** Mark this message and all below it as unread. Absent inside a thread. */
+  onMarkUnread?: (ev: EventItem) => void;
   /** Set inside a thread panel. */
   threadId?: string;
   /** Absent inside a thread. */
@@ -443,6 +445,13 @@ export default function Message(props: {
         label: "Share",
         icon: () => <ShareIcon size={18} />,
         onClick: () => copyText(messageLink(props.actions.roomId, ev().event_id!)).catch(() => {}),
+      });
+    }
+    if (props.actions.onMarkUnread && ev().event_id) {
+      items.push({
+        label: "Mark as unread",
+        icon: () => <EyeOffIcon size={18} />,
+        onClick: () => props.actions.onMarkUnread?.(ev()),
       });
     }
     if (canReport()) {

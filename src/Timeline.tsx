@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
   markRead,
+  markUnreadFrom as markUnreadFromApi,
   isAnimatable,
   mediaUrl,
   memberNames,
@@ -144,6 +145,8 @@ export default function Timeline(props: {
   /** The newest item the user has had in view; what comes after is "new". */
   const [seenNewestId, setSeenNewestId] = createSignal<string | null>(null);
   let receiptSent = false;
+  /** "Mark as unread" was used: no automatic receipt until the user scrolls. */
+  let holdRead = false;
   let jumpCancelled = false;
 
   function countIncoming(from: number) {
@@ -308,6 +311,7 @@ export default function Timeline(props: {
 
   function onScroll() {
     lastScrollAt = Date.now();
+    holdRead = false;
     // Remember whether the view sits on the very bottom, so content that
     // grows afterwards (new messages, media loading) keeps it there.
     stick = atPresent() && (headingToPresent || -scroller.scrollTop <= 2);
@@ -419,10 +423,10 @@ export default function Timeline(props: {
 
   /** Only when the newest message is on screen and the window is focused. */
   function scheduleMarkRead() {
-    if (!document.hasFocus() || !atBottom()) return;
+    if (holdRead || !document.hasFocus() || !atBottom()) return;
     clearTimeout(readTimer);
     readTimer = window.setTimeout(() => {
-      if (!document.hasFocus() || !atBottom()) return;
+      if (holdRead || !document.hasFocus() || !atBottom()) return;
       markRead(roomId).then(
         () => {
           receiptSent = true;
@@ -437,10 +441,36 @@ export default function Timeline(props: {
     task.catch((e) => setError(String(e)));
   }
 
+  /** Mark `ev` and everything below it as new, as if it had just arrived. */
+  async function markUnreadFrom(ev: EventItem) {
+    const list = items();
+    const at = list.findIndex((i) => i.id === ev.id);
+    // The marker sits on the event above; none is loaded above the very first.
+    let before: string | null = null;
+    for (let i = at - 1; i >= 0 && !before; i--) {
+      const item = list[i];
+      if (item.type === "event" && item.event_id) before = item.event_id;
+    }
+    if (at < 0 || !before) {
+      setError("Load earlier messages first: there is nothing above this one to mark from.");
+      return;
+    }
+    try {
+      holdRead = true;
+      await markUnreadFromApi(roomId, before);
+      setFirstUnreadId(ev.id);
+      setBarDismissed(false);
+    } catch (e) {
+      holdRead = false;
+      setError(String(e));
+    }
+  }
+
   const actions: MessageActions = {
     permissions,
     roomId,
     pinned,
+    onMarkUnread: (ev) => void markUnreadFrom(ev),
     onTogglePin: (ev, pin) => {
       if (ev.event_id) report(setPinned(roomId, ev.event_id, pin).then(setPinnedIds));
     },
