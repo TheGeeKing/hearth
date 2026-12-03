@@ -19,6 +19,7 @@ import {
   initials,
 } from "./lib/format";
 import { userName } from "./lib/people";
+import { highlightHtml, splitFences } from "./lib/code";
 import { frequentEmoji } from "./lib/emoji";
 import { LinkPreviewCard } from "./LinkPreview";
 import { openContextMenu, type MenuItem } from "./ContextMenu";
@@ -118,8 +119,58 @@ export function firstLinks(body: string): string[] {
   return [...new Set(urls)].slice(0, 2);
 }
 
-/** The message text; tagged people show as clickable pills, as the viewer names them. */
+/** A fenced code block: monospace, highlighted when the language is known, copyable. */
+function CodeBlock(props: { lang: string; code: string }) {
+  const [copied, setCopied] = createSignal(false);
+  return (
+    <div class="code-block">
+      <div class="code-block-bar">
+        <span class="code-block-lang">{props.lang}</span>
+        <button
+          type="button"
+          class="code-block-copy"
+          onClick={() => {
+            copyText(props.code);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          }}
+        >
+          {copied() ? "Copied" : "Copy"}
+        </button>
+      </div>
+      <pre>
+        <Show
+          when={highlightHtml(props.code, props.lang)}
+          fallback={<code>{props.code}</code>}
+        >
+          {(html) => <code class={`hljs language-${props.lang}`} innerHTML={html()} />}
+        </Show>
+      </pre>
+    </div>
+  );
+}
+
+/** The message text; fenced code blocks are set apart from the prose around them. */
 function MessageText(props: {
+  body: string;
+  mentions: EventItem["mentions"];
+  onOpenProfile: MessageActions["onOpenProfile"];
+}) {
+  return (
+    <For each={splitFences(props.body)}>
+      {(seg) =>
+        seg.kind === "code" ? (
+          <CodeBlock lang={seg.lang} code={seg.code} />
+        ) : (
+          <MessageProse body={seg.text} mentions={props.mentions} onOpenProfile={props.onOpenProfile} />
+        )
+      }
+    </For>
+  );
+}
+
+/** Prose; tagged people show as clickable pills, as the viewer names them. */
+function MessageProse(props: {
   body: string;
   mentions: EventItem["mentions"];
   onOpenProfile: MessageActions["onOpenProfile"];
