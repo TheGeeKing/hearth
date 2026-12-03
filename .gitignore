@@ -1,2 +1,4 @@
 node_modules
 dist
+# Element Call build, fetched by scripts/fetch-element-call.mjs
+/src-tauri/element-call

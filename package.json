@@ -10,6 +10,7 @@
     "build": "vite build",
     "serve": "vite preview",
     "tauri": "tauri",
+    "fetch:call": "node scripts/fetch-element-call.mjs",
     "app:dev": "tauri dev -- --config .cargo/dev.toml",
     "app:build": "tauri build -- --config .cargo/release.toml",
     "prepare": "git config core.hooksPath .githooks"
