@@ -110,6 +110,7 @@ pub fn run() {
             room_settings::set_room_avatar,
             room_settings::remove_room_avatar,
             rooms::set_room_unread,
+            rooms::set_room_tag,
             rooms::mark_unread_from,
             rooms::edit_message,
             rooms::delete_message,

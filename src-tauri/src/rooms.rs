@@ -132,6 +132,9 @@ pub struct RoomSummary {
     unread_notifications: u64,
     unread_mentions: u64,
     marked_unread: bool,
+    /// Tagged `m.favourite` / `m.lowpriority`; a room has at most one.
+    favourite: bool,
+    low_priority: bool,
     /// Milliseconds since the Unix epoch.
     last_activity: Option<u64>,
     /// JSON-encoded `MediaSource` of the room avatar, for `media://`.
@@ -162,6 +165,8 @@ impl RoomSummary {
             unread_notifications: room.num_unread_notifications(),
             unread_mentions: room.num_unread_mentions(),
             marked_unread: room.is_marked_unread(),
+            favourite: room.is_favourite(),
+            low_priority: room.is_low_priority(),
             last_activity: room.latest_event_timestamp().map(|ts| u64::from(ts.0)),
             avatar: avatar_url(room)
                 .await
@@ -1005,6 +1010,33 @@ pub async fn toggle_reaction(
 
 pub(crate) async fn timeline_for(chat: &ChatState, room_id: &str) -> CmdResult<Arc<Timeline>> {
     open_timeline(chat, room_id).await
+}
+
+/// Put a room under Favourites or Low priority, or neither (`None`). The
+/// tags are account data, so they follow the account to other clients.
+#[tauri::command]
+pub async fn set_room_tag(
+    auth: State<'_, AppState>,
+    room_id: String,
+    tag: Option<String>,
+) -> CmdResult<()> {
+    let client = current_client(&auth).await?;
+    let room_id = RoomId::parse(&room_id).map_err(err)?;
+    let room = client.get_room(&room_id).ok_or("Unknown room")?;
+    match tag.as_deref() {
+        Some("favourite") => room.set_is_favourite(true, None).await.map_err(err),
+        Some("low_priority") => room.set_is_low_priority(true, None).await.map_err(err),
+        None => {
+            if room.is_favourite() {
+                room.set_is_favourite(false, None).await.map_err(err)?;
+            }
+            if room.is_low_priority() {
+                room.set_is_low_priority(false, None).await.map_err(err)?;
+            }
+            Ok(())
+        }
+        Some(other) => Err(format!("Unknown tag \"{other}\"")),
+    }
 }
 
 /// Mark a room unread (a dot in the room list), or read: the flag is cleared
