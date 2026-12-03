@@ -27,6 +27,12 @@ export const ArrowDownIcon = (p: P) => (
     <path d="M12 5v14M6 13l6 6 6-6" />
   </Icon>
 );
+export const SearchIcon = (p: P) => (
+  <Icon size={p.size}>
+    <circle cx="11" cy="11" r="7" />
+    <path d="m21 21-4.3-4.3" />
+  </Icon>
+);
 export const HashIcon = (p: P) => (
   <Icon size={p.size}>
     <path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18" />

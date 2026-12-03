@@ -175,6 +175,37 @@ export const openThread = (roomId: string, threadId: string) =>
 
 export const closeThread = () => invoke<void>("close_thread");
 
+// --- Message search (src-tauri/src/search_index.rs) ---
+
+export type SearchHit = {
+  event_id: string;
+  room_id: string;
+  room_name: string;
+  sender: string;
+  sender_name: string | null;
+  timestamp: number;
+  body: string;
+  /** `[start, end)` ranges of `body` (UTF-16, as JS counts) that matched. */
+  highlights: [number, number][];
+};
+
+/** Turn the search index on (or off, deleting it); optionally read recent history. */
+export const startSearchIndex = (enabled: boolean, history: boolean) =>
+  invoke<void>("start_search_index", { enabled, history });
+
+export const searchMessages = (query: string, roomId: string | null) =>
+  invoke<SearchHit[]>("search_messages", { query, roomId });
+
+export const searchStatus = () => invoke<{ enabled: boolean; indexed: number }>("search_status");
+
+/** Progress of the background pass over room history (the "search-index" event). */
+export type SearchIndexProgress = {
+  indexed: number;
+  running: boolean;
+  rooms_done: number;
+  rooms_total: number;
+};
+
 /** Tell the room whether we are typing. Cheap to call on every keystroke. */
 export const typingNotice = (roomId: string, typing: boolean) =>
   invoke<void>("typing_notice", { roomId, typing });

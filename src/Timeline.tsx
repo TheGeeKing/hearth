@@ -37,8 +37,10 @@ import { FloatingEmojiPicker } from "./Pickers";
 import { rememberEmoji } from "./lib/emoji";
 import { hasKnownName, openProfile, rememberNames, roomName } from "./lib/people";
 import { useAction } from "./ui";
-import { ArrowDownIcon, AtIcon, GearIcon, HashIcon, LogOutIcon, PinIcon, UserPlusIcon } from "./icons";
+import { ArrowDownIcon, AtIcon, GearIcon, HashIcon, LogOutIcon, PinIcon, SearchIcon, UserPlusIcon } from "./icons";
 import PinnedPanel from "./PinnedPanel";
+import SearchPanel from "./SearchPanel";
+import { takeJump } from "./lib/jump";
 
 type TimelineUpdate = { room_id: string; diffs: ListDiff<TimelineItem>[] };
 
@@ -81,6 +83,8 @@ export default function Timeline(props: {
   onInvite: () => void;
   onLeave: () => void;
   onRoomSettings: () => void;
+  /** Open a room and scroll to a message in it. */
+  onOpenMessage: (roomId: string, eventId: string) => void;
   onOpenSettings: () => void;
   onOpenStore: () => void;
 }) {
@@ -101,9 +105,13 @@ export default function Timeline(props: {
   const [threadId, setThreadIdRaw] = createSignal<string | null>(null);
   const [showPins, setShowPins] = createSignal(false);
   // One side panel at a time.
+  const [showSearch, setShowSearch] = createSignal(false);
   const setThreadId = (id: string | null) => {
     setThreadIdRaw(id);
-    if (id) setShowPins(false);
+    if (id) {
+      setShowPins(false);
+      setShowSearch(false);
+    }
   };
   const [replyTo, setReplyTo] = createSignal<EventItem | null>(null);
   const [editing, setEditing] = createSignal<EventItem | null>(null);
@@ -507,6 +515,31 @@ export default function Timeline(props: {
     onOpenThread: (ev) => ev.event_id && setThreadId(ev.event_id),
   };
 
+  function toggleSearch() {
+    const open = !showSearch();
+    setShowSearch(open);
+    if (open) {
+      setShowPins(false);
+      setThreadIdRaw(null);
+    }
+  }
+
+  /** Go to a message, loading older history until it turns up. */
+  async function goToMessage(eventId: string) {
+    const loaded = () => items().some((i) => i.type === "event" && i.event_id === eventId);
+    for (let pages = 0; !loaded() && !reachedStart() && pages < MAX_JUMP_PAGES; pages++) {
+      try {
+        setReachedStart(await paginateBack(roomId));
+      } catch (e) {
+        setError(String(e));
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 60));
+    }
+    if (loaded()) jumpToEvent(eventId);
+    else setError("That message is too far back to jump to.");
+  }
+
   /** Scroll to a loaded message and flash it. Does nothing if it isn't loaded. */
   function jumpToEvent(eventId: string) {
     const index = items().findIndex((i) => i.type === "event" && i.event_id === eventId);
@@ -572,7 +605,21 @@ export default function Timeline(props: {
     return "Several people are typing…";
   };
 
+  const onFind = (e: KeyboardEvent) => {
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
+      e.preventDefault();
+      setShowSearch(true);
+      setShowPins(false);
+      setThreadIdRaw(null);
+    }
+  };
+
   onMount(async () => {
+    window.addEventListener("keydown", onFind);
+    onCleanup(() => window.removeEventListener("keydown", onFind));
+    // Arrived from a search result in another room.
+    const target = takeJump(roomId);
+    if (target) setTimeout(() => goToMessage(target), 600);
     roomPermissions(roomId).then(setPermissions, () => {});
     pinnedEvents(roomId).then(setPinnedIds, () => {});
     const unlistenTyping = await listen<TypingUpdate>("typing", (e) => {
@@ -697,11 +744,22 @@ export default function Timeline(props: {
         <div class="header-actions">
           <button
             class="icon-button"
+            classList={{ active: showSearch() }}
+            title="Search messages (Ctrl+F)"
+            onClick={toggleSearch}
+          >
+            <SearchIcon size={20} />
+          </button>
+          <button
+            class="icon-button"
             classList={{ active: showPins() }}
             title="Pinned messages"
             onClick={() => {
               setShowPins(!showPins());
-              if (showPins()) setThreadIdRaw(null);
+              if (showPins()) {
+                setThreadIdRaw(null);
+                setShowSearch(false);
+              }
             }}
           >
             <PinIcon size={20} />
@@ -877,6 +935,14 @@ export default function Timeline(props: {
         {(media) => <ImageViewer media={media()} onClose={() => setViewing(null)} />}
       </Show>
     </section>
+    <Show when={showSearch()}>
+      <SearchPanel
+        roomId={roomId}
+        roomName={name()}
+        onOpen={(hit) => (hit.room_id === roomId ? goToMessage(hit.event_id) : props.onOpenMessage(hit.room_id, hit.event_id))}
+        onClose={() => setShowSearch(false)}
+      />
+    </Show>
     <Show when={showPins()}>
       <PinnedPanel
         roomId={roomId}

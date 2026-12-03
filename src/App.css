@@ -1551,3 +1551,13 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 /* Room settings dialog */
 .room-settings-picture { display: flex; align-items: center; gap: 1rem; margin-bottom: 0.5rem; }
 .room-settings-picture-actions { display: flex; gap: 0.5rem; }
+
+/* Search panel */
+.search-controls { display: flex; flex-direction: column; gap: 0.4rem; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--border, rgb(128 128 128 / 0.25)); }
+.search-controls input[type="search"] { width: 100%; }
+.search-scope { display: flex; align-items: center; gap: 0.4rem; font-size: 12px; cursor: pointer; }
+.search-hit { display: block; width: 100%; padding: 0.5rem 0.75rem; text-align: left; background: none; border: 0; border-bottom: 1px solid rgb(128 128 128 / 0.15); cursor: pointer; color: inherit; font: inherit; }
+.search-hit:hover { background: rgb(128 128 128 / 0.12); }
+.search-hit-body { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; white-space: pre-wrap; margin-top: 2px; }
+.search-hit mark { background: rgb(240 178 50 / 0.35); color: inherit; border-radius: 2px; }
+.search-footer { padding: 0.4rem 0.75rem; border-top: 1px solid rgb(128 128 128 / 0.25); }

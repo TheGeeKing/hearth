@@ -18,7 +18,7 @@ mainly in what the UI exposes and in how timeline events are rendered.
 | Everyday chat (read, write, react, reply, media, E2EE, DMs, invites) | **~75%** |
 | Room and space administration | **~40%** |
 | Rendering of timeline events (incoming) | **~80%** |
-| Whole client, against an Element-class feature set | **~55%** |
+| Whole client, against an Element-class feature set | **~60%** |
 
 The "Room setting changed (m.room.…)" lines used to come from a single generic
 string in [`content_view`](../src-tauri/src/timeline_view.rs). Most state events
@@ -47,7 +47,7 @@ covers call, widget and unknown state.
 | Polls | ❌ | Placeholder text "Poll (not supported yet)". |
 | Location sharing | ❌ | Shows as "Unsupported message" or plain text. |
 | Spoilers, custom HTML, KaTeX | ❌ | |
-| Message search | ❌ | |
+| Message search | ✅ | Local index, encrypted on disk (key in the Credential Manager). Typo tolerant, prefix and accent insensitive, ranked by matched words, typos, proximity and recency. Covers this room or all rooms, including encrypted ones. Covers new messages, what the timeline loads, and the last 90 days read in the background. Phrases and filters (sender, date) are not supported yet. |
 | Unable to decrypt | 🟡 | Shown as an error line. No "request keys" or retry action. |
 | View source | ❌ | |
 
@@ -149,7 +149,7 @@ Ordered by how visible the gap is against how little it costs.
 2. ~~**Incoming HTML bodies.**~~ Done.
 3. ~~**Typing indicators and other people's read receipts.**~~ Done (receipts show names, not avatars yet).
 4. ~~**Room settings screen.**~~ Done for name, topic, picture, join rule and history. Still missing: alias, permissions, room upgrade.
-5. **Message search.**
+5. ~~**Message search.**~~ Done (see the table). Next: phrase queries and sender/date filters.
 6. **Polls, then location.**
 7. **Device list, key backup screen, notification settings.**
 8. **Calls.** Largest item by far.

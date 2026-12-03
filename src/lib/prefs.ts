@@ -38,6 +38,10 @@ export type Prefs = {
   encryptedPreviewNoticeDismissed: boolean;
   /** Tell the room when you are typing. */
   sendTyping: boolean;
+  /** Keep an encrypted index of your messages, to search them. */
+  searchIndex: boolean;
+  /** Also read the last months of each room in the background, to index them. */
+  searchHistory: boolean;
 };
 
 const KEY = "prefs";
@@ -52,6 +56,8 @@ const DEFAULTS: Prefs = {
   encryptedLinkPreviews: false,
   encryptedPreviewNoticeDismissed: false,
   sendTyping: true,
+  searchIndex: true,
+  searchHistory: true,
 };
 
 function load(): Prefs {

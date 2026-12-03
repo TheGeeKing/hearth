@@ -4,6 +4,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   getSettings,
   setGifKey,
+  startSearchIndex,
   updateDesktopSettings,
   updateSettings,
   type GifProvider,
@@ -423,6 +424,24 @@ export default function SettingsDialog(props: {
                 description="Rooms show a typing notice while you write. Turn this off to type without anyone knowing."
                 checked={prefs().sendTyping}
                 onChange={(v) => setPref("sendTyping", v)}
+              />
+              <Toggle
+                title="Search your messages"
+                description="Keeps an index of your messages on this computer so you can search them, typos and all. The index is encrypted on disk, with a key in the Windows Credential Manager. While Hearth runs, it is read in memory, including messages from encrypted rooms. Turning this off deletes the index."
+                checked={prefs().searchIndex}
+                onChange={(v) => {
+                  setPref("searchIndex", v);
+                  startSearchIndex(v, prefs().searchHistory).catch((e) => console.warn("search index", e));
+                }}
+              />
+              <Toggle
+                title="Index older messages in the background"
+                description="Reads the last 3 months of each room, slowly, so older messages can be found too. It uses some network and your homeserver sees the requests."
+                checked={prefs().searchHistory}
+                onChange={(v) => {
+                  setPref("searchHistory", v);
+                  if (v) startSearchIndex(prefs().searchIndex, true).catch((e) => console.warn("search index", e));
+                }}
               />
               <Toggle
                 title="Link previews in encrypted rooms"

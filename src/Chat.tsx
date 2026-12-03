@@ -23,6 +23,7 @@ import {
 import { avatarColor, initials } from "./lib/format";
 import SettingsDialog from "./Settings";
 import RoomSettingsDialog from "./RoomSettingsDialog";
+import { requestJump } from "./lib/jump";
 import ProfileCard from "./ProfileCard";
 import { accountUnread, unreadElsewhere } from "./lib/accounts";
 import { loadUserNotes, openProfile, profileTarget, resetPeople, roomName } from "./lib/people";
@@ -37,6 +38,7 @@ import {
 } from "./Encryption";
 import {
   startEncryption,
+  startSearchIndex,
   startSync,
   type EncryptionStatus,
   type RoomSummary,
@@ -304,6 +306,9 @@ export default function Chat(props: {
     try {
       setEncryption(await startEncryption());
       await startSync();
+      startSearchIndex(prefs().searchIndex, prefs().searchHistory).catch((e) =>
+        console.warn("could not start the search index", e),
+      );
     } catch (e) {
       setError(`Could not start sync: ${e}`);
     }
@@ -472,6 +477,10 @@ export default function Chat(props: {
                     onInvite={() => setRoomAction("invite")}
                     onLeave={() => setRoomAction("leave")}
                     onRoomSettings={() => setRoomAction("settings")}
+                    onOpenMessage={(roomId, eventId) => {
+                      requestJump(roomId, eventId);
+                      openRoom(roomId);
+                    }}
                     onOpenSettings={() => setSettingsOpen(true)}
                     onOpenStore={() => setStoreOpen(true)}
                   />
