@@ -27,7 +27,8 @@ serde_json = "1"
 # bundled-sqlite: compile SQLite in, Windows has no system sqlite3.lib
 # local-server: loopback HTTP server that catches the OAuth/OIDC browser redirect
 # markdown: send messages with Markdown formatting
-matrix-sdk = { version = "0.20.0", features = ["bundled-sqlite", "local-server", "markdown"] }
+# experimental-widgets: widget driver that hosts Element Call for calls
+matrix-sdk = { version = "0.20.0", features = ["bundled-sqlite", "local-server", "markdown", "experimental-widgets"] }
 chacha20poly1305 = "0.11"
 keyring = { version = "3", features = ["windows-native"] }
 matrix-sdk-base = "0.20.0"

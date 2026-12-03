@@ -1,0 +1,369 @@
+//! Voice and video calls (MatrixRTC) through Element Call.
+//!
+//! Element Call is a web app we ship unmodified and serve from its own origin
+//! (the `ecall` scheme). It is shown in a frame and talks to Matrix only
+//! through the SDK's widget driver: the frame posts widget messages to the
+//! main window, which hands them to [`call_from_widget`]; the driver's replies
+//! come back as `call-to-widget` events. The frame itself has no access to any
+//! Tauri command, and the driver only grants the permissions in [`allowed`].
+
+use std::{path::PathBuf, sync::Arc};
+
+use matrix_sdk::{
+    Client, Room,
+    ruma::RoomId,
+    widget::{
+        Capabilities, CapabilitiesProvider, ClientProperties, EncryptionSystem, Filter, Intent,
+        MessageLikeEventFilter, StateEventFilter, VirtualElementCallWidgetConfig,
+        VirtualElementCallWidgetProperties, WidgetDriver, WidgetDriverHandle, WidgetSettings,
+    },
+};
+use serde::Serialize;
+use tauri::{
+    AppHandle, Emitter, Manager, State,
+    http::{Request, Response, StatusCode, header},
+};
+use tokio::sync::Mutex;
+
+use crate::auth::AppState;
+
+type CmdResult<T> = Result<T, String>;
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+/// Scheme the Element Call files are served on.
+const SCHEME: &str = "ecall";
+
+/// Origin of the call frame: Windows and Android turn custom schemes into
+/// `http://<scheme>.localhost`.
+fn call_origin() -> String {
+    if cfg!(any(windows, target_os = "android")) {
+        format!("http://{SCHEME}.localhost")
+    } else {
+        format!("{SCHEME}://localhost")
+    }
+}
+
+/// Folder holding the Element Call build (see `scripts/fetch-element-call.mjs`).
+fn call_dir(app: &AppHandle) -> Option<PathBuf> {
+    let installed = app
+        .path()
+        .resource_dir()
+        .ok()
+        .map(|d| d.join("element-call"));
+    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("element-call");
+    [installed, Some(dev)]
+        .into_iter()
+        .flatten()
+        .find(|d| d.join("index.html").is_file())
+}
+
+fn plain(status: StatusCode, text: &str) -> Response<Vec<u8>> {
+    Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, "text/plain")
+        .body(text.as_bytes().to_vec())
+        .expect("static response")
+}
+
+/// Handler for the `ecall://` scheme: files of the Element Call build, nothing else.
+pub fn serve(app: &AppHandle, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+    let Some(root) = call_dir(app) else {
+        return plain(StatusCode::NOT_FOUND, "Element Call is not installed");
+    };
+    let path = request.uri().path().trim_start_matches('/');
+    let path = if path.is_empty() { "index.html" } else { path };
+    let file = root.join(path);
+    // Stay inside the build: no `..`, no absolute paths.
+    let inside = match (file.canonicalize(), root.canonicalize()) {
+        (Ok(f), Ok(r)) => f.starts_with(r),
+        _ => false,
+    };
+    let Ok(bytes) = std::fs::read(&file) else {
+        return plain(StatusCode::NOT_FOUND, "not found");
+    };
+    if !inside {
+        return plain(StatusCode::FORBIDDEN, "forbidden");
+    }
+    let mime = mime_guess::from_path(&file).first_or_octet_stream();
+    Response::builder()
+        .header(header::CONTENT_TYPE, mime.as_ref())
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(bytes)
+        .expect("static response")
+}
+
+/// Whether a widget may use an event type. The call needs the MatrixRTC
+/// membership and notification events, the keys it exchanges with other
+/// devices, and a few things about the room; nothing else.
+fn type_allowed(kind: &str, event_type: &str) -> bool {
+    const RTC: &[&str] = &[
+        "org.matrix.msc3401.call",
+        "org.matrix.msc4143",
+        "org.matrix.msc4075",
+        "org.matrix.msc4310",
+        "m.call",
+        "m.rtc",
+        "io.element.call",
+    ];
+    const STATE: &[&str] = &[
+        "m.room.member",
+        "m.room.create",
+        "m.room.encryption",
+        "m.room.power_levels",
+        "m.room.name",
+        "m.room.join_rules",
+    ];
+    if RTC.iter().any(|p| event_type.starts_with(p)) {
+        return true;
+    }
+    kind == "state" && STATE.contains(&event_type)
+}
+
+/// Whether a widget filter is within what a call may do.
+pub(crate) fn allowed(filter: &Filter) -> bool {
+    match filter {
+        Filter::MessageLike(MessageLikeEventFilter::WithType(t)) => {
+            type_allowed("message", &t.to_string())
+        }
+        Filter::MessageLike(MessageLikeEventFilter::RoomMessageWithMsgtype(_)) => false,
+        Filter::State(StateEventFilter::WithType(t))
+        | Filter::State(StateEventFilter::WithTypeAndStateKey(t, _)) => {
+            type_allowed("state", &t.to_string())
+        }
+        Filter::ToDevice(f) => type_allowed("to_device", &f.event_type.to_string()),
+        #[allow(unreachable_patterns)]
+        _ => false,
+    }
+}
+
+/// Grants a call the permissions in [`allowed`] and logs what it was refused.
+struct CallPermissions;
+
+impl CapabilitiesProvider for CallPermissions {
+    async fn acquire_capabilities(&self, requested: Capabilities) -> Capabilities {
+        let keep = |filters: &[Filter], what: &str| -> Vec<Filter> {
+            filters
+                .iter()
+                .filter(|f| {
+                    let ok = allowed(f);
+                    if !ok {
+                        tracing::warn!("call: refused {what} permission {f:?}");
+                    }
+                    ok
+                })
+                .cloned()
+                .collect()
+        };
+        tracing::info!("call: asked for {requested:?}");
+        Capabilities {
+            read: keep(&requested.read, "read"),
+            send: keep(&requested.send, "send"),
+            download_file: false,
+            ..requested
+        }
+    }
+}
+
+/// The call running now. One at a time.
+#[derive(Default)]
+pub struct CallState {
+    running: Mutex<Option<Running>>,
+}
+
+struct Running {
+    room_id: String,
+    handle: Arc<WidgetDriverHandle>,
+    tasks: Vec<tauri::async_runtime::JoinHandle<()>>,
+}
+
+impl Running {
+    fn stop(self) {
+        for task in self.tasks {
+            task.abort();
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct CallStart {
+    /// Page to show in the call frame.
+    url: String,
+    /// Origin of that page: where widget messages are sent to and accepted from.
+    origin: String,
+}
+
+async fn current_client(auth: &AppState) -> CmdResult<Client> {
+    auth.client
+        .lock()
+        .await
+        .clone()
+        .ok_or_else(|| "Not signed in".to_owned())
+}
+
+fn get_room(client: &Client, room_id: &str) -> CmdResult<Room> {
+    let room_id = RoomId::parse(room_id).map_err(err)?;
+    client
+        .get_room(&room_id)
+        .ok_or_else(|| "Unknown room".to_owned())
+}
+
+/// Starts (or joins) the call of a room and returns the page to show.
+/// `intent` is `start` or `join`; `dark` follows the app theme.
+#[tauri::command]
+pub async fn start_call(
+    app: AppHandle,
+    auth: State<'_, AppState>,
+    calls: State<'_, CallState>,
+    room_id: String,
+    intent: String,
+    dark: bool,
+) -> CmdResult<CallStart> {
+    if call_dir(&app).is_none() {
+        return Err("Element Call is not installed. Run `pnpm fetch:call`.".to_owned());
+    }
+    let client = current_client(&auth).await?;
+    let room = get_room(&client, &room_id)?;
+    let is_dm = room.is_direct().await.unwrap_or(false);
+
+    let intent = match (intent.as_str(), is_dm) {
+        ("join", true) => Intent::JoinExistingDm,
+        ("join", false) => Intent::JoinExisting,
+        (_, true) => Intent::StartCallDm,
+        (_, false) => Intent::StartCall,
+    };
+    let encryption = if room.encryption_state().is_encrypted() {
+        EncryptionSystem::PerParticipantKeys
+    } else {
+        EncryptionSystem::Unencrypted
+    };
+    let parent = app
+        .get_webview_window("main")
+        .and_then(|w| w.url().ok())
+        .map(|u| u.origin().ascii_serialization())
+        .ok_or("No main window")?;
+
+    let origin = call_origin();
+    let props = VirtualElementCallWidgetProperties {
+        element_call_url: format!("{origin}/index.html"),
+        widget_id: format!("hearth-call-{}", uuid_like()),
+        parent_url: Some(parent),
+        encryption,
+        // No analytics, error reporting or rageshakes: nothing leaves the app
+        // except to the homeserver and its call server.
+        ..Default::default()
+    };
+    // Hearth draws the room header itself, so Element Call's is hidden.
+    #[allow(deprecated)]
+    let config = VirtualElementCallWidgetConfig {
+        intent: Some(intent),
+        hide_header: Some(true),
+        ..Default::default()
+    };
+    let settings = WidgetSettings::new_virtual_element_call_widget(props, config).map_err(err)?;
+    let url = settings
+        .generate_webview_url(
+            &room,
+            ClientProperties::new(
+                "io.github.thegeeking.hearth",
+                None,
+                Some(if dark { "dark" } else { "light" }.to_owned()),
+            ),
+        )
+        .await
+        .map_err(err)?;
+
+    let mut running = calls.running.lock().await;
+    if let Some(old) = running.take() {
+        old.stop();
+    }
+    let (driver, handle) = WidgetDriver::new(settings);
+    let handle = Arc::new(handle);
+    let driver_task = tauri::async_runtime::spawn(async move {
+        let result = driver.run(room, CallPermissions).await;
+        tracing::info!("call: widget driver ended: {result:?}");
+    });
+    let forward_task = tauri::async_runtime::spawn({
+        let handle = handle.clone();
+        let app = app.clone();
+        async move {
+            while let Some(message) = handle.recv().await {
+                let _ = app.emit_to("main", "call-to-widget", message);
+            }
+        }
+    });
+    *running = Some(Running {
+        room_id,
+        handle,
+        tasks: vec![driver_task, forward_task],
+    });
+    Ok(CallStart {
+        url: url.to_string(),
+        origin,
+    })
+}
+
+fn uuid_like() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let n = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    format!("{n:x}")
+}
+
+/// A widget message from the call frame, for the driver.
+#[tauri::command]
+pub async fn call_from_widget(calls: State<'_, CallState>, message: String) -> CmdResult<()> {
+    let running = calls.running.lock().await;
+    let Some(running) = running.as_ref() else {
+        return Err("No call is running".to_owned());
+    };
+    if running.handle.send(message) {
+        Ok(())
+    } else {
+        Err("The call has ended".to_owned())
+    }
+}
+
+/// Which room has the call running here, if any.
+#[tauri::command]
+pub async fn current_call(calls: State<'_, CallState>) -> CmdResult<Option<String>> {
+    Ok(calls
+        .running
+        .lock()
+        .await
+        .as_ref()
+        .map(|r| r.room_id.clone()))
+}
+
+/// Ends the call on this device.
+#[tauri::command]
+pub async fn stop_call(calls: State<'_, CallState>) -> CmdResult<()> {
+    if let Some(running) = calls.running.lock().await.take() {
+        running.stop();
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn call_events_are_allowed() {
+        assert!(type_allowed("state", "org.matrix.msc3401.call.member"));
+        assert!(type_allowed("message", "m.rtc.notification"));
+        assert!(type_allowed("to_device", "io.element.call.encryption_keys"));
+        assert!(type_allowed("state", "m.room.member"));
+    }
+
+    #[test]
+    fn everything_else_is_refused() {
+        assert!(!type_allowed("message", "m.room.message"));
+        assert!(!type_allowed("message", "m.room.member"));
+        assert!(!type_allowed("to_device", "m.room_key"));
+        assert!(!type_allowed("state", "m.room.topic"));
+    }
+}

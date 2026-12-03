@@ -1,5 +1,6 @@
 mod auth;
 mod background;
+mod calls;
 mod crypto;
 mod devices;
 mod diff;
@@ -76,12 +77,21 @@ pub fn run() {
                 responder.respond(media::serve(app, request).await);
             });
         })
+        // Serves the Element Call web app, which runs in the call frame.
+        .register_uri_scheme_protocol("ecall", |ctx, request| {
+            calls::serve(ctx.app_handle(), &request)
+        })
+        .manage(calls::CallState::default())
         .manage(auth::AppState::default())
         .manage(rooms::ChatState::default())
         .manage(search_index::SearchState::default())
         .manage(crypto::CryptoState::default())
         .manage(profile::NotesLock::default())
         .invoke_handler(tauri::generate_handler![
+            calls::start_call,
+            calls::call_from_widget,
+            calls::current_call,
+            calls::stop_call,
             auth::check_homeserver,
             auth::login_password,
             auth::login_oauth,
