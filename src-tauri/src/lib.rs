@@ -17,6 +17,7 @@ mod push_settings;
 mod room_aliases;
 mod room_permissions;
 mod room_settings;
+mod room_upgrade;
 mod rooms;
 mod search;
 mod search_index;
@@ -149,6 +150,8 @@ pub fn run() {
             room_aliases::remove_room_alias,
             room_permissions::room_requirements,
             room_permissions::update_room_permissions,
+            room_upgrade::room_upgrade_info,
+            room_upgrade::upgrade_room,
             membership::invite_details,
             membership::accept_invite,
             membership::decline_invite,
