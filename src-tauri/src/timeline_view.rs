@@ -4,13 +4,16 @@ use matrix_sdk::ruma::{
     Int, UserId,
     events::{
         StateEventContentChange,
-        room::{MediaSource, message::MessageType},
+        room::{
+            MediaSource, guest_access::GuestAccess, history_visibility::HistoryVisibility,
+            join_rules::JoinRule, message::MessageType,
+        },
     },
 };
 use matrix_sdk_ui::timeline::{
-    AnyOtherStateEventContentChange, EventSendState, EventTimelineItem, MembershipChange,
-    MsgLikeKind, RoomMembershipChange, TimelineDetails, TimelineEventItemId, TimelineItem,
-    TimelineItemContent, VirtualTimelineItem,
+    AnyOtherStateEventContentChange, EventSendState, EventTimelineItem, MemberProfileChange,
+    MembershipChange, MsgLikeKind, RoomMembershipChange, TimelineDetails, TimelineEventItemId,
+    TimelineItem, TimelineItemContent, VirtualTimelineItem,
 };
 use serde::Serialize;
 
@@ -346,15 +349,22 @@ fn event_view(id: String, ev: &EventTimelineItem, own_user_id: &UserId) -> Timel
     };
 
     let (mut content, edited) = content_view(ev.content());
-    if let TimelineItemContent::OtherState(state) = ev.content()
-        && let Some(text) = rank_change_text(state.content(), &actor_name(ev))
-    {
-        content = ContentView::new("state", text);
-    } else if let TimelineItemContent::OtherState(state) = ev.content()
-        && let Some((text, link)) = pin_change_text(state.content(), &actor_name(ev))
-    {
-        content = ContentView::new("state", text);
-        content.link = link;
+    match ev.content() {
+        TimelineItemContent::OtherState(state) => {
+            let actor = actor_name(ev);
+            if let Some(text) = rank_change_text(state.content(), &actor) {
+                content = ContentView::new("state", text);
+            } else if let Some((text, link)) = pin_change_text(state.content(), &actor) {
+                content = ContentView::new("state", text);
+                content.link = link;
+            } else {
+                content = ContentView::new("state", other_state_text(state.content(), &actor));
+            }
+        }
+        TimelineItemContent::ProfileChange(change) => {
+            content = ContentView::new("state", profile_change_text(change, &actor_name(ev)));
+        }
+        _ => {}
     }
     let (mentions, mentions_me) = mentions_of(ev.content(), own_user_id);
     TimelineItemView::Event {
@@ -422,6 +432,104 @@ fn pin_change_text(
         ([], n) => (format!("{actor} unpinned {n} messages."), None),
         (many, _) => (format!("{actor} pinned {} messages.", many.len()), None),
     })
+}
+
+/// "A changed their display name from B to C", and likewise for the picture.
+fn profile_change_text(change: &MemberProfileChange, actor: &str) -> String {
+    let mut parts = Vec::new();
+    if let Some(name) = change.displayname_change() {
+        parts.push(match (name.old.as_deref(), name.new.as_deref()) {
+            (Some(old), Some(new)) => format!("{old} changed their display name to {new}"),
+            (None, Some(new)) => format!("{actor} set their display name to {new}"),
+            (_, None) => format!("{actor} removed their display name"),
+        });
+    }
+    if let Some(avatar) = change.avatar_url_change() {
+        parts.push(if avatar.new.is_some() {
+            format!("{actor} changed their profile picture")
+        } else {
+            format!("{actor} removed their profile picture")
+        });
+    }
+    if parts.is_empty() {
+        format!("{actor} changed their profile")
+    } else {
+        parts.join("\n")
+    }
+}
+
+/// One sentence for a room state event that has no dedicated rendering.
+/// Never exposes the raw event type.
+fn other_state_text(content: &AnyOtherStateEventContentChange, actor: &str) -> String {
+    use AnyOtherStateEventContentChange as C;
+    use StateEventContentChange::Original;
+    match content {
+        C::RoomName(Original { content, .. }) if content.name.is_empty() => {
+            format!("{actor} removed the room name.")
+        }
+        C::RoomName(Original { content, .. }) => {
+            format!("{actor} changed the room name to {}.", content.name)
+        }
+        C::RoomTopic(Original { content, .. }) if content.topic.trim().is_empty() => {
+            format!("{actor} removed the room topic.")
+        }
+        C::RoomTopic(Original { content, .. }) => {
+            format!(
+                "{actor} changed the room topic to: {}",
+                content.topic.trim()
+            )
+        }
+        C::RoomAvatar(Original { content, .. }) if content.url.is_none() => {
+            format!("{actor} removed the room picture.")
+        }
+        C::RoomAvatar(_) => format!("{actor} changed the room picture."),
+        C::RoomCanonicalAlias(Original { content, .. }) => match &content.alias {
+            Some(alias) => format!("{actor} set the main address of this room to {alias}."),
+            None => format!("{actor} removed the main address of this room."),
+        },
+        C::RoomCreate(_) => format!("{actor} created this room."),
+        C::RoomEncryption(_) => format!("{actor} turned on end-to-end encryption."),
+        C::RoomGuestAccess(Original { content, .. }) => match content.guest_access {
+            GuestAccess::CanJoin => format!("{actor} allowed guests to join the room."),
+            _ => format!("{actor} stopped guests from joining the room."),
+        },
+        C::RoomHistoryVisibility(Original { content, .. }) => match content.history_visibility {
+            HistoryVisibility::Shared => {
+                format!("{actor} made the room history visible to all members.")
+            }
+            HistoryVisibility::Joined => {
+                format!("{actor} made new members see history only from when they joined.")
+            }
+            HistoryVisibility::Invited => {
+                format!("{actor} made new members see history only from when they were invited.")
+            }
+            HistoryVisibility::WorldReadable => {
+                format!("{actor} made the room history visible to anyone.")
+            }
+            _ => format!("{actor} changed who can read the room history."),
+        },
+        C::RoomJoinRules(Original { content, .. }) => match &content.join_rule {
+            JoinRule::Public => format!("{actor} made the room public."),
+            JoinRule::Invite => format!("{actor} made the room invite-only."),
+            JoinRule::Knock => format!("{actor} made the room ask-to-join."),
+            JoinRule::Restricted(_) => {
+                format!("{actor} let members of a space join the room.")
+            }
+            JoinRule::KnockRestricted(_) => {
+                format!("{actor} let members of a space join, and others ask to join.")
+            }
+            _ => format!("{actor} changed who can join the room."),
+        },
+        C::RoomServerAcl(_) => format!("{actor} changed which servers can take part."),
+        C::RoomThirdPartyInvite(_) => format!("{actor} sent an invitation by email."),
+        C::RoomTombstone(_) => format!("{actor} upgraded this room. It continues in a new room."),
+        C::SpaceChild(_) => format!("{actor} changed the rooms of this space."),
+        C::SpaceParent(_) => format!("{actor} changed the space this room belongs to."),
+        C::PolicyRuleRoom(_) | C::PolicyRuleServer(_) | C::PolicyRuleUser(_) => {
+            format!("{actor} updated a moderation list.")
+        }
+        _ => format!("{actor} changed a room setting."),
+    }
 }
 
 /// Name of a power level, the way the profile card offers them.
@@ -617,10 +725,9 @@ pub fn content_view(content: &TimelineItemContent) -> (ContentView, bool) {
             "state",
             format!("{} changed their profile", change.user_id()),
         ),
-        TimelineItemContent::OtherState(state) => ContentView::new(
-            "state",
-            format!("Room setting changed ({})", state.content().event_type()),
-        ),
+        TimelineItemContent::OtherState(_) => {
+            ContentView::new("state", "A room setting was changed.")
+        }
         _ => ContentView::new("other", "Unsupported event"),
     };
     (view, false)
@@ -644,4 +751,62 @@ fn membership_text(change: &RoomMembershipChange) -> String {
         _ => "changed membership",
     };
     format!("{who} {what}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use matrix_sdk::ruma::events::room::{
+        join_rules::RoomJoinRulesEventContent, name::RoomNameEventContent,
+        topic::RoomTopicEventContent,
+    };
+
+    fn orig<
+        C: matrix_sdk::ruma::events::StaticStateEventContent + matrix_sdk::ruma::events::RedactContent,
+    >(
+        content: C,
+    ) -> StateEventContentChange<C> {
+        StateEventContentChange::Original {
+            content,
+            prev_content: None,
+        }
+    }
+
+    #[test]
+    fn names_the_new_room_name() {
+        let c = AnyOtherStateEventContentChange::RoomName(orig(RoomNameEventContent::new(
+            "Lounge".to_owned(),
+        )));
+        assert_eq!(
+            other_state_text(&c, "Ana"),
+            "Ana changed the room name to Lounge."
+        );
+    }
+
+    #[test]
+    fn empty_topic_is_a_removal() {
+        let c = AnyOtherStateEventContentChange::RoomTopic(orig(RoomTopicEventContent::new(
+            String::new(),
+        )));
+        assert_eq!(other_state_text(&c, "Ana"), "Ana removed the room topic.");
+    }
+
+    #[test]
+    fn join_rules_read_as_sentences() {
+        let c = AnyOtherStateEventContentChange::RoomJoinRules(orig(
+            RoomJoinRulesEventContent::new(JoinRule::Invite),
+        ));
+        assert_eq!(
+            other_state_text(&c, "Ana"),
+            "Ana made the room invite-only."
+        );
+    }
+
+    #[test]
+    fn never_shows_the_raw_event_type() {
+        let c = AnyOtherStateEventContentChange::_Custom {
+            event_type: "m.room.mystery".to_owned(),
+        };
+        assert!(!other_state_text(&c, "Ana").contains("m.room"));
+    }
 }
