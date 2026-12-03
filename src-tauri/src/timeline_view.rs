@@ -739,7 +739,7 @@ fn media_view(
 
 /// Some clients (Element) put a mention in the plain body as a Markdown link,
 /// `[@user:server](https://matrix.to/#/@user:server)`. Keep just its text.
-fn unlink_user_mentions(body: &str) -> String {
+fn unlink_user_mentions(body: &str, names: &[MentionView]) -> String {
     const MARK: &str = "](https://matrix.to/#/@";
     let mut out = String::with_capacity(body.len());
     let mut rest = body;
@@ -757,7 +757,13 @@ fn unlink_user_mentions(body: &str) -> String {
             continue;
         }
         out.push_str(&head[..open]);
-        out.push_str(text);
+        // The name the formatted body shows for this user, so it becomes a pill.
+        let target = &rest[close + MARK.len() - 1..url_start + url_len];
+        let user_id = percent_decode(target.split('?').next().unwrap_or(target));
+        match names.iter().find(|m| m.user_id == user_id) {
+            Some(m) => out.push_str(&m.text),
+            None => out.push_str(text),
+        }
         rest = &rest[url_start + url_len + 1..];
     }
     out.push_str(rest);
@@ -765,7 +771,11 @@ fn unlink_user_mentions(body: &str) -> String {
 }
 
 fn with_html(kind: &'static str, body: &str, formatted: Option<&FormattedBody>) -> ContentView {
-    let body = unlink_user_mentions(body);
+    let names = formatted
+        .filter(|f| f.format == MessageFormat::Html)
+        .map(|f| user_links(&f.body))
+        .unwrap_or_default();
+    let body = unlink_user_mentions(body, &names);
     let mut view = ContentView::new(kind, body);
     view.html = formatted
         .filter(|f| f.format == MessageFormat::Html)
@@ -1095,14 +1105,26 @@ mod mention_link_tests {
     fn keeps_only_the_text_of_user_links() {
         assert_eq!(
             unlink_user_mentions(
-                "hi [@a:matrix.org](https://matrix.to/#/@a:matrix.org) and [Bob](https://matrix.to/#/@b:x.org)!"
+                "hi [@a:matrix.org](https://matrix.to/#/@a:matrix.org) and [Bob](https://matrix.to/#/@b:x.org)!",
+                &[]
             ),
             "hi @a:matrix.org and Bob!"
         );
+        let names = [super::MentionView {
+            user_id: "@a:matrix.org".into(),
+            text: "aaaa".into(),
+        }];
         assert_eq!(
-            unlink_user_mentions("[room](https://matrix.to/#/#r:x.org)"),
+            unlink_user_mentions(
+                "[@a:matrix.org](https://matrix.to/#/@a:matrix.org) hi",
+                &names
+            ),
+            "aaaa hi"
+        );
+        assert_eq!(
+            unlink_user_mentions("[room](https://matrix.to/#/#r:x.org)", &[]),
             "[room](https://matrix.to/#/#r:x.org)"
         );
-        assert_eq!(unlink_user_mentions("plain ] text"), "plain ] text");
+        assert_eq!(unlink_user_mentions("plain ] text", &[]), "plain ] text");
     }
 }
