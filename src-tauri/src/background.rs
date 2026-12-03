@@ -40,7 +40,7 @@ struct BackgroundSync {
 }
 
 /// Unread totals of one background account, as shown on its badge.
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Clone, PartialEq, Eq)]
 struct AccountUnread {
     account_id: String,
     /// Rooms and invites that want attention (muted rooms excluded).
@@ -109,9 +109,14 @@ pub async fn start_all(app: AppHandle) {
 /// Recount (and tell the UI) each time the account's rooms change.
 async fn count_task(app: AppHandle, id: String, client: Client) {
     let mut updates = client.subscribe_to_all_room_updates();
+    let mut last: Option<AccountUnread> = None;
     loop {
         let counts = count(&app, &id, &client).await;
-        let _ = app.emit("account-unread", counts);
+        // Most syncs leave the totals alone: don't wake the UI for those.
+        if last.as_ref() != Some(&counts) {
+            let _ = app.emit("account-unread", counts.clone());
+            last = Some(counts);
+        }
         match updates.recv().await {
             Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
                 // A sync touches many rooms at once: count once for the burst.
@@ -124,9 +129,8 @@ async fn count_task(app: AppHandle, id: String, client: Client) {
 }
 
 async fn count(app: &AppHandle, id: &str, client: &Client) -> AccountUnread {
-    let muted = settings::load(app)
-        .mutes_of(client.user_id().map_or("", |id| id.as_str()))
-        .active_rooms();
+    // Settings live on disk: only read them once a room actually has unread.
+    let mut muted = None;
     let (mut notifications, mut mentions) = (0, 0);
     for room in client.rooms() {
         if room.state() == matrix_sdk::RoomState::Invited {
@@ -137,9 +141,15 @@ async fn count(app: &AppHandle, id: &str, client: &Client) -> AccountUnread {
             continue;
         }
         let (n, m) = (room.num_unread_notifications(), room.num_unread_mentions());
-        if (n > 0 || m > 0 || room.is_marked_unread())
-            && !notifications::is_muted(client, room.room_id(), &muted).await
-        {
+        if !(n > 0 || m > 0 || room.is_marked_unread()) {
+            continue;
+        }
+        let muted = muted.get_or_insert_with(|| {
+            settings::load(app)
+                .mutes_of(client.user_id().map_or("", |id| id.as_str()))
+                .active_rooms()
+        });
+        if !notifications::is_muted(client, room.room_id(), muted).await {
             notifications += n.max(u64::from(room.is_marked_unread()));
             mentions += m;
         }
