@@ -199,7 +199,11 @@ export default function Timeline(props: {
   createEffect(() => {
     const at = items().findIndex((i) => i.type === "readMarker");
     if (at < 0) return;
-    const next = items().slice(at + 1).find((i) => i.type === "event");
+    // Our own messages are never "new": sending one must not bring the divider
+    // and the bar back.
+    const next = items()
+      .slice(at + 1)
+      .find((i) => i.type === "event" && !i.is_own);
     if (!next || next.id === firstUnreadId()) return;
     if (firstUnreadId() === null) {
       setFirstUnreadId(next.id);
