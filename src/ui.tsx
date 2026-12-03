@@ -33,3 +33,27 @@ export function Modal(props: { title: string; onClose?: () => void; children: JS
     </div>
   );
 }
+
+/** A switch row: title and description on the left, toggle on the right. */
+export function Toggle(props: {
+  title: string;
+  description: string;
+  checked: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <label class="toggle-row">
+      <span class="toggle-text">
+        <strong>{props.title}</strong>
+        <span class="muted small">{props.description}</span>
+      </span>
+      <input
+        type="checkbox"
+        role="switch"
+        class="switch"
+        checked={props.checked}
+        onChange={(e) => props.onChange(e.currentTarget.checked)}
+      />
+    </label>
+  );
+}

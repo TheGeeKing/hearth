@@ -18,7 +18,7 @@ mainly in what the UI exposes and in how timeline events are rendered.
 | Everyday chat (read, write, react, reply, media, E2EE, DMs, invites) | **~75%** |
 | Room and space administration | **~40%** |
 | Rendering of timeline events (incoming) | **~80%** |
-| Whole client, against an Element-class feature set | **~67%** |
+| Whole client, against an Element-class feature set | **~68%** |
 
 The "Room setting changed (m.room.…)" lines used to come from a single generic
 string in [`content_view`](../src-tauri/src/timeline_view.rs). Most state events
@@ -126,7 +126,7 @@ their type.
 | OAuth / OIDC login | ✅ | |
 | Multiple accounts | ✅ | |
 | Profile (name, avatar) editing | ✅ | |
-| Push rules / notification settings | 🟡 | Desktop notifications follow the account's server rules. No UI to edit them. Per-room mute is local. |
+| Push rules / notification settings | 🟡 | Settings > Notifications edits the account's rules on the server: all on/off, default for one-to-one and group rooms, mentions, @room, invites, reactions, room upgrades, bot messages, keywords. Desktop notifications follow them. Per-room overrides on the server, custom rules and sounds are not editable; per-room mute is local. |
 | Account data sync (settings across devices) | 🟡 | Used for packs and notes. |
 | Deactivate account, change password | ❌ | |
 
@@ -151,7 +151,7 @@ Ordered by how visible the gap is against how little it costs.
 4. ~~**Room settings screen.**~~ Done for name, topic, picture, join rule and history. Still missing: alias, permissions, room upgrade.
 5. ~~**Message search.**~~ Done (see the table). Next: phrase queries and sender/date filters.
 6. ~~**Polls**~~ and ~~**location**~~ (static) done. Live location and an opt-in map preview are left.
-7. ~~**Device list**~~ done. Key backup screen done too. Notification settings are left.
+7. ~~**Device list**~~ done. Key backup screen done too. Notification settings done except per-room server overrides.
 8. **Calls.** Largest item by far.
 
 Doing 1 to 3 would move the whole-client estimate to roughly 50%.

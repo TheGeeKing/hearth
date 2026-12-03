@@ -16,7 +16,8 @@ import {
 import { avatarColor, initials } from "./lib/format";
 import { CloseIcon } from "./icons";
 import { prefs, setPref, type AnimatedImages, type SpaceSort } from "./lib/prefs";
-import { useAction } from "./ui";
+import { Toggle, useAction } from "./ui";
+import PushSettingsPanel from "./PushSettings";
 import SessionsSettings from "./SessionsSettings";
 import EncryptionSettings from "./EncryptionSettings";
 import { checkForUpdate, installUpdate, updateState } from "./lib/updater";
@@ -119,30 +120,6 @@ function KeyRow(props: {
         <p class="error small">{error()}</p>
       </Show>
     </div>
-  );
-}
-
-/** A switch row: title and description on the left, toggle on the right. */
-function Toggle(props: {
-  title: string;
-  description: string;
-  checked: boolean;
-  onChange: (value: boolean) => void;
-}) {
-  return (
-    <label class="toggle-row">
-      <span class="toggle-text">
-        <strong>{props.title}</strong>
-        <span class="muted small">{props.description}</span>
-      </span>
-      <input
-        type="checkbox"
-        role="switch"
-        class="switch"
-        checked={props.checked}
-        onChange={(e) => props.onChange(e.currentTarget.checked)}
-      />
-    </label>
   );
 }
 
@@ -407,6 +384,7 @@ export default function SettingsDialog(props: {
           <Show when={page() === "notifications"}>
             <SettingsPage title="Notifications & tray">
               <DesktopSettings />
+              <PushSettingsPanel />
             </SettingsPage>
           </Show>
 

@@ -761,3 +761,29 @@ export const enableKeyBackup = () => invoke<KeyBackupStatus>("enable_key_backup"
 /** Returns the new recovery key; the old one stops working. */
 export const resetRecoveryKey = () => invoke<string>("reset_recovery_key");
 export const turnOffRecovery = () => invoke<KeyBackupStatus>("turn_off_recovery");
+
+export type PushMode = "all" | "mentions" | "mute";
+export type PushSwitch =
+  | "enabled"
+  | "mentions"
+  | "room_mentions"
+  | "invites"
+  | "bot_notices"
+  | "room_upgrades"
+  | "reactions";
+
+export type PushSettings = Record<PushSwitch, boolean> & {
+  one_to_one: PushMode;
+  group: PushMode;
+  keywords: string[];
+};
+
+export const pushSettings = () => invoke<PushSettings>("push_settings");
+export const setPushSwitch = (key: PushSwitch, enabled: boolean) =>
+  invoke<PushSettings>("set_push_switch", { key, enabled });
+export const setPushDefault = (oneToOne: boolean, mode: PushMode) =>
+  invoke<PushSettings>("set_push_default", { oneToOne, mode });
+export const addPushKeyword = (keyword: string) =>
+  invoke<PushSettings>("add_push_keyword", { keyword });
+export const removePushKeyword = (keyword: string) =>
+  invoke<PushSettings>("remove_push_keyword", { keyword });
