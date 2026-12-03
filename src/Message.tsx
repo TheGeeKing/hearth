@@ -368,7 +368,11 @@ function ReplyQuote(props: {
       </Show>
       <Show
         when={r().sender}
-        fallback={<span class="muted small">Loading reply…</span>}
+        fallback={
+          <span class="muted small">
+            {r().unavailable ? "Original message unavailable" : "Loading reply…"}
+          </span>
+        }
       >
         <button
           class="sender small user-link"

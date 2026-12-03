@@ -162,6 +162,8 @@ pub struct ReplyView {
     sender: Option<String>,
     sender_name: Option<String>,
     body: Option<String>,
+    /// The replied-to event could not be loaded (deleted, or unreachable).
+    unavailable: bool,
 }
 
 /// The thread a message starts: how many replies it has and the latest one.
@@ -293,11 +295,16 @@ fn event_view(id: String, ev: &EventTimelineItem, own_user_id: &UserId) -> Timel
                 sender: None,
                 sender_name: None,
                 body: None,
+                unavailable: false,
             };
-            if let TimelineDetails::Ready(embedded) = &reply.event {
-                view.sender = Some(embedded.sender.to_string());
-                view.sender_name = profile_name(&embedded.sender_profile);
-                view.body = Some(content_view(&embedded.content).0.body);
+            match &reply.event {
+                TimelineDetails::Ready(embedded) => {
+                    view.sender = Some(embedded.sender.to_string());
+                    view.sender_name = profile_name(&embedded.sender_profile);
+                    view.body = Some(content_view(&embedded.content).0.body);
+                }
+                TimelineDetails::Error(_) => view.unavailable = true,
+                _ => {}
             }
             view
         }),

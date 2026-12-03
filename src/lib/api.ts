@@ -94,6 +94,8 @@ export type ReplyPreview = {
   sender: string | null;
   sender_name: string | null;
   body: string | null;
+  /** The replied-to event could not be loaded (deleted, or unreachable). */
+  unavailable: boolean;
 };
 
 /** The thread a message starts. */
