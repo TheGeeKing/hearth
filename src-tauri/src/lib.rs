@@ -11,6 +11,7 @@ mod membership;
 mod notifications;
 mod pack_store;
 mod polls;
+mod presence;
 mod previews;
 mod profile;
 mod push_settings;
@@ -114,6 +115,7 @@ pub fn run() {
             rooms::set_room_tag,
             rooms::retry_decryption,
             rooms::event_source,
+            presence::user_presence,
             rooms::mark_unread_from,
             rooms::edit_message,
             rooms::delete_message,
