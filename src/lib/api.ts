@@ -787,3 +787,21 @@ export const addPushKeyword = (keyword: string) =>
   invoke<PushSettings>("add_push_keyword", { keyword });
 export const removePushKeyword = (keyword: string) =>
   invoke<PushSettings>("remove_push_keyword", { keyword });
+
+export type RoomAliases = {
+  main: string | null;
+  /** Addresses published on this account's homeserver. */
+  local: string[];
+  /** Other addresses listed on the room, hosted elsewhere. */
+  other: string[];
+  server: string;
+  can_set_main: boolean;
+};
+
+export const roomAliases = (roomId: string) => invoke<RoomAliases>("room_aliases", { roomId });
+export const addRoomAlias = (roomId: string, name: string) =>
+  invoke<RoomAliases>("add_room_alias", { roomId, name });
+export const setMainAlias = (roomId: string, alias: string | null) =>
+  invoke<RoomAliases>("set_main_alias", { roomId, alias });
+export const removeRoomAlias = (roomId: string, alias: string) =>
+  invoke<RoomAliases>("remove_room_alias", { roomId, alias });

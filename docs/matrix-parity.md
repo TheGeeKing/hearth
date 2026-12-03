@@ -97,7 +97,7 @@ their type.
 | Kick, ban, unban | ✅ | |
 | Per-user rank (power level) | ✅ | Presets only (Muted, Default, Moderator, Admin). |
 | Edit room name, topic, avatar | ✅ | Room settings dialog from the room header, limited by the user's power levels. |
-| Edit room settings (join rules, history visibility, alias, permissions) | 🟡 | Join rule (invite-only or public) and history visibility are editable. Alias, permissions and space-restricted joining are not. |
+| Edit room settings (join rules, history visibility, alias, permissions) | 🟡 | Join rule (invite-only or public), history visibility and addresses are editable. Addresses: list, add and remove those on your homeserver, and choose the main one. Not covered: publishing to the room directory, permissions and space-restricted joining. |
 | Room upgrade | ❌ | |
 | Knocking (request to join) | ❌ | Shown in the timeline only. |
 | Room member list | ✅ | |
@@ -148,7 +148,7 @@ Ordered by how visible the gap is against how little it costs.
    "Room setting changed" lines. Raises timeline rendering from ~35% to ~70%.
 2. ~~**Incoming HTML bodies.**~~ Done.
 3. ~~**Typing indicators and other people's read receipts.**~~ Done (receipts show names, not avatars yet).
-4. ~~**Room settings screen.**~~ Done for name, topic, picture, join rule and history. Still missing: alias, permissions, room upgrade.
+4. ~~**Room settings screen.**~~ Done for name, topic, picture, join rule and history. Addresses done. Still missing: permissions, room upgrade.
 5. ~~**Message search.**~~ Done (see the table). Next: phrase queries and sender/date filters.
 6. ~~**Polls**~~ and ~~**location**~~ (static) done. Live location and an opt-in map preview are left.
 7. ~~**Device list**~~ done. Key backup screen done too. Notification settings done except per-room server overrides.

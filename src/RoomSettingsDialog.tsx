@@ -10,6 +10,7 @@ import {
 } from "./lib/api";
 import { avatarColor, initials } from "./lib/format";
 import { Modal, useAction } from "./ui";
+import RoomAliasesSection from "./RoomAliases";
 
 const JOIN_RULES: [RoomSettings["join_rule"], string][] = [
   ["invite", "Invited people only"],
@@ -161,6 +162,7 @@ export default function RoomSettingsDialog(props: { room: RoomSummary; onClose: 
                 ))}
               </select>
             </label>
+            <RoomAliasesSection roomId={roomId} />
             <Show
               when={
                 !s().can_edit_name &&
