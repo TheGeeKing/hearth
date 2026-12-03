@@ -4,6 +4,7 @@ mod crypto;
 mod devices;
 mod diff;
 mod gifs;
+mod key_backup;
 mod locations;
 mod media;
 mod membership;
@@ -130,6 +131,10 @@ pub fn run() {
             crypto::cancel_verification,
             crypto::recover_with_key,
             crypto::setup_recovery,
+            key_backup::key_backup_status,
+            key_backup::enable_key_backup,
+            key_backup::reset_recovery_key,
+            key_backup::turn_off_recovery,
             membership::invite_details,
             membership::accept_invite,
             membership::decline_invite,
