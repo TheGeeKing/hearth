@@ -18,7 +18,7 @@ mainly in what the UI exposes and in how timeline events are rendered.
 | Everyday chat (read, write, react, reply, media, E2EE, DMs, invites) | **~75%** |
 | Room and space administration | **~25%** |
 | Rendering of timeline events (incoming) | **~80%** |
-| Whole client, against an Element-class feature set | **~45–50%** |
+| Whole client, against an Element-class feature set | **~50%** |
 
 The "Room setting changed (m.room.…)" lines used to come from a single generic
 string in [`content_view`](../src-tauri/src/timeline_view.rs). Most state events
@@ -109,8 +109,8 @@ their type.
 
 | Feature | Status | Notes |
 | --- | --- | --- |
-| Read receipts and read marker | 🟡 | Own receipts sent. Showing other people's receipts is not confirmed. |
-| Typing indicators | ❌ | Neither sent nor shown. |
+| Read receipts and read marker | ✅ | Own receipts sent. "Seen by" line under the last message each person has read. |
+| Typing indicators | ✅ | Sent while you write (can be turned off in settings) and shown above the composer. |
 | Presence (online, away) | ❌ | |
 
 ## Encryption and account
@@ -147,7 +147,7 @@ Ordered by how visible the gap is against how little it costs.
    Hide the noise. Small, local to `timeline_view.rs`, and removes the
    "Room setting changed" lines. Raises timeline rendering from ~35% to ~70%.
 2. ~~**Incoming HTML bodies.**~~ Done.
-3. **Typing indicators and other people's read receipts.** Visible every day.
+3. ~~**Typing indicators and other people's read receipts.**~~ Done (receipts show names, not avatars yet).
 4. **Room settings screen.** Name, topic, avatar, permissions, join rules.
 5. **Message search.**
 6. **Polls, then location.**
