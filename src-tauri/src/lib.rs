@@ -11,6 +11,8 @@ mod previews;
 mod profile;
 mod room_settings;
 mod rooms;
+mod search;
+mod search_index;
 mod session;
 mod settings;
 mod stickers;
@@ -63,6 +65,7 @@ pub fn run() {
         })
         .manage(auth::AppState::default())
         .manage(rooms::ChatState::default())
+        .manage(search_index::SearchState::default())
         .manage(crypto::CryptoState::default())
         .manage(profile::NotesLock::default())
         .invoke_handler(tauri::generate_handler![
@@ -82,6 +85,9 @@ pub fn run() {
             profile::list_room_members,
             rooms::mark_read,
             rooms::typing_notice,
+            search_index::start_search_index,
+            search_index::search_messages,
+            search_index::search_status,
             room_settings::room_settings,
             room_settings::update_room_settings,
             room_settings::set_room_avatar,

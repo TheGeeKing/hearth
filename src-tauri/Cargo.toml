@@ -32,6 +32,8 @@ chacha20poly1305 = "0.11"
 keyring = { version = "3", features = ["windows-native"] }
 matrix-sdk-ui = "0.20.0"
 ammonia = "4"
+# In-memory full-text index for message search (the SDK's own is exact-word only)
+tantivy = { version = "0.27", default-features = false, features = ["lz4-compression"] }
 anyhow = "1.0.105"
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 tracing = "0.1.44"

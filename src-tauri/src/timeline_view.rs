@@ -240,6 +240,48 @@ pub enum TimelineItemView {
     },
 }
 
+impl TimelineItemView {
+    /// The message as a search index entry, if it is one worth indexing.
+    pub fn searchable(&self, room_id: &str) -> Option<crate::search::Doc> {
+        let Self::Event {
+            event_id: Some(event_id),
+            sender,
+            timestamp,
+            content,
+            ..
+        } = self
+        else {
+            return None;
+        };
+        if !matches!(
+            content.kind,
+            "text" | "notice" | "emote" | "image" | "video" | "audio" | "file"
+        ) || content.body.trim().is_empty()
+        {
+            return None;
+        }
+        Some(crate::search::Doc {
+            event_id: event_id.clone(),
+            room_id: room_id.to_owned(),
+            sender: sender.clone(),
+            ts: *timestamp,
+            body: content.body.clone(),
+        })
+    }
+
+    /// The ID of a message that has been deleted.
+    pub fn redacted_event_id(&self) -> Option<&str> {
+        match self {
+            Self::Event {
+                event_id: Some(id),
+                content,
+                ..
+            } if content.kind == "redacted" => Some(id),
+            _ => None,
+        }
+    }
+}
+
 pub fn timeline_item_view(item: &TimelineItem, own_user_id: &UserId) -> TimelineItemView {
     let id = item.unique_id().0.clone();
     if let Some(ev) = item.as_event() {

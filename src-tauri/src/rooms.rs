@@ -377,7 +377,11 @@ async fn timeline_task(app: AppHandle, room_id: OwnedRoomId, timeline: Arc<Timel
     let initial = [ListDiff::Reset {
         values: items
             .iter()
-            .map(|i| view_with_reply_fetch(&timeline, &mut requested, i, &me))
+            .map(|i| {
+                let view = view_with_reply_fetch(&timeline, &mut requested, i, &me);
+                crate::search_index::observe(&app, &room_id, &view);
+                view
+            })
             .collect(),
     }];
     let _ = app.emit(
@@ -394,7 +398,9 @@ async fn timeline_task(app: AppHandle, room_id: OwnedRoomId, timeline: Arc<Timel
             .into_iter()
             .map(|d| {
                 ListDiff::map(d, |i| {
-                    view_with_reply_fetch(&timeline, &mut requested, &i, &me)
+                    let view = view_with_reply_fetch(&timeline, &mut requested, &i, &me);
+                    crate::search_index::observe(&app, &room_id, &view);
+                    view
                 })
             })
             .collect();

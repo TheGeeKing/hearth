@@ -45,6 +45,11 @@ pub struct AppState {
 }
 
 impl AppState {
+    /// ID of the active account.
+    pub async fn active_account_id(&self) -> Option<String> {
+        self.active_id.lock().await.clone()
+    }
+
     pub async fn is_active(&self, id: &str) -> bool {
         self.active_id.lock().await.as_deref() == Some(id)
     }
@@ -248,6 +253,9 @@ fn register(fresh: &Fresh) -> CmdResult<()> {
 /// verification. Its client stays in `accounts`. Returns the account's ID.
 async fn deactivate(app: &AppHandle, state: &AppState) -> Option<String> {
     app.state::<crate::rooms::ChatState>().shutdown().await;
+    app.state::<crate::search_index::SearchState>()
+        .detach()
+        .await;
     app.state::<crate::crypto::CryptoState>().shutdown().await;
     *state.client.lock().await = None;
     state.active_id.lock().await.take()
