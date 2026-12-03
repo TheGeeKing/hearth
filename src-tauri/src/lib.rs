@@ -13,6 +13,7 @@ mod pack_store;
 mod polls;
 mod previews;
 mod profile;
+mod push_settings;
 mod room_settings;
 mod rooms;
 mod search;
@@ -135,6 +136,11 @@ pub fn run() {
             key_backup::enable_key_backup,
             key_backup::reset_recovery_key,
             key_backup::turn_off_recovery,
+            push_settings::push_settings,
+            push_settings::set_push_switch,
+            push_settings::set_push_default,
+            push_settings::add_push_keyword,
+            push_settings::remove_push_keyword,
             membership::invite_details,
             membership::accept_invite,
             membership::decline_invite,
