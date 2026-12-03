@@ -51,6 +51,10 @@ tauri-plugin-notification = "2"
 
 # WebView2 COM bindings, to lower the webview's memory use while minimized.
 # Same versions as Tauri's own, so nothing extra is compiled.
+# Desktop only: a second launch focuses the running instance instead of opening a new one.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-single-instance = "2"
+
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
 windows-core = "0.62"
