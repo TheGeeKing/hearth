@@ -5,6 +5,7 @@ mod devices;
 mod diff;
 mod gifs;
 mod key_backup;
+mod knocking;
 mod locations;
 mod media;
 mod membership;
@@ -116,6 +117,10 @@ pub fn run() {
             rooms::retry_decryption,
             rooms::event_source,
             presence::user_presence,
+            knocking::knock_room,
+            knocking::knock_requests,
+            knocking::answer_knock,
+            knocking::cancel_knock,
             rooms::mark_unread_from,
             rooms::edit_message,
             rooms::delete_message,

@@ -14,6 +14,7 @@ use matrix_sdk::{
             ignored_user_list::IgnoredUserListEventContent,
             room::{encryption::RoomEncryptionEventContent, power_levels::UserPowerLevel},
         },
+        room::JoinRuleKind,
         serde::Raw,
     },
 };
@@ -117,7 +118,7 @@ pub async fn leave_room(auth: State<'_, AppState>, room_id: String) -> CmdResult
 
 /// Accepts `#alias:server`, `!roomid:server`, or a `https://matrix.to/#/...`
 /// link (whose `?via=` servers help joining rooms by ID).
-fn parse_join_target(input: &str) -> CmdResult<(String, Vec<OwnedServerName>)> {
+pub(crate) fn parse_join_target(input: &str) -> CmdResult<(String, Vec<OwnedServerName>)> {
     let input = input.trim();
     let input = input
         .strip_prefix("https://matrix.to/#/")
@@ -160,6 +161,10 @@ pub struct PublicRoom {
     members: u64,
     /// Already joined (or invited).
     joined: bool,
+    /// A request to join is already waiting for an answer.
+    requested: bool,
+    /// public | knock | other: knock rooms are asked to, not joined.
+    join_rule: &'static str,
 }
 
 #[derive(Serialize)]
@@ -206,6 +211,14 @@ pub async fn search_public_rooms(
             let joined = client
                 .get_room(&chunk.room_id)
                 .is_some_and(|r| matches!(r.state(), RoomState::Joined | RoomState::Invited));
+            let requested = client
+                .get_room(&chunk.room_id)
+                .is_some_and(|r| r.state() == RoomState::Knocked);
+            let join_rule = match chunk.join_rule {
+                JoinRuleKind::Public => "public",
+                JoinRuleKind::Knock | JoinRuleKind::KnockRestricted => "knock",
+                _ => "other",
+            };
             PublicRoom {
                 room_id: chunk.room_id.to_string(),
                 alias: chunk.canonical_alias.map(|a| a.to_string()),
@@ -213,6 +226,8 @@ pub async fn search_public_rooms(
                 topic: chunk.topic,
                 members: u64::from(chunk.num_joined_members),
                 joined,
+                requested,
+                join_rule,
             }
         })
         .collect();

@@ -124,6 +124,8 @@ pub struct RoomSummary {
     /// For a DM with a single other person: their user ID.
     dm_user: Option<String>,
     is_invite: bool,
+    /// We asked to join and nobody has answered yet.
+    is_knocked: bool,
     /// Spaces aren't chat rooms: the room list hides them.
     is_space: bool,
     /// Messages are end-to-end encrypted. Unknown counts as encrypted: the
@@ -157,6 +159,7 @@ impl RoomSummary {
             is_dm: room.direct_targets_length() > 0,
             dm_user: dm_user(room),
             is_invite: room.state() == RoomState::Invited,
+            is_knocked: room.state() == RoomState::Knocked,
             is_space: room.is_space(),
             encrypted: !matches!(
                 room.encryption_state(),
