@@ -12,6 +12,7 @@ import { avatarColor, initials } from "./lib/format";
 import { Modal, useAction } from "./ui";
 import RoomAliasesSection from "./RoomAliases";
 import RoomPermissionsSection from "./RoomPermissions";
+import RoomUpgradeSection from "./RoomUpgrade";
 
 const JOIN_RULES: [RoomSettings["join_rule"], string][] = [
   ["invite", "Invited people only"],
@@ -26,7 +27,12 @@ const HISTORY: [RoomSettings["history"], string][] = [
 ];
 
 /** Edit a room's picture, name, topic and who can join or read it. */
-export default function RoomSettingsDialog(props: { room: RoomSummary; onClose: () => void }) {
+export default function RoomSettingsDialog(props: {
+  room: RoomSummary;
+  onClose: () => void;
+  /** The room was upgraded: open the new one. */
+  onUpgraded: (roomId: string) => void;
+}) {
   const roomId = props.room.room_id;
   const [settings, { refetch }] = createResource(() => roomSettings(roomId));
   const { busy, error, setError, run } = useAction();
@@ -165,6 +171,7 @@ export default function RoomSettingsDialog(props: { room: RoomSummary; onClose: 
             </label>
             <RoomAliasesSection roomId={roomId} />
             <RoomPermissionsSection roomId={roomId} />
+            <RoomUpgradeSection roomId={roomId} onUpgraded={props.onUpgraded} />
             <Show
               when={
                 !s().can_edit_name &&

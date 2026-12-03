@@ -18,7 +18,7 @@ mainly in what the UI exposes and in how timeline events are rendered.
 | Everyday chat (read, write, react, reply, media, E2EE, DMs, invites) | **~75%** |
 | Room and space administration | **~40%** |
 | Rendering of timeline events (incoming) | **~80%** |
-| Whole client, against an Element-class feature set | **~69%** |
+| Whole client, against an Element-class feature set | **~70%** |
 
 The "Room setting changed (m.room.…)" lines used to come from a single generic
 string in [`content_view`](../src-tauri/src/timeline_view.rs). Most state events
@@ -71,7 +71,7 @@ sentence of its own (the SDK already provides the previous and new content).
 | `m.room.guest_access` | ✅ | A sentence. |
 | `m.room.encryption` | ✅ | "turned on end-to-end encryption". |
 | `m.room.create` | ✅ | A sentence. |
-| `m.room.tombstone` (room upgrade) | 🟡 | A sentence, but no link to the new room. |
+| `m.room.tombstone` (room upgrade) | ✅ | A sentence, and a bar above the room links to the new one. |
 | `m.room.server_acl` | ✅ | A sentence. |
 | `m.room.third_party_invite` | ✅ | A sentence. |
 | `m.space.child` / `m.space.parent` | ✅ | A sentence. |
@@ -98,7 +98,7 @@ their type.
 | Per-user rank (power level) | ✅ | Presets only (Muted, Default, Moderator, Admin). |
 | Edit room name, topic, avatar | ✅ | Room settings dialog from the room header, limited by the user's power levels. |
 | Edit room settings (join rules, history visibility, alias, permissions) | 🟡 | Join rule (invite-only or public), history visibility and addresses are editable. Addresses: list, add and remove those on your homeserver, and choose the main one. Permissions: the rank needed to send, invite, kick, ban, delete messages and change the name, picture, topic and other settings. Not covered: publishing to the room directory, per-event-type and per-user custom levels, and space-restricted joining. |
-| Room upgrade | ❌ | |
+| Room upgrade | ✅ | Room settings shows the room version and upgrades it to a version the server offers, then opens the new room. A replaced room shows a bar with a link to its successor. Members are not invited automatically, and there is no "upgrade to new version" prompt for rooms the server has marked unsafe. |
 | Knocking (request to join) | ❌ | Shown in the timeline only. |
 | Room member list | ✅ | |
 | Mark unread, mark read | ✅ | |
@@ -148,7 +148,7 @@ Ordered by how visible the gap is against how little it costs.
    "Room setting changed" lines. Raises timeline rendering from ~35% to ~70%.
 2. ~~**Incoming HTML bodies.**~~ Done.
 3. ~~**Typing indicators and other people's read receipts.**~~ Done (receipts show names, not avatars yet).
-4. ~~**Room settings screen.**~~ Done for name, topic, picture, join rule and history. Addresses and permissions done. Still missing: room upgrade.
+4. ~~**Room settings screen.**~~ Done for name, topic, picture, join rule and history. Addresses, permissions and room upgrade done.
 5. ~~**Message search.**~~ Done (see the table). Next: phrase queries and sender/date filters.
 6. ~~**Polls**~~ and ~~**location**~~ (static) done. Live location and an opt-in map preview are left.
 7. ~~**Device list**~~ done. Key backup screen done too. Notification settings done except per-room server overrides.

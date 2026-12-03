@@ -829,3 +829,19 @@ export const roomRequirements = (roomId: string) =>
   invoke<RoomPermissionsView>("room_requirements", { roomId });
 export const updateRoomPermissions = (roomId: string, change: Partial<RoomRequirements>) =>
   invoke<RoomPermissionsView>("update_room_permissions", { roomId, change });
+
+export type RoomUpgradeInfo = {
+  version: string | null;
+  default_version: string;
+  available: { version: string; stable: boolean }[];
+  can_upgrade: boolean;
+  /** Room id this room was replaced by, once it was upgraded. */
+  successor: string | null;
+  predecessor: string | null;
+};
+
+export const roomUpgradeInfo = (roomId: string) =>
+  invoke<RoomUpgradeInfo>("room_upgrade_info", { roomId });
+/** Returns the id of the new room. */
+export const upgradeRoom = (roomId: string, version: string | null) =>
+  invoke<string>("upgrade_room", { roomId, version });

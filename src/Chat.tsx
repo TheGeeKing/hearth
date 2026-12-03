@@ -23,6 +23,7 @@ import {
 import { avatarColor, initials } from "./lib/format";
 import SettingsDialog from "./Settings";
 import RoomSettingsDialog from "./RoomSettingsDialog";
+import { ReplacedBanner } from "./RoomUpgrade";
 import { requestJump } from "./lib/jump";
 import ProfileCard from "./ProfileCard";
 import { accountUnread, unreadElsewhere } from "./lib/accounts";
@@ -472,6 +473,7 @@ export default function Chat(props: {
                   when={!room().is_invite}
                   fallback={<InviteView room={room()} onDeclined={() => setSelectedId(null)} />}
                 >
+                  <ReplacedBanner roomId={room().room_id} onOpen={openRoom} />
                   <Timeline
                     room={room()}
                     onInvite={() => setRoomAction("invite")}
@@ -514,7 +516,16 @@ export default function Chat(props: {
         )}
       </Show>
       <Show when={roomAction() === "settings" && selectedRoom()}>
-        {(room) => <RoomSettingsDialog room={room()} onClose={() => setRoomAction(null)} />}
+        {(room) => (
+          <RoomSettingsDialog
+            room={room()}
+            onClose={() => setRoomAction(null)}
+            onUpgraded={(id) => {
+              setRoomAction(null);
+              openRoom(id);
+            }}
+          />
+        )}
       </Show>
       <Show when={roomAction() === "leave" && selectedRoom()}>
         {(room) => (
