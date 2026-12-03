@@ -747,17 +747,25 @@ pub async fn send_message(
     let mut mention_set = Mentions::with_user_ids(user_ids);
     mention_set.room = room_mention.unwrap_or(false);
 
-    let msgtype = if let Some(spoilered) = crate::spoilers::find(body) {
+    let (tokenized, formulas) = crate::maths::extract(body);
+    let spoilered = crate::spoilers::find(&tokenized);
+    let msgtype = if spoilered.is_some() || !formulas.is_empty() {
+        let (plain, marked) = match spoilered {
+            Some(s) => (s.plain, s.marked),
+            None => (tokenized.clone(), tokenized),
+        };
         let source = if mentions.is_empty() {
-            spoilered.marked
+            marked
         } else {
-            link_mentions(&spoilered.marked, &mentions)
+            link_mentions(&marked, &mentions)
         };
         let html = FormattedBody::markdown(&source)
             .map(|f| f.body)
             .unwrap_or_else(|| crate::spoilers::escape(&source));
-        let mut text = TextMessageEventContent::plain(spoilered.plain);
-        text.formatted = Some(FormattedBody::html(crate::spoilers::finish(&html)));
+        let html = crate::maths::finish_html(&crate::spoilers::finish(&html), &formulas);
+        let mut text =
+            TextMessageEventContent::plain(crate::maths::restore_plain(&plain, &formulas));
+        text.formatted = Some(FormattedBody::html(html));
         MessageType::Text(text)
     } else if mentions.is_empty() {
         MessageType::text_markdown(body)

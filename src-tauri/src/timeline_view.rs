@@ -857,10 +857,15 @@ fn sanitize_html(html: &str) -> String {
         .add_tag_attributes("a", &["href"])
         .add_tag_attributes("ol", &["start"])
         .add_tag_attributes("code", &["class"])
-        .add_tag_attributes("span", &["data-mx-spoiler"])
+        .add_tag_attributes("span", &["data-mx-spoiler", "data-mx-maths"])
+        .add_tag_attributes("div", &["data-mx-maths"])
         .attribute_filter(|element, attribute, value| match (element, attribute) {
             ("code", "class") => is_code_language(value).then(|| value.into()),
             // The reason is shown next to the hidden text: keep it short.
+            // LaTeX source: capped, so a message can't make us draw a huge formula.
+            ("span" | "div", "data-mx-maths") => {
+                (value.chars().count() <= 2000).then(|| value.into())
+            }
             ("span", "data-mx-spoiler") => Some(value.chars().take(120).collect::<String>().into()),
             _ => Some(value.into()),
         })
@@ -1085,6 +1090,16 @@ mod tests {
         assert!(ok.contains("class=\"language-rust\""));
         let bad = sanitize_html("<code class=\"language-a b hidden\">x</code>");
         assert!(!bad.contains("class"), "{bad}");
+    }
+
+    #[test]
+    fn maths_keep_their_source_up_to_a_limit() {
+        let ok = sanitize_html("<span data-mx-maths=\"x^2\"><code>x^2</code></span>");
+        assert!(ok.contains("data-mx-maths=\"x^2\""), "{ok}");
+        let block = sanitize_html("<div data-mx-maths=\"y\"><pre><code>y</code></pre></div>");
+        assert!(block.contains("data-mx-maths"), "{block}");
+        let huge = format!("<span data-mx-maths=\"{}\">x</span>", "a".repeat(3000));
+        assert!(!sanitize_html(&huge).contains("data-mx-maths"));
     }
 
     #[test]

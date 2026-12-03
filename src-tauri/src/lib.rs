@@ -7,6 +7,7 @@ mod gifs;
 mod key_backup;
 mod knocking;
 mod locations;
+mod maths;
 mod media;
 mod membership;
 mod notifications;
