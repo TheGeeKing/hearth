@@ -74,6 +74,7 @@ export type ContentKind =
   | "redacted"
   | "utd"
   | "state"
+  | "poll"
   | "other";
 
 export type Media = {
@@ -128,6 +129,8 @@ export type TimelineItem =
         link: { text: string; event_id: string } | null;
         /** Sanitized HTML of the sender's formatted body, when it has one. */
         html: string | null;
+        /** Set for polls (`body` is the question). */
+        poll: Poll | null;
       };
       edited: boolean;
       send_state: "sending" | "failed" | "sent" | null;
@@ -205,6 +208,40 @@ export type SearchIndexProgress = {
   rooms_done: number;
   rooms_total: number;
 };
+
+// --- Polls (src-tauri/src/polls.rs) ---
+
+export type Poll = {
+  question: string;
+  /** Results can be seen before the poll ends. */
+  disclosed: boolean;
+  /** Results are hidden until the poll ends: counts read 0. */
+  hidden: boolean;
+  max_selections: number;
+  ended: boolean;
+  answers: { id: string; text: string; votes: number; mine: boolean }[];
+  voters: number;
+};
+
+export const createPoll = (
+  roomId: string,
+  question: string,
+  answers: string[],
+  maxSelections: number,
+  disclosed: boolean,
+  threadId: string | null = null,
+) => invoke<void>("create_poll", { roomId, question, answers, maxSelections, disclosed, threadId });
+
+/** Choose these answers (ids), replacing our earlier choice; none takes the vote back. */
+export const votePoll = (
+  roomId: string,
+  pollEventId: string,
+  answers: string[],
+  threadId: string | null = null,
+) => invoke<void>("vote_poll", { roomId, pollEventId, answers, threadId });
+
+export const endPoll = (roomId: string, pollEventId: string, threadId: string | null = null) =>
+  invoke<void>("end_poll", { roomId, pollEventId, threadId });
 
 /** Tell the room whether we are typing. Cheap to call on every keystroke. */
 export const typingNotice = (roomId: string, typing: boolean) =>

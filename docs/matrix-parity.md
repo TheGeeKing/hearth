@@ -18,7 +18,7 @@ mainly in what the UI exposes and in how timeline events are rendered.
 | Everyday chat (read, write, react, reply, media, E2EE, DMs, invites) | **~75%** |
 | Room and space administration | **~40%** |
 | Rendering of timeline events (incoming) | **~80%** |
-| Whole client, against an Element-class feature set | **~60%** |
+| Whole client, against an Element-class feature set | **~62%** |
 
 The "Room setting changed (m.room.…)" lines used to come from a single generic
 string in [`content_view`](../src-tauri/src/timeline_view.rs). Most state events
@@ -44,7 +44,7 @@ covers call, widget and unknown state.
 | Report content | ✅ | |
 | Link previews | ✅ | |
 | Formatted (HTML) bodies, incoming | ✅ | Sanitized in the backend (spec tag set, no images or styles), with mention pills and highlighted code. Inline images, spoilers and math are not shown. |
-| Polls | ❌ | Placeholder text "Poll (not supported yet)". |
+| Polls | ✅ | Create (question, up to 20 answers, single or multiple choice, results hidden until the end or not), vote, end your own poll. Uses the `org.matrix.msc3381.poll.*` events the SDK timeline understands. Editing a poll is not supported. |
 | Location sharing | ❌ | Shows as "Unsupported message" or plain text. |
 | Spoilers, custom HTML, KaTeX | ❌ | |
 | Message search | ✅ | Local index, encrypted on disk (key in the Credential Manager). Typo tolerant, prefix and accent insensitive, ranked by matched words, typos, proximity and recency. Covers this room or all rooms, including encrypted ones. Covers new messages, what the timeline loads, and the last 90 days read in the background. Phrases and filters (sender, date) are not supported yet. |
@@ -150,7 +150,7 @@ Ordered by how visible the gap is against how little it costs.
 3. ~~**Typing indicators and other people's read receipts.**~~ Done (receipts show names, not avatars yet).
 4. ~~**Room settings screen.**~~ Done for name, topic, picture, join rule and history. Still missing: alias, permissions, room upgrade.
 5. ~~**Message search.**~~ Done (see the table). Next: phrase queries and sender/date filters.
-6. **Polls, then location.**
+6. ~~**Polls**~~ done; location is next.
 7. **Device list, key backup screen, notification settings.**
 8. **Calls.** Largest item by far.
 

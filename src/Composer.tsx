@@ -32,7 +32,8 @@ import {
 } from "./lib/emoji";
 import { displayName } from "./Message";
 import { ExpressionPanel } from "./Pickers";
-import { CloseIcon, PlusCircleIcon, PlusIcon, SmileIcon } from "./icons";
+import { CloseIcon, PlusCircleIcon, PlusIcon, PollIcon, SmileIcon } from "./icons";
+import PollDialog from "./PollDialog";
 
 /** A file waiting in the tray above the composer. */
 type Staged = {
@@ -61,6 +62,7 @@ export default function Composer(props: {
 }) {
   const [text, setText] = createSignal("");
   const [panelOpen, setPanelOpen] = createSignal(false);
+  const [pollOpen, setPollOpen] = createSignal(false);
   const [staged, setStaged] = createSignal<Staged[]>([]);
   /** "2/5" while a batch uploads, else null. */
   const [progress, setProgress] = createSignal<string | null>(null);
@@ -491,6 +493,15 @@ export default function Composer(props: {
         >
           <PlusCircleIcon size={22} />
         </button>
+        <button
+          type="button"
+          class="attach"
+          title="Create a poll"
+          disabled={!!progress() || !!props.editing}
+          onClick={() => setPollOpen(true)}
+        >
+          <PollIcon size={22} />
+        </button>
         <textarea
           ref={input}
           rows={1}
@@ -580,6 +591,9 @@ export default function Composer(props: {
           <SmileIcon size={22} />
         </button>
       </form>
+      <Show when={pollOpen()}>
+        <PollDialog roomId={props.roomId} threadId={props.threadId} onClose={() => setPollOpen(false)} />
+      </Show>
     </div>
   );
 }

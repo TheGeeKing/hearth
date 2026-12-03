@@ -3,11 +3,14 @@ import { Portal } from "solid-js/web";
 import { prefs } from "./lib/prefs";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
+  endPoll,
   isAnimatable,
   mediaUrl,
   saveMedia,
+  votePoll,
   type EventItem,
   type Media,
+  type Poll,
   type RoomPermissions,
 } from "./lib/api";
 import {
@@ -149,6 +152,100 @@ function CodeBlock(props: { lang: string; code: string }) {
           {(html) => <code class={`hljs language-${props.lang}`} innerHTML={html()} />}
         </Show>
       </pre>
+    </div>
+  );
+}
+
+/** A poll: the question, answers to click, and the results when they may be seen. */
+function PollCard(props: { poll: Poll; eventId: string | null; isOwn: boolean; actions: MessageActions }) {
+  const [busy, setBusy] = createSignal(false);
+  const [error, setError] = createSignal("");
+  const mine = () => props.poll.answers.filter((a) => a.mine).map((a) => a.id);
+  const total = () => props.poll.answers.reduce((n, a) => n + a.votes, 0);
+  const top = () => Math.max(0, ...props.poll.answers.map((a) => a.votes));
+  const open = () => !props.poll.ended && !!props.eventId;
+
+  async function run(task: () => Promise<void>) {
+    setBusy(true);
+    setError("");
+    try {
+      await task();
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function choose(id: string) {
+    if (!open() || busy()) return;
+    const now = mine();
+    let next: string[];
+    if (props.poll.max_selections <= 1) next = now.length === 1 && now[0] === id ? [] : [id];
+    else if (now.includes(id)) next = now.filter((x) => x !== id);
+    else if (now.length >= props.poll.max_selections) return;
+    else next = [...now, id];
+    run(() => votePoll(props.actions.roomId, props.eventId!, next, props.actions.threadId ?? null));
+  }
+
+  return (
+    <div class="poll" classList={{ ended: props.poll.ended }}>
+      <strong class="poll-question">{props.poll.question}</strong>
+      <span class="muted small">
+        {props.poll.ended
+          ? "Final results"
+          : props.poll.max_selections > 1
+            ? `Choose up to ${props.poll.max_selections}`
+            : "Choose one"}
+      </span>
+      <For each={props.poll.answers}>
+        {(a) => (
+          <button
+            type="button"
+            class="poll-answer"
+            classList={{
+              chosen: a.mine,
+              winner: props.poll.ended && a.votes > 0 && a.votes === top(),
+            }}
+            disabled={!open() || busy()}
+            aria-pressed={a.mine}
+            onClick={() => choose(a.id)}
+          >
+            <Show when={!props.poll.hidden}>
+              <span
+                class="poll-bar"
+                style={{ width: `${total() ? Math.round((a.votes / total()) * 100) : 0}%` }}
+              />
+            </Show>
+            <span class="poll-answer-text">
+              {a.mine ? "✓ " : ""}
+              {a.text}
+            </span>
+            <Show when={!props.poll.hidden}>
+              <span class="poll-count">{a.votes}</span>
+            </Show>
+          </button>
+        )}
+      </For>
+      <span class="muted small">
+        {props.poll.hidden
+          ? "Results appear when the poll ends"
+          : `${props.poll.voters} ${props.poll.voters === 1 ? "person" : "people"} voted`}
+        <Show when={props.isOwn && open()}>
+          {" · "}
+          <button
+            type="button"
+            class="link"
+            disabled={busy()}
+            onClick={() => run(() => endPoll(props.actions.roomId, props.eventId!, props.actions.threadId ?? null))}
+          >
+            End poll
+          </button>
+        </Show>
+      </span>
+      <Show when={error()}>
+        <span class="error small">{error()}</span>
+      </Show>
     </div>
   );
 }
@@ -670,7 +767,12 @@ export default function Message(props: {
                   onOpenImage={props.actions.onOpenImage}
                 />
               </Show>
-              <Show when={ev().content.body}>
+              <Show when={kind() === "poll" && ev().content.poll}>
+                {(poll) => (
+                  <PollCard poll={poll()} eventId={ev().event_id} isOwn={ev().is_own} actions={props.actions} />
+                )}
+              </Show>
+              <Show when={ev().content.body && kind() !== "poll"}>
                 <div>
                   <Show
                     when={kind() === "emote"}

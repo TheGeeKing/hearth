@@ -33,6 +33,11 @@ export const SearchIcon = (p: P) => (
     <path d="m21 21-4.3-4.3" />
   </Icon>
 );
+export const PollIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="M5 21V10M12 21V4M19 21v-7" />
+  </Icon>
+);
 export const HashIcon = (p: P) => (
   <Icon size={p.size}>
     <path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18" />
