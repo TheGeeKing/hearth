@@ -49,6 +49,8 @@ pub struct ContentView {
     html: Option<String>,
     /// Set for polls (`kind` is "poll"; `body` is the question).
     poll: Option<PollView>,
+    /// Set for locations (`kind` is "location"; `body` describes the place).
+    location: Option<crate::locations::GeoPoint>,
 }
 
 /// `text`, found in the body, jumps to the message `event_id`.
@@ -67,6 +69,7 @@ impl ContentView {
             link: None,
             html: None,
             poll: None,
+            location: None,
         }
     }
 }
@@ -734,7 +737,35 @@ fn media_view(
     }
 }
 
+/// Some clients (Element) put a mention in the plain body as a Markdown link,
+/// `[@user:server](https://matrix.to/#/@user:server)`. Keep just its text.
+fn unlink_user_mentions(body: &str) -> String {
+    const MARK: &str = "](https://matrix.to/#/@";
+    let mut out = String::with_capacity(body.len());
+    let mut rest = body;
+    while let Some(close) = rest.find(MARK) {
+        let head = &rest[..close];
+        let url_start = close + 2;
+        let Some(open) = head.rfind('[') else { break };
+        let Some(url_len) = rest[url_start..].find(')') else {
+            break;
+        };
+        let text = &head[open + 1..];
+        if text.contains(['\n', ']']) {
+            out.push_str(&rest[..close + 2]);
+            rest = &rest[close + 2..];
+            continue;
+        }
+        out.push_str(&head[..open]);
+        out.push_str(text);
+        rest = &rest[url_start + url_len + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
 fn with_html(kind: &'static str, body: &str, formatted: Option<&FormattedBody>) -> ContentView {
+    let body = unlink_user_mentions(body);
     let mut view = ContentView::new(kind, body);
     view.html = formatted
         .filter(|f| f.format == MessageFormat::Html)
@@ -822,6 +853,11 @@ fn message_view(msgtype: &MessageType, body: &str) -> ContentView {
         MessageType::Text(t) => with_html("text", body, t.formatted.as_ref()),
         MessageType::Notice(t) => with_html("notice", body, t.formatted.as_ref()),
         MessageType::Emote(t) => with_html("emote", body, t.formatted.as_ref()),
+        MessageType::Location(_) => {
+            let mut view = ContentView::new("location", body);
+            view.location = crate::locations::location_of(msgtype);
+            view
+        }
         MessageType::Image(c) => {
             let info = c.info.as_deref();
             ContentView {
@@ -838,6 +874,7 @@ fn message_view(msgtype: &MessageType, body: &str) -> ContentView {
                 link: None,
                 html: None,
                 poll: None,
+                location: None,
             }
         }
         MessageType::Video(c) => {
@@ -856,6 +893,7 @@ fn message_view(msgtype: &MessageType, body: &str) -> ContentView {
                 link: None,
                 html: None,
                 poll: None,
+                location: None,
             }
         }
         MessageType::Audio(c) => {
@@ -874,6 +912,7 @@ fn message_view(msgtype: &MessageType, body: &str) -> ContentView {
                 link: None,
                 html: None,
                 poll: None,
+                location: None,
             }
         }
         MessageType::File(c) => {
@@ -892,6 +931,7 @@ fn message_view(msgtype: &MessageType, body: &str) -> ContentView {
                 link: None,
                 html: None,
                 poll: None,
+                location: None,
             }
         }
         _ => ContentView::new("other", body),
@@ -924,6 +964,7 @@ pub fn content_view(content: &TimelineItemContent) -> (ContentView, bool) {
                     link: None,
                     html: None,
                     poll: None,
+                    location: None,
                 }
             }
             MsgLikeKind::Redacted => ContentView::new("redacted", "Message deleted"),
@@ -1043,5 +1084,25 @@ mod tests {
             event_type: "m.room.mystery".to_owned(),
         };
         assert!(!other_state_text(&c, "Ana").contains("m.room"));
+    }
+}
+
+#[cfg(test)]
+mod mention_link_tests {
+    use super::unlink_user_mentions;
+
+    #[test]
+    fn keeps_only_the_text_of_user_links() {
+        assert_eq!(
+            unlink_user_mentions(
+                "hi [@a:matrix.org](https://matrix.to/#/@a:matrix.org) and [Bob](https://matrix.to/#/@b:x.org)!"
+            ),
+            "hi @a:matrix.org and Bob!"
+        );
+        assert_eq!(
+            unlink_user_mentions("[room](https://matrix.to/#/#r:x.org)"),
+            "[room](https://matrix.to/#/#r:x.org)"
+        );
+        assert_eq!(unlink_user_mentions("plain ] text"), "plain ] text");
     }
 }

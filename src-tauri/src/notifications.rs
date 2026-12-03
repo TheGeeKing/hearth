@@ -178,6 +178,7 @@ fn message_text(msgtype: &MessageType) -> String {
         MessageType::Video(_) => "Sent a video".to_owned(),
         MessageType::Audio(_) => "Sent an audio message".to_owned(),
         MessageType::File(f) => format!("Sent a file: {}", f.body),
+        MessageType::Location(_) => "Shared a location".to_owned(),
         other => truncate(other.body()),
     }
 }

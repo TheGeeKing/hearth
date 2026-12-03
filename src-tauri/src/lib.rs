@@ -3,6 +3,7 @@ mod background;
 mod crypto;
 mod diff;
 mod gifs;
+mod locations;
 mod media;
 mod membership;
 mod notifications;
@@ -86,6 +87,8 @@ pub fn run() {
             profile::list_room_members,
             rooms::mark_read,
             rooms::typing_notice,
+            locations::read_coordinates,
+            locations::send_location,
             polls::create_poll,
             polls::vote_poll,
             polls::end_poll,
