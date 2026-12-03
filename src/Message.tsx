@@ -7,6 +7,7 @@ import {
   isAnimatable,
   mediaUrl,
   saveMedia,
+  retryDecryption,
   votePoll,
   type EventItem,
   type Media,
@@ -191,6 +192,32 @@ function LocationCard(props: { place: GeoPoint; title: string }) {
 }
 
 /** A poll: the question, answers to click, and the results when they may be seen. */
+/** Asks again for the keys of a room's unreadable messages. */
+function RetryDecryption(props: { roomId: string }) {
+  const [state, setState] = createSignal<"idle" | "busy" | "still" | "error">("idle");
+  async function retry() {
+    setState("busy");
+    try {
+      setState((await retryDecryption(props.roomId)) > 0 ? "still" : "idle");
+    } catch {
+      setState("error");
+    }
+  }
+  return (
+    <div class="small">
+      <button type="button" class="link small" disabled={state() === "busy"} onClick={retry}>
+        {state() === "busy" ? "Trying…" : "Try again"}
+      </button>
+      <Show when={state() === "still"}>
+        <span class="muted"> The keys still haven't arrived. Open Hearth on a device that can read it, or check Key backup in settings.</span>
+      </Show>
+      <Show when={state() === "error"}>
+        <span class="error"> Could not try again.</span>
+      </Show>
+    </div>
+  );
+}
+
 function PollCard(props: { poll: Poll; eventId: string | null; isOwn: boolean; actions: MessageActions }) {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
@@ -844,6 +871,9 @@ export default function Message(props: {
               </Show>
               <Show when={ev().send_state === "failed"}>
                 <span class="error small">Not sent</span>
+              </Show>
+              <Show when={kind() === "utd"}>
+                <RetryDecryption roomId={props.actions.roomId} />
               </Show>
             </div>
 

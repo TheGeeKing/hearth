@@ -863,3 +863,6 @@ export const roomPushMode = (roomId: string) => invoke<RoomPushMode>("room_push_
 /** `null` goes back to the account defaults. */
 export const setRoomPushMode = (roomId: string, mode: PushMode | null) =>
   invoke<RoomPushMode>("set_room_push_mode", { roomId, mode });
+
+/** Try again to read the open room's undecryptable messages; returns how many are still unreadable. */
+export const retryDecryption = (roomId: string) => invoke<number>("retry_decryption", { roomId });
