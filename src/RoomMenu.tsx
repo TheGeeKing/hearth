@@ -10,7 +10,7 @@ const [open, setOpen] = createSignal<Open | null>(null);
 
 /**
  * `onContextMenu` handler for a room or space button. Pass the room itself
- * (not a space) to offer "Mark as unread / read".
+ * (not a space) to offer "Mark as read" when it has unread messages.
  */
 export function roomMenuHandler(roomId: string, name: string, room?: RoomSummary) {
   return (e: MouseEvent) => {
@@ -61,26 +61,19 @@ export default function RoomMenu() {
       {(o) => (
         <Portal>
           <div class="context-menu" role="menu" ref={place}>
-            <Show when={o().room}>
-              {(room) => {
-                const unread = () => room().marked_unread || room().unread_notifications > 0;
-                return (
-                  <>
-                    <button
-                      role="menuitem"
-                      onClick={() => {
-                        setRoomUnread(o().roomId, !unread()).catch((e) =>
-                          console.warn("could not change the unread state", e),
-                        );
-                        close();
-                      }}
-                    >
-                      {unread() ? "Mark as read" : "Mark as unread"}
-                    </button>
-                    <div class="context-menu-separator" role="separator" />
-                  </>
-                );
-              }}
+            <Show when={o().room?.marked_unread || (o().room?.unread_notifications ?? 0) > 0}>
+              <button
+                role="menuitem"
+                onClick={() => {
+                  setRoomUnread(o().roomId, false).catch((e) =>
+                    console.warn("could not mark the room as read", e),
+                  );
+                  close();
+                }}
+              >
+                Mark as read
+              </button>
+              <div class="context-menu-separator" role="separator" />
             </Show>
             <Show
               when={isMutedNow(o().roomId)}
