@@ -6,7 +6,7 @@
 use matrix_sdk::{
     Client,
     notification_settings::{IsEncrypted, IsOneToOne, NotificationSettings, RoomNotificationMode},
-    ruma::push::RuleKind,
+    ruma::{RoomId, push::RuleKind},
 };
 use serde::Serialize;
 use tauri::State;
@@ -204,6 +204,67 @@ pub async fn remove_push_keyword(
         .await
         .map_err(err)?;
     Ok(read(&client).await)
+}
+
+#[derive(Serialize)]
+pub struct RoomPushMode {
+    /// What this room is set to, or none when it follows the defaults.
+    custom: Option<&'static str>,
+    /// What applies to it right now.
+    effective: &'static str,
+}
+
+async fn room_mode(client: &Client, room_id: &str) -> CmdResult<RoomPushMode> {
+    let room_id = RoomId::parse(room_id).map_err(err)?;
+    let room = client.get_room(&room_id).ok_or("Unknown room")?;
+    let settings = client.notification_settings().await;
+    let custom = settings
+        .get_user_defined_room_notification_mode(&room_id)
+        .await;
+    let effective = match custom {
+        Some(mode) => mode,
+        None => {
+            let encrypted = !matches!(
+                room.encryption_state(),
+                matrix_sdk::EncryptionState::NotEncrypted
+            );
+            settings
+                .get_default_room_notification_mode(
+                    IsEncrypted::from(encrypted),
+                    IsOneToOne::from(room.active_members_count() == 2),
+                )
+                .await
+        }
+    };
+    Ok(RoomPushMode {
+        custom: custom.map(mode_name),
+        effective: mode_name(effective),
+    })
+}
+
+#[tauri::command]
+pub async fn room_push_mode(auth: State<'_, AppState>, room_id: String) -> CmdResult<RoomPushMode> {
+    room_mode(&current_client(&auth).await?, &room_id).await
+}
+
+/// Set what notifies for one room (`all`, `mentions`, `mute`), or `None` to
+/// follow the account defaults again. Saved on the homeserver.
+#[tauri::command]
+pub async fn set_room_push_mode(
+    auth: State<'_, AppState>,
+    room_id: String,
+    mode: Option<String>,
+) -> CmdResult<RoomPushMode> {
+    let mode = mode.as_deref().map(parse_mode).transpose()?;
+    let client = current_client(&auth).await?;
+    let id = RoomId::parse(&room_id).map_err(err)?;
+    let settings = client.notification_settings().await;
+    match mode {
+        Some(mode) => settings.set_room_notification_mode(&id, mode).await,
+        None => settings.delete_user_defined_room_rules(&id).await,
+    }
+    .map_err(err)?;
+    room_mode(&client, &room_id).await
 }
 
 #[cfg(test)]

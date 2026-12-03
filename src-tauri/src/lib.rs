@@ -145,6 +145,8 @@ pub fn run() {
             push_settings::set_push_default,
             push_settings::add_push_keyword,
             push_settings::remove_push_keyword,
+            push_settings::room_push_mode,
+            push_settings::set_room_push_mode,
             room_aliases::room_aliases,
             room_aliases::add_room_alias,
             room_aliases::set_main_alias,
