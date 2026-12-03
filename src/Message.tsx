@@ -348,6 +348,15 @@ function FormattedBody(props: { html: string; onOpenProfile: MessageActions["onO
       a.className = "mention-pill user-link";
       a.textContent = `@${userName(user, (a.textContent ?? "").replace(/^@/, ""))}`;
     }
+    // Spoilers stay hidden until clicked (or activated from the keyboard).
+    for (const spoiler of el.querySelectorAll<HTMLElement>("span[data-mx-spoiler]")) {
+      spoiler.classList.add("spoiler");
+      spoiler.tabIndex = 0;
+      spoiler.setAttribute("role", "button");
+      spoiler.setAttribute("aria-label", "Spoiler, activate to reveal");
+      const reason = spoiler.getAttribute("data-mx-spoiler");
+      if (reason) spoiler.dataset.reason = reason;
+    }
     for (const code of el.querySelectorAll<HTMLElement>("pre > code[class^='language-']")) {
       const lang = code.className.slice("language-".length).toLowerCase();
       highlightHtml(code.textContent ?? "", lang).then((html) => {
@@ -361,7 +370,25 @@ function FormattedBody(props: { html: string; onOpenProfile: MessageActions["onO
     <div
       class="formatted"
       ref={el}
+      onKeyDown={(e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        const hidden = (e.target as Element).closest<HTMLElement>(".spoiler:not(.revealed)");
+        if (!hidden) return;
+        e.preventDefault();
+        hidden.classList.add("revealed");
+        hidden.removeAttribute("role");
+        hidden.removeAttribute("aria-label");
+      }}
       onClick={(e) => {
+        const hidden = (e.target as Element).closest<HTMLElement>(".spoiler:not(.revealed)");
+        if (hidden) {
+          // The first click only reveals: a link inside must not open yet.
+          e.preventDefault();
+          hidden.classList.add("revealed");
+          hidden.removeAttribute("role");
+          hidden.removeAttribute("aria-label");
+          return;
+        }
         const a = (e.target as Element).closest<HTMLAnchorElement>("a[href]");
         if (!a) return;
         e.preventDefault();

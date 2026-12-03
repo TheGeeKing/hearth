@@ -1611,3 +1611,8 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 .room-aliases .row { align-items: center; }
 
 .event-source { max-height: 55vh; max-width: min(80vw, 720px); overflow: auto; margin: 8px 0; padding: 12px; border-radius: 8px; background: var(--sidebar); font-family: ui-monospace, Consolas, monospace; font-size: 0.82em; white-space: pre-wrap; word-break: break-all; user-select: text; }
+
+.formatted .spoiler[data-reason]::before { content: "(" attr(data-reason) ") "; color: var(--text-muted); }
+.formatted .spoiler:not(.revealed) { cursor: pointer; border-radius: 4px; background: var(--text-muted); color: transparent; user-select: none; }
+.formatted .spoiler:not(.revealed) > * { color: transparent; pointer-events: none; }
+.formatted .spoiler.revealed { background: color-mix(in srgb, var(--text-muted) 25%, transparent); border-radius: 4px; }
