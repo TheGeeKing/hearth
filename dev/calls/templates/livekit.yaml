@@ -1,0 +1,14 @@
+port: 7880
+rtc:
+  tcp_port: 7881
+  udp_port: 7882
+  use_external_ip: false
+  node_ip: 127.0.0.1
+keys:
+  lk-jwt-service: __LIVEKIT_SECRET__
+room:
+  auto_create: false
+webhook:
+  api_key: lk-jwt-service
+  urls:
+    - http://lk-jwt-service:8080/sfu_webhook

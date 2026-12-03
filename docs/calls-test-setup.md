@@ -3,10 +3,14 @@
 Calls cannot be tested against matrix.org: you need a homeserver that runs a
 LiveKit media server, and two accounts. This plan sets one up on this computer
 with Docker, in one folder (`dev/calls/`) that anyone can start with one
-command. **Nothing here has been run yet.** The configs follow the current
-docs of [lk-jwt-service](https://github.com/element-hq/lk-jwt-service/blob/main/docs/deployment.md)
-and [Element Call](https://github.com/element-hq/element-call/blob/main/docs/self_hosting.md),
-and the first run will probably need small fixes.
+command. **Status: set up and running** (see `dev/calls/README.md`). The server
+side passes the checks in step 3; nothing has been tested with a real call yet.
+The configs follow the docs of [lk-jwt-service](https://github.com/element-hq/lk-jwt-service/blob/main/docs/deployment.md)
+and [Element Call](https://github.com/element-hq/element-call/blob/main/docs/self_hosting.md).
+Two things differed from the plan: the docs describe lk-jwt-service's `main`
+branch (application service mode), but its latest release (0.10.0) still wants
+the old settings, so the compose file uses the `latest-ci` image; and port 8080
+was taken on this PC, so lk-jwt-service is published on 8090.
 
 ## What runs
 
@@ -21,7 +25,7 @@ and the first run will probably need small fixes.
 | --- | --- | --- | --- |
 | `synapse` | `matrixdotorg/synapse` | 8008 | The homeserver (`localhost`), SQLite, no federation |
 | `livekit` | `livekit/livekit-server` | 7880, 7881/tcp, 7882/udp | Media server (SFU) |
-| `lk-jwt-service` | `ghcr.io/element-hq/lk-jwt-service` | none (internal) | Gives call tokens to room members |
+| `lk-jwt-service` | `ghcr.io/element-hq/lk-jwt-service` | 8090 (for older clients) | Gives call tokens to room members |
 | `element-web` | `vectorim/element-web` | 8081 | The second participant, a known-good client |
 
 `localhost` is a trusted origin for browsers and WebView2, so microphone and
@@ -59,7 +63,7 @@ matrix_rtc:
       url: ws://localhost:7880
     - type: livekit
       url: ws://localhost:7880
-      livekit_service_url: http://localhost:8080   # older clients; publish port 8080 too
+      livekit_service_url: http://localhost:8090   # older clients; publish port 8080 too
   advertise_msc4195_stable: true
 ```
 
@@ -81,12 +85,12 @@ and the call feature on (checked in step 4).
 ## Steps
 
 1. **Check Docker.** Docker Desktop 29.9.3 is installed and the daemon answers.
-   Ports 8008, 8080, 8081, 7880, 7881 and 7882 must be free.
+   Ports 8008, 8090, 8081, 7880, 7881 and 7882 must be free.
 2. **Write `dev/calls/`** as listed above, and add `dev/calls/.data/` to
    `.gitignore`. One commit.
 3. **Pull the images** (about 1 GB, one time) and run `setup.ps1`. Check the
    four things the docs list under "Verify":
-   - `curl http://localhost:8080/healthz` is 200 (if the port is published);
+   - `curl http://localhost:8090/healthz` is 200;
    - `GET /_matrix/client/v1/rtc/transports` with alice's token returns the
      LiveKit transport;
    - `GET /_matrix/client/v1/rtc/livekit/get_token` shows up in the
@@ -121,7 +125,7 @@ and the call feature on (checked in step 4).
 About half a day, most of it waiting for images and fixing the first-run
 config. After that it is one command to start and one to reset.
 
-## What I need from you
+## What is left
 
-A yes to create `dev/calls/` and pull about 1 GB of images. I will not start
-any container before you say so.
+Step 4 (a call between two Element Web sessions) and step 5 (Hearth), which
+need a person with a microphone.

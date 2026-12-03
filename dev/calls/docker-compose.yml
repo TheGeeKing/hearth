@@ -1,0 +1,43 @@
+# A local homeserver with calls, for testing Hearth. See README.md.
+name: hearth-calls
+
+services:
+  synapse:
+    image: matrixdotorg/synapse:latest
+    volumes:
+      - ./.data/synapse:/data
+    ports:
+      - "8008:8008"
+    depends_on: [lk-jwt-service]
+
+  livekit:
+    image: livekit/livekit-server:latest
+    command: --config /etc/livekit.yaml
+    volumes:
+      - ./.data/livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "7880:7880"
+      - "7881:7881"
+      - "7882:7882/udp"
+
+  lk-jwt-service:
+    image: ghcr.io/element-hq/lk-jwt-service:latest-ci
+    env_file: ./.data/lk-jwt.env
+    environment:
+      LIVEKIT_URL: ws://localhost:7880
+      LIVEKIT_KEY: lk-jwt-service
+      LIVEKIT_HS_SERVER_NAME: localhost
+      LIVEKIT_CS_API_URL_OVERRIDES: localhost=http://synapse:8008
+      LIVEKIT_AS_REGISTRATION_FILE: /run/secrets/registration.yaml
+    volumes:
+      - ./.data/synapse/registration.yaml:/run/secrets/registration.yaml:ro
+    ports:
+      - "8090:8080"
+    depends_on: [livekit]
+
+  element-web:
+    image: vectorim/element-web:latest
+    volumes:
+      - ./.data/element-config.json:/app/config.json:ro
+    ports:
+      - "8081:80"
