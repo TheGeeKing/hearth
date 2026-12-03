@@ -422,8 +422,12 @@ export const setUserMuted = (userId: string, muted: boolean) =>
 /** Mute until `until` (ms since the epoch), or unmute with null. */
 export const setRoomMute = (roomId: string, until: number | null) =>
   invoke<Record<string, number>>("set_room_mute", { roomId, until });
-/** Unread total shown in the system tray icon's tooltip. */
-export const setTrayUnread = (count: number) => invoke<void>("set_tray_unread", { count });
+/**
+ * Unread rooms (tray icon dot and tooltip) and unread pings: mentions and DMs
+ * (number badge on the taskbar icon).
+ */
+export const setTrayUnread = (count: number, pings: number) =>
+  invoke<void>("set_tray_unread", { count, pings });
 /** Checks the key with the provider before saving it; null removes it. */
 export const setGifKey = (provider: GifProvider, key: string | null) =>
   invoke<Settings>("set_gif_key", { provider, key });

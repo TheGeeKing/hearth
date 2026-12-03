@@ -219,17 +219,23 @@ export default function Chat(props: {
     return matching.some((r) => r.is_invite || r.unread_notifications > 0 || r.marked_unread);
   }
 
-  // The tray icon's tooltip shows how many rooms and invites need attention.
+  // The tray icon and taskbar icon show what needs attention: a dot for unread
+  // rooms and invites, a number for mentions and unread DMs.
   createEffect(() => {
-    const count = rooms.filter(
-      (r) =>
-        !r.is_space &&
-        !muted().has(r.room_id) &&
-        (r.is_invite || r.unread_notifications > 0 || r.marked_unread),
+    const live = rooms.filter((r) => !r.is_space && !muted().has(r.room_id));
+    const count = live.filter(
+      (r) => r.is_invite || r.unread_notifications > 0 || r.marked_unread,
     ).length;
-    setTrayUnread(count).catch(() => {});
+    const pings = live.reduce(
+      (n, r) =>
+        r.is_invite
+          ? n
+          : n + (r.is_dm ? Math.max(r.unread_notifications, r.unread_mentions) : r.unread_mentions),
+      0,
+    );
+    setTrayUnread(count, pings).catch(() => {});
   });
-  onCleanup(() => setTrayUnread(0).catch(() => {}));
+  onCleanup(() => setTrayUnread(0, 0).catch(() => {}));
   // Module-level state belongs to the account: don't carry it over to the next one.
   onCleanup(() => {
     resetPeople();
