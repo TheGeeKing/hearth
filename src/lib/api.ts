@@ -248,6 +248,39 @@ export type RoomPermissions = {
 export const roomPermissions = (roomId: string) =>
   invoke<RoomPermissions>("room_permissions", { roomId });
 
+/** A room's name, topic, picture and access rules, and what we may change. */
+export type RoomSettings = {
+  name: string;
+  topic: string;
+  /** JSON-encoded MediaSource (see `mediaUrl`). */
+  avatar: string | null;
+  join_rule: "public" | "invite" | "other";
+  history: "shared" | "invited" | "joined" | "world_readable" | "other";
+  can_edit_name: boolean;
+  can_edit_topic: boolean;
+  can_edit_avatar: boolean;
+  can_edit_join_rule: boolean;
+  can_edit_history: boolean;
+};
+
+export const roomSettings = (roomId: string) => invoke<RoomSettings>("room_settings", { roomId });
+
+/** Fields left out stay as they are. */
+export const updateRoomSettings = (
+  roomId: string,
+  change: Partial<Pick<RoomSettings, "name" | "topic" | "join_rule" | "history">>,
+) => invoke<void>("update_room_settings", { roomId, change });
+
+export async function setRoomAvatar(roomId: string, file: File) {
+  const headers = {
+    "x-room-id": encodeURIComponent(roomId),
+    "x-mime": encodeURIComponent(file.type),
+  };
+  return invoke<void>("set_room_avatar", new Uint8Array(await file.arrayBuffer()), { headers });
+}
+
+export const removeRoomAvatar = (roomId: string) => invoke<void>("remove_room_avatar", { roomId });
+
 export const toggleReaction = (
   roomId: string,
   itemRef: string,

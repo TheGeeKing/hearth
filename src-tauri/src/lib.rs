@@ -9,6 +9,7 @@ mod notifications;
 mod pack_store;
 mod previews;
 mod profile;
+mod room_settings;
 mod rooms;
 mod session;
 mod settings;
@@ -81,6 +82,10 @@ pub fn run() {
             profile::list_room_members,
             rooms::mark_read,
             rooms::typing_notice,
+            room_settings::room_settings,
+            room_settings::update_room_settings,
+            room_settings::set_room_avatar,
+            room_settings::remove_room_avatar,
             rooms::set_room_unread,
             rooms::mark_unread_from,
             rooms::edit_message,

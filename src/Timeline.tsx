@@ -37,7 +37,7 @@ import { FloatingEmojiPicker } from "./Pickers";
 import { rememberEmoji } from "./lib/emoji";
 import { hasKnownName, openProfile, rememberNames, roomName } from "./lib/people";
 import { useAction } from "./ui";
-import { ArrowDownIcon, AtIcon, HashIcon, LogOutIcon, PinIcon, UserPlusIcon } from "./icons";
+import { ArrowDownIcon, AtIcon, GearIcon, HashIcon, LogOutIcon, PinIcon, UserPlusIcon } from "./icons";
 import PinnedPanel from "./PinnedPanel";
 
 type TimelineUpdate = { room_id: string; diffs: ListDiff<TimelineItem>[] };
@@ -80,6 +80,7 @@ export default function Timeline(props: {
   room: RoomSummary;
   onInvite: () => void;
   onLeave: () => void;
+  onRoomSettings: () => void;
   onOpenSettings: () => void;
   onOpenStore: () => void;
 }) {
@@ -706,6 +707,9 @@ export default function Timeline(props: {
             <PinIcon size={20} />
           </button>
           <Show when={!props.room.is_dm}>
+            <button class="icon-button" title="Room settings" onClick={props.onRoomSettings}>
+              <GearIcon size={20} />
+            </button>
             <button class="icon-button" title="Invite people" onClick={props.onInvite}>
               <UserPlusIcon />
             </button>

@@ -22,6 +22,7 @@ import {
 } from "./icons";
 import { avatarColor, initials } from "./lib/format";
 import SettingsDialog from "./Settings";
+import RoomSettingsDialog from "./RoomSettingsDialog";
 import ProfileCard from "./ProfileCard";
 import { accountUnread, unreadElsewhere } from "./lib/accounts";
 import { loadUserNotes, openProfile, profileTarget, resetPeople, roomName } from "./lib/people";
@@ -71,7 +72,7 @@ export default function Chat(props: {
   const [verification, setVerification] = createSignal<Verification | null>(null);
   const [dialog, setDialog] = createSignal<Dialog>(null);
   const [roomDialog, setRoomDialog] = createSignal<RoomDialog>(null);
-  const [roomAction, setRoomAction] = createSignal<"invite" | "leave" | null>(null);
+  const [roomAction, setRoomAction] = createSignal<"invite" | "leave" | "settings" | null>(null);
   const [view, setView] = createSignal<View>("home");
   const [settingsOpen, setSettingsOpen] = createSignal(false);
   const [storeOpen, setStoreOpen] = createSignal(false);
@@ -470,6 +471,7 @@ export default function Chat(props: {
                     room={room()}
                     onInvite={() => setRoomAction("invite")}
                     onLeave={() => setRoomAction("leave")}
+                    onRoomSettings={() => setRoomAction("settings")}
                     onOpenSettings={() => setSettingsOpen(true)}
                     onOpenStore={() => setStoreOpen(true)}
                   />
@@ -501,6 +503,9 @@ export default function Chat(props: {
             onClose={() => setRoomAction(null)}
           />
         )}
+      </Show>
+      <Show when={roomAction() === "settings" && selectedRoom()}>
+        {(room) => <RoomSettingsDialog room={room()} onClose={() => setRoomAction(null)} />}
       </Show>
       <Show when={roomAction() === "leave" && selectedRoom()}>
         {(room) => (
