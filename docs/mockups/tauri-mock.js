@@ -59,7 +59,7 @@
     type: "event", id: `$e${++seq}`, item_ref: `$e${seq}`, event_id: `$e${seq}`,
     sender: who, sender_name: people[who][0], sender_avatar: people[who][1], is_own: who === me.user_id,
     timestamp: NOW - mins * MIN, content: { kind: "text", body, media: null }, edited: false, send_state: "sent",
-    reactions: [], in_reply_to: null, thread: null, can_edit: who === me.user_id, can_reply: true, mentions: [], mentions_me: false, ...extra,
+    reactions: [], in_reply_to: null, thread: null, can_edit: who === me.user_id, can_reply: true, mentions: [], mentions_me: false, read_by: [], ...extra,
   });
   const media = (key, mime, w, h, kind = "image") => ({ kind, body: "", media: { src: key, thumb: key, mime, filename: key, size: 120000, width: w, height: h } });
   const react = (key, count, mine = false, senders = []) => ({ key, count, mine, senders });

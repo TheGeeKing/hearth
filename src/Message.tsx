@@ -153,6 +153,15 @@ function CodeBlock(props: { lang: string; code: string }) {
   );
 }
 
+const readByNames = (ids: string[]) => ids.map((id) => userName(id));
+
+/** "Ana", "Ana and Bob", "Ana, Bob and 3 others". */
+function readBySummary(ids: string[]): string {
+  const names = readByNames(ids);
+  if (names.length <= 2) return names.join(" and ");
+  return `${names[0]}, ${names[1]} and ${names.length - 2} other${names.length === 3 ? "" : "s"}`;
+}
+
 /** `https://matrix.to/#/@user:server` -> `@user:server`, else null. */
 function matrixToUser(href: string | null): string | null {
   const m = href?.match(/^https:\/\/matrix\.to\/#\/(@[^?]+)/);
@@ -698,6 +707,12 @@ export default function Message(props: {
                 <span class="error small">Not sent</span>
               </Show>
             </div>
+
+            <Show when={ev().read_by.length > 0}>
+              <div class="read-by muted small" title={readByNames(ev().read_by).join(", ")}>
+                Seen by {readBySummary(ev().read_by)}
+              </div>
+            </Show>
 
             <Show when={ev().thread}>
               {(t) => (

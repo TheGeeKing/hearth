@@ -224,6 +224,9 @@ pub enum TimelineItemView {
         mentions: Vec<MentionView>,
         /// The message pings us (by user ID or `@room`).
         mentions_me: bool,
+        /// Other people whose read receipt sits on this message: it is the
+        /// last one they have read.
+        read_by: Vec<String>,
     },
     DateDivider {
         id: String,
@@ -393,6 +396,12 @@ fn event_view(id: String, ev: &EventTimelineItem, own_user_id: &UserId) -> Timel
         can_reply: ev.can_be_replied_to(),
         mentions,
         mentions_me: mentions_me && !ev.is_own(),
+        read_by: ev
+            .read_receipts()
+            .keys()
+            .filter(|user| user.as_str() != own_user_id.as_str())
+            .map(ToString::to_string)
+            .collect(),
     }
 }
 

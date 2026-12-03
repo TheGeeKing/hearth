@@ -141,6 +141,8 @@ export type TimelineItem =
       mentions: { user_id: string; text: string }[];
       /** Pings us, by user ID or `@room`. */
       mentions_me: boolean;
+      /** Other people whose latest read message is this one. */
+      read_by: string[];
     }
   | { type: "dateDivider"; id: string; timestamp: number }
   | { type: "readMarker"; id: string }

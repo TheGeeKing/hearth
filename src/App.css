@@ -1544,5 +1544,6 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 .formatted a.mention-pill { color: #c9cdfb; }
 .formatted hr { border: 0; border-top: 1px solid rgb(128 128 128 / 0.35); }
 
-/* Typing */
+/* Typing and read receipts */
 .typing-indicator { min-height: 1.4em; padding: 0 16px 2px; font-size: 12px; color: var(--text-muted, rgb(128 128 128)); }
+.read-by { margin-top: 2px; text-align: right; font-size: 11px; }
