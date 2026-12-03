@@ -1640,3 +1640,7 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 .live-start select { font: inherit; padding: 0.35em 0.5em; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
 .location-card.is-live .location-pin { color: #3ba55d; }
 .live-share-bar { flex-wrap: wrap; }
+
+.call-overlay { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; background: var(--bg); }
+.call-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--border); }
+.call-frame { flex: 1; width: 100%; border: 0; }

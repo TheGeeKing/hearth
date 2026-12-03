@@ -26,6 +26,7 @@ import { avatarColor, initials } from "./lib/format";
 import SettingsDialog from "./Settings";
 import RoomSettingsDialog from "./RoomSettingsDialog";
 import { ReplacedBanner } from "./RoomUpgrade";
+import CallFrame from "./CallFrame";
 import JoinRequests from "./JoinRequests";
 import LiveShareBar from "./LiveShareBar";
 import { resetLiveShares } from "./lib/liveShare";
@@ -464,6 +465,7 @@ export default function Chat(props: {
         </footer>
       </aside>
 
+      <CallFrame />
       <main class="main">
         <EncryptionBanner status={encryption()} onOpen={setDialog} />
         {/* Keyed on the room ID only: a new timeline per room, but unread or

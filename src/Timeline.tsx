@@ -37,7 +37,8 @@ import { FloatingEmojiPicker } from "./Pickers";
 import { rememberEmoji } from "./lib/emoji";
 import { hasKnownName, openProfile, rememberNames, roomName } from "./lib/people";
 import { useAction } from "./ui";
-import { ArrowDownIcon, AtIcon, GearIcon, HashIcon, LogOutIcon, PinIcon, SearchIcon, UserPlusIcon } from "./icons";
+import { ArrowDownIcon, AtIcon, GearIcon, HashIcon, LogOutIcon, PinIcon, SearchIcon, UserPlusIcon, VideoIcon } from "./icons";
+import { callProblem, callRoomId, openCall } from "./CallFrame";
 import PinnedPanel from "./PinnedPanel";
 import SearchPanel from "./SearchPanel";
 import { takeJump } from "./lib/jump";
@@ -746,6 +747,14 @@ export default function Timeline(props: {
           )}
         </Show>
         <div class="header-actions">
+          <button
+            class="icon-button"
+            classList={{ active: callRoomId() === roomId }}
+            title={callProblem() || "Start or join a call"}
+            onClick={() => openCall(roomId)}
+          >
+            <VideoIcon size={20} />
+          </button>
           <button
             class="icon-button"
             classList={{ active: showSearch() }}

@@ -916,3 +916,9 @@ export const startLiveShare = (roomId: string, minutes: number, description: str
 export const sendLivePosition = (roomId: string, p: GeoPoint) =>
   invoke<void>("send_live_position", { roomId, lat: p.lat, lon: p.lon, accuracy: p.accuracy });
 export const stopLiveShare = (roomId: string) => invoke<void>("stop_live_share", { roomId });
+
+export const startCall = (roomId: string, intent: "start" | "join", dark: boolean) =>
+  invoke<{ url: string; origin: string }>("start_call", { roomId, intent, dark });
+export const callFromWidget = (message: string) => invoke<void>("call_from_widget", { message });
+export const currentCall = () => invoke<string | null>("current_call");
+export const stopCall = () => invoke<void>("stop_call");
