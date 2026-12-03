@@ -105,7 +105,7 @@ pub fn set_tray_unread(app: AppHandle, count: u64, pings: u64) {
         let _ = window.set_badge_count((pings > 0).then_some(pings.min(i64::MAX as u64) as i64));
     }
     if pings > LAST_PINGS.swap(pings, Ordering::Relaxed) && !window.is_focused().unwrap_or(true) {
-        let _ = window.request_user_attention(Some(UserAttentionType::Informational));
+        let _ = window.request_user_attention(Some(UserAttentionType::Critical));
     }
 }
 
