@@ -15,6 +15,7 @@ mod previews;
 mod profile;
 mod push_settings;
 mod room_aliases;
+mod room_permissions;
 mod room_settings;
 mod rooms;
 mod search;
@@ -146,6 +147,8 @@ pub fn run() {
             room_aliases::add_room_alias,
             room_aliases::set_main_alias,
             room_aliases::remove_room_alias,
+            room_permissions::room_requirements,
+            room_permissions::update_room_permissions,
             membership::invite_details,
             membership::accept_invite,
             membership::decline_invite,
