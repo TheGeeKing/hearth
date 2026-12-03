@@ -857,6 +857,46 @@ pub async fn forward_message(
     Ok(())
 }
 
+/// The raw event as the server delivered it (decrypted, for an encrypted
+/// room), for "View source".
+#[derive(Serialize)]
+pub struct EventSource {
+    /// The event as sent, pretty-printed.
+    original: String,
+    /// The latest edit, when the message was edited.
+    edit: Option<String>,
+}
+
+fn pretty(
+    raw: &matrix_sdk::ruma::serde::Raw<matrix_sdk::ruma::events::AnySyncTimelineEvent>,
+) -> String {
+    serde_json::from_str::<serde_json::Value>(raw.json().get())
+        .and_then(|v| serde_json::to_string_pretty(&v))
+        .unwrap_or_else(|_| raw.json().get().to_owned())
+}
+
+#[tauri::command]
+pub async fn event_source(
+    chat: State<'_, ChatState>,
+    room_id: String,
+    event_id: String,
+    thread_id: Option<String>,
+) -> CmdResult<EventSource> {
+    let timeline = timeline_in(&chat, &room_id, thread_id.as_deref()).await?;
+    let event_id = EventId::parse(&event_id).map_err(err)?;
+    let item = timeline
+        .item_by_event_id(&event_id)
+        .await
+        .ok_or("That message is not loaded any more")?;
+    let original = item
+        .original_json()
+        .ok_or("The server hasn't confirmed this message yet")?;
+    Ok(EventSource {
+        original: pretty(original),
+        edit: item.latest_edit_json().map(pretty),
+    })
+}
+
 /// Event IDs of the room's pinned messages.
 #[tauri::command]
 pub async fn pinned_events(auth: State<'_, AppState>, room_id: String) -> CmdResult<Vec<String>> {

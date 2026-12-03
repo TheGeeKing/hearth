@@ -112,6 +112,7 @@ pub fn run() {
             rooms::set_room_unread,
             rooms::set_room_tag,
             rooms::retry_decryption,
+            rooms::event_source,
             rooms::mark_unread_from,
             rooms::edit_message,
             rooms::delete_message,
