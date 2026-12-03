@@ -31,6 +31,7 @@ matrix-sdk = { version = "0.20.0", features = ["bundled-sqlite", "local-server",
 chacha20poly1305 = "0.11"
 keyring = { version = "3", features = ["windows-native"] }
 matrix-sdk-ui = "0.20.0"
+ammonia = "4"
 anyhow = "1.0.105"
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 tracing = "0.1.44"

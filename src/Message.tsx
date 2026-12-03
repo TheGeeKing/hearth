@@ -1,4 +1,4 @@
-import { createResource, createSignal, For, Match, Show, Switch } from "solid-js";
+import { createEffect, createResource, createSignal, For, Match, Show, Switch } from "solid-js";
 import { Portal } from "solid-js/web";
 import { prefs } from "./lib/prefs";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -153,8 +153,76 @@ function CodeBlock(props: { lang: string; code: string }) {
   );
 }
 
+/** `https://matrix.to/#/@user:server` -> `@user:server`, else null. */
+function matrixToUser(href: string | null): string | null {
+  const m = href?.match(/^https:\/\/matrix\.to\/#\/(@[^?]+)/);
+  if (!m) return null;
+  try {
+    return decodeURIComponent(m[1]);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A message's formatted body. The HTML is sanitized by the backend (no images,
+ * scripts or styles); here people become pills, code gets highlighted and
+ * links open in the system browser.
+ */
+function FormattedBody(props: { html: string; onOpenProfile: MessageActions["onOpenProfile"] }) {
+  let el!: HTMLDivElement;
+  createEffect(() => {
+    el.innerHTML = props.html;
+    for (const a of el.querySelectorAll<HTMLAnchorElement>("a[href]")) {
+      const user = matrixToUser(a.getAttribute("href"));
+      if (!user) continue;
+      a.dataset.user = user;
+      a.className = "mention-pill user-link";
+      a.textContent = `@${userName(user, (a.textContent ?? "").replace(/^@/, ""))}`;
+    }
+    for (const code of el.querySelectorAll<HTMLElement>("pre > code[class^='language-']")) {
+      const lang = code.className.slice("language-".length).toLowerCase();
+      highlightHtml(code.textContent ?? "", lang).then((html) => {
+        if (html === null) return;
+        code.innerHTML = html;
+        code.classList.add("hljs");
+      });
+    }
+  });
+  return (
+    <div
+      class="formatted"
+      ref={el}
+      onClick={(e) => {
+        const a = (e.target as Element).closest<HTMLAnchorElement>("a[href]");
+        if (!a) return;
+        e.preventDefault();
+        if (a.dataset.user) props.onOpenProfile(a.dataset.user, a);
+        else openUrl(a.href).catch(() => {});
+      }}
+    />
+  );
+}
+
 /** The message text; fenced code blocks are set apart from the prose around them. */
 function MessageText(props: {
+  body: string;
+  html?: string | null;
+  mentions: EventItem["mentions"];
+  onOpenProfile: MessageActions["onOpenProfile"];
+}) {
+  return (
+    <Show
+      when={props.html}
+      fallback={<PlainText body={props.body} mentions={props.mentions} onOpenProfile={props.onOpenProfile} />}
+    >
+      {(html) => <FormattedBody html={html()} onOpenProfile={props.onOpenProfile} />}
+    </Show>
+  );
+}
+
+/** A body with no formatting of its own: fences, mentions and bare links are found in the text. */
+function PlainText(props: {
   body: string;
   mentions: EventItem["mentions"];
   onOpenProfile: MessageActions["onOpenProfile"];
@@ -600,6 +668,7 @@ export default function Message(props: {
                     fallback={
                       <MessageText
                         body={ev().content.body}
+                        html={ev().content.html}
                         mentions={ev().mentions}
                         onOpenProfile={props.actions.onOpenProfile}
                       />
@@ -609,6 +678,7 @@ export default function Message(props: {
                       * {displayName(ev())}{" "}
                       <MessageText
                         body={ev().content.body}
+                        html={ev().content.html}
                         mentions={ev().mentions}
                         onOpenProfile={props.actions.onOpenProfile}
                       />

@@ -1524,3 +1524,22 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 }
 .pinned-unpin { position: absolute; top: 6px; right: 6px; }
 .icon-button.active { background: var(--accent-soft); color: var(--text-strong); }
+
+/* Formatted (HTML) message bodies; sanitized by the backend */
+.formatted { white-space: normal; overflow-wrap: anywhere; }
+.formatted > :first-child { margin-top: 0; }
+.formatted > :last-child { margin-bottom: 0; }
+.formatted p, .formatted ul, .formatted ol, .formatted pre, .formatted blockquote, .formatted table { margin: 0.25em 0; }
+.formatted ul, .formatted ol { padding-left: 1.5em; }
+.formatted h1, .formatted h2, .formatted h3, .formatted h4, .formatted h5, .formatted h6 { margin: 0.4em 0 0.2em; line-height: 1.25; }
+.formatted h1 { font-size: 1.4em; } .formatted h2 { font-size: 1.25em; } .formatted h3 { font-size: 1.1em; }
+.formatted h4, .formatted h5, .formatted h6 { font-size: 1em; }
+.formatted blockquote { padding-left: 0.75em; border-left: 3px solid var(--border, rgb(128 128 128 / 0.4)); color: var(--text-muted, inherit); }
+.formatted code { font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: 0.9em; padding: 0.05em 0.3em; border-radius: 3px; background: rgb(128 128 128 / 0.18); }
+.formatted pre { padding: 0.6em 0.8em; border-radius: 6px; background: rgb(128 128 128 / 0.14); overflow-x: auto; white-space: pre; }
+.formatted pre code { padding: 0; background: none; }
+.formatted table { border-collapse: collapse; }
+.formatted th, .formatted td { padding: 0.2em 0.6em; border: 1px solid rgb(128 128 128 / 0.35); }
+.formatted a { color: var(--link, var(--accent)); }
+.formatted a.mention-pill { color: #c9cdfb; }
+.formatted hr { border: 0; border-top: 1px solid rgb(128 128 128 / 0.35); }

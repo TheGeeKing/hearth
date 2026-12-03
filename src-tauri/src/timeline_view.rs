@@ -5,8 +5,11 @@ use matrix_sdk::ruma::{
     events::{
         StateEventContentChange,
         room::{
-            MediaSource, guest_access::GuestAccess, history_visibility::HistoryVisibility,
-            join_rules::JoinRule, message::MessageType,
+            MediaSource,
+            guest_access::GuestAccess,
+            history_visibility::HistoryVisibility,
+            join_rules::JoinRule,
+            message::{FormattedBody, MessageFormat, MessageType},
         },
     },
 };
@@ -40,6 +43,9 @@ pub struct ContentView {
     media: Option<MediaView>,
     /// A phrase of `body` that links to a message (state events only).
     link: Option<MessageLink>,
+    /// The sender's formatted (HTML) body, already sanitized. Text, notice
+    /// and emote messages only, and only when they carry one.
+    html: Option<String>,
 }
 
 /// `text`, found in the body, jumps to the message `event_id`.
@@ -56,6 +62,7 @@ impl ContentView {
             body: body.into(),
             media: None,
             link: None,
+            html: None,
         }
     }
 }
@@ -611,12 +618,94 @@ fn media_view(
     }
 }
 
+fn with_html(kind: &'static str, body: &str, formatted: Option<&FormattedBody>) -> ContentView {
+    let mut view = ContentView::new(kind, body);
+    view.html = formatted
+        .filter(|f| f.format == MessageFormat::Html)
+        .map(|f| sanitize_html(&f.body))
+        .filter(|html| !html.trim().is_empty());
+    view
+}
+
+/// The formatted body reduced to what the Matrix spec lets clients show:
+/// text styling, lists, quotes, code, tables and links. No images, scripts,
+/// styles or event handlers, and nothing but a code language in `class`.
+/// Replies' fallback quote (`mx-reply`) is dropped, since replies are shown
+/// by the timeline itself.
+fn sanitize_html(html: &str) -> String {
+    use std::collections::HashSet;
+    let tags: HashSet<&str> = [
+        "del",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "blockquote",
+        "p",
+        "a",
+        "ul",
+        "ol",
+        "sup",
+        "sub",
+        "li",
+        "b",
+        "i",
+        "u",
+        "strong",
+        "em",
+        "s",
+        "code",
+        "hr",
+        "br",
+        "div",
+        "table",
+        "thead",
+        "tbody",
+        "tr",
+        "th",
+        "td",
+        "caption",
+        "pre",
+        "span",
+        "details",
+        "summary",
+    ]
+    .into();
+    ammonia::Builder::empty()
+        .tags(tags)
+        .clean_content_tags(["mx-reply", "script", "style"].into())
+        .add_tag_attributes("a", &["href"])
+        .add_tag_attributes("ol", &["start"])
+        .add_tag_attributes("code", &["class"])
+        .attribute_filter(|element, attribute, value| match (element, attribute) {
+            ("code", "class") => is_code_language(value).then(|| value.into()),
+            _ => Some(value.into()),
+        })
+        .url_schemes(["http", "https", "mailto", "matrix"].into())
+        .link_rel(Some("noopener noreferrer"))
+        .clean(html)
+        .to_string()
+}
+
+/// `language-rust`, and nothing else a sender could smuggle into `class`.
+fn is_code_language(class: &str) -> bool {
+    class.strip_prefix("language-").is_some_and(|lang| {
+        !lang.is_empty()
+            && lang.len() <= 32
+            && lang
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "+#.-_".contains(c))
+    })
+}
+
 fn message_view(msgtype: &MessageType, body: &str) -> ContentView {
     let u = |v: Option<matrix_sdk::ruma::UInt>| v.map(u64::from);
     match msgtype {
-        MessageType::Text(_) => ContentView::new("text", body),
-        MessageType::Notice(_) => ContentView::new("notice", body),
-        MessageType::Emote(_) => ContentView::new("emote", body),
+        MessageType::Text(t) => with_html("text", body, t.formatted.as_ref()),
+        MessageType::Notice(t) => with_html("notice", body, t.formatted.as_ref()),
+        MessageType::Emote(t) => with_html("emote", body, t.formatted.as_ref()),
         MessageType::Image(c) => {
             let info = c.info.as_deref();
             ContentView {
@@ -631,6 +720,7 @@ fn message_view(msgtype: &MessageType, body: &str) -> ContentView {
                     info.and_then(|i| Some((u(i.width)?, u(i.height)?))),
                 )),
                 link: None,
+                html: None,
             }
         }
         MessageType::Video(c) => {
@@ -647,6 +737,7 @@ fn message_view(msgtype: &MessageType, body: &str) -> ContentView {
                     info.and_then(|i| Some((u(i.width)?, u(i.height)?))),
                 )),
                 link: None,
+                html: None,
             }
         }
         MessageType::Audio(c) => {
@@ -663,6 +754,7 @@ fn message_view(msgtype: &MessageType, body: &str) -> ContentView {
                     None,
                 )),
                 link: None,
+                html: None,
             }
         }
         MessageType::File(c) => {
@@ -679,6 +771,7 @@ fn message_view(msgtype: &MessageType, body: &str) -> ContentView {
                     None,
                 )),
                 link: None,
+                html: None,
             }
         }
         _ => ContentView::new("other", body),
@@ -709,6 +802,7 @@ pub fn content_view(content: &TimelineItemContent) -> (ContentView, bool) {
                             .map(|(w, h)| (w.into(), h.into())),
                     )),
                     link: None,
+                    html: None,
                 }
             }
             MsgLikeKind::Redacted => ContentView::new("redacted", "Message deleted"),
@@ -770,6 +864,26 @@ mod tests {
             content,
             prev_content: None,
         }
+    }
+
+    #[test]
+    fn keeps_formatting_and_drops_scripts() {
+        let html = sanitize_html(
+            "<mx-reply><blockquote>old</blockquote></mx-reply><p><strong>hi</strong>              <img src=\"mxc://x/y\"><script>alert(1)</script>             <a href=\"javascript:alert(1)\" onclick=\"x()\">bad</a>              <a href=\"https://example.org\">ok</a></p>",
+        );
+        assert!(html.contains("<strong>hi</strong>"));
+        assert!(html.contains("href=\"https://example.org\""));
+        for gone in ["old", "<img", "script", "alert", "javascript", "onclick"] {
+            assert!(!html.contains(gone), "{gone} survived: {html}");
+        }
+    }
+
+    #[test]
+    fn code_class_is_limited_to_a_language() {
+        let ok = sanitize_html("<pre><code class=\"language-rust\">x</code></pre>");
+        assert!(ok.contains("class=\"language-rust\""));
+        let bad = sanitize_html("<code class=\"language-a b hidden\">x</code>");
+        assert!(!bad.contains("class"), "{bad}");
     }
 
     #[test]

@@ -126,6 +126,8 @@ export type TimelineItem =
         media: Media | null;
         /** State events: the phrase of `body` that links to a message. */
         link: { text: string; event_id: string } | null;
+        /** Sanitized HTML of the sender's formatted body, when it has one. */
+        html: string | null;
       };
       edited: boolean;
       send_state: "sending" | "failed" | "sent" | null;
