@@ -120,7 +120,13 @@ export type TimelineItem =
       is_own: boolean;
       timestamp: number;
       /** For media, `body` is the caption (often empty). */
-      content: { kind: ContentKind; body: string; media: Media | null };
+      content: {
+        kind: ContentKind;
+        body: string;
+        media: Media | null;
+        /** State events: the phrase of `body` that links to a message. */
+        link: { text: string; event_id: string } | null;
+      };
       edited: boolean;
       send_state: "sending" | "failed" | "sent" | null;
       reactions: Reaction[];
@@ -187,6 +193,19 @@ export const deleteMessage = (roomId: string, itemRef: string, threadId: string 
 
 /** Event IDs of the room's pinned messages. */
 export const pinnedEvents = (roomId: string) => invoke<string[]>("pinned_events", { roomId });
+
+export type PinnedMessage = {
+  event_id: string;
+  sender: string | null;
+  sender_name: string | null;
+  timestamp: number | null;
+  /** Null when the message can't be loaded or read. */
+  body: string | null;
+};
+
+/** The room's pinned messages with their text, in pin order. */
+export const pinnedMessages = (roomId: string) =>
+  invoke<PinnedMessage[]>("pinned_messages", { roomId });
 
 /** Pin or unpin a message. Resolves to the new list of pinned event IDs. */
 export const setPinned = (roomId: string, eventId: string, pinned: boolean) =>

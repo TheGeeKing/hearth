@@ -631,6 +631,8 @@ a { color: var(--link); }
   font-size: 0.93em;
   color: var(--text-muted);
 }
+.state-event .user-link { color: var(--link, var(--accent)); font: inherit; }
+.state-event .user-link:hover { text-decoration: underline; }
 .date-divider {
   display: flex;
   align-items: center;

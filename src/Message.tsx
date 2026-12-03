@@ -386,6 +386,31 @@ function ReplyQuote(props: {
   );
 }
 
+/** A room event shown as a line of text; a phrase of it may link to a message. */
+function StateEvent(props: { content: EventItem["content"]; onJump: (eventId: string) => void }) {
+  const parts = () => {
+    const { body, link } = props.content;
+    const at = link ? body.indexOf(link.text) : -1;
+    if (!link || at < 0) return null;
+    return { before: body.slice(0, at), link, after: body.slice(at + link.text.length) };
+  };
+  return (
+    <div class="state-event">
+      <Show when={parts()} fallback={props.content.body}>
+        {(p) => (
+          <>
+            {p().before}
+            <button class="user-link" onClick={() => props.onJump(p().link.event_id)}>
+              {p().link.text}
+            </button>
+            {p().after}
+          </>
+        )}
+      </Show>
+    </div>
+  );
+}
+
 export default function Message(props: {
   event: EventItem;
   showSender: boolean;
@@ -482,7 +507,7 @@ export default function Message(props: {
   return (
     <Show
       when={kind() !== "state"}
-      fallback={<div class="state-event">{ev().content.body}</div>}
+      fallback={<StateEvent content={ev().content} onJump={props.actions.onJumpToEvent} />}
     >
       <article
         class="message"

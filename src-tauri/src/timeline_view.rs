@@ -35,6 +35,15 @@ pub struct ContentView {
     kind: &'static str,
     body: String,
     media: Option<MediaView>,
+    /// A phrase of `body` that links to a message (state events only).
+    link: Option<MessageLink>,
+}
+
+/// `text`, found in the body, jumps to the message `event_id`.
+#[derive(Serialize)]
+pub struct MessageLink {
+    text: String,
+    event_id: String,
 }
 
 impl ContentView {
@@ -43,6 +52,7 @@ impl ContentView {
             kind,
             body: body.into(),
             media: None,
+            link: None,
         }
     }
 }
@@ -340,6 +350,11 @@ fn event_view(id: String, ev: &EventTimelineItem, own_user_id: &UserId) -> Timel
         && let Some(text) = rank_change_text(state.content(), &actor_name(ev))
     {
         content = ContentView::new("state", text);
+    } else if let TimelineItemContent::OtherState(state) = ev.content()
+        && let Some((text, link)) = pin_change_text(state.content(), &actor_name(ev))
+    {
+        content = ContentView::new("state", text);
+        content.link = link;
     }
     let (mentions, mentions_me) = mentions_of(ev.content(), own_user_id);
     TimelineItemView::Event {
@@ -367,6 +382,46 @@ fn event_view(id: String, ev: &EventTimelineItem, own_user_id: &UserId) -> Timel
 /// Who did it: their display name, else their user ID without the server.
 fn actor_name(ev: &EventTimelineItem) -> String {
     profile_name(ev.sender_profile()).unwrap_or_else(|| ev.sender().localpart().to_owned())
+}
+
+/// "A pinned a message", linking to the message when exactly one was added.
+/// `None` for any other state event.
+fn pin_change_text(
+    content: &AnyOtherStateEventContentChange,
+    actor: &str,
+) -> Option<(String, Option<MessageLink>)> {
+    let AnyOtherStateEventContentChange::RoomPinnedEvents(StateEventContentChange::Original {
+        content,
+        prev_content,
+    }) = content
+    else {
+        return None;
+    };
+    let before: &[matrix_sdk::ruma::OwnedEventId] = prev_content
+        .as_ref()
+        .map_or(&[], |p| p.pinned.as_deref().unwrap_or(&[]));
+    let added: Vec<_> = content
+        .pinned
+        .iter()
+        .filter(|id| !before.contains(id))
+        .collect();
+    let removed = before
+        .iter()
+        .filter(|id| !content.pinned.contains(id))
+        .count();
+    Some(match (added.as_slice(), removed) {
+        ([id], _) => (
+            format!("{actor} pinned a message to this room."),
+            Some(MessageLink {
+                text: "a message".to_owned(),
+                event_id: id.to_string(),
+            }),
+        ),
+        ([], 0) => (format!("{actor} changed the pinned messages."), None),
+        ([], 1) => (format!("{actor} unpinned a message."), None),
+        ([], n) => (format!("{actor} unpinned {n} messages."), None),
+        (many, _) => (format!("{actor} pinned {} messages.", many.len()), None),
+    })
 }
 
 /// Name of a power level, the way the profile card offers them.
@@ -467,6 +522,7 @@ fn message_view(msgtype: &MessageType, body: &str) -> ContentView {
                     info.and_then(|i| u(i.size)),
                     info.and_then(|i| Some((u(i.width)?, u(i.height)?))),
                 )),
+                link: None,
             }
         }
         MessageType::Video(c) => {
@@ -482,6 +538,7 @@ fn message_view(msgtype: &MessageType, body: &str) -> ContentView {
                     info.and_then(|i| u(i.size)),
                     info.and_then(|i| Some((u(i.width)?, u(i.height)?))),
                 )),
+                link: None,
             }
         }
         MessageType::Audio(c) => {
@@ -497,6 +554,7 @@ fn message_view(msgtype: &MessageType, body: &str) -> ContentView {
                     info.and_then(|i| u(i.size)),
                     None,
                 )),
+                link: None,
             }
         }
         MessageType::File(c) => {
@@ -512,6 +570,7 @@ fn message_view(msgtype: &MessageType, body: &str) -> ContentView {
                     info.and_then(|i| u(i.size)),
                     None,
                 )),
+                link: None,
             }
         }
         _ => ContentView::new("other", body),
@@ -541,6 +600,7 @@ pub fn content_view(content: &TimelineItemContent) -> (ContentView, bool) {
                             .zip(c.info.height)
                             .map(|(w, h)| (w.into(), h.into())),
                     )),
+                    link: None,
                 }
             }
             MsgLikeKind::Redacted => ContentView::new("redacted", "Message deleted"),
