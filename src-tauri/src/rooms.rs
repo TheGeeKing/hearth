@@ -39,7 +39,7 @@ use tokio::sync::Mutex;
 use crate::{
     auth::AppState,
     diff::ListDiff,
-    timeline_view::{TimelineItemView, timeline_item_view},
+    timeline_view::{TimelineItemView, reply_needing_details, timeline_item_view},
 };
 
 type CmdResult<T> = Result<T, String>;
@@ -286,13 +286,39 @@ async fn room_list_task(app: AppHandle, rooms: Arc<RoomListService>) {
     }
 }
 
+/// Builds the view of a timeline item and, when it is a reply whose parent is
+/// not loaded, asks the SDK to fetch it (once per event). The fetch updates the
+/// item, which comes back through the timeline stream with the parent filled in.
+fn view_with_reply_fetch(
+    timeline: &Arc<Timeline>,
+    requested: &mut std::collections::HashSet<OwnedEventId>,
+    item: &matrix_sdk_ui::timeline::TimelineItem,
+    me: &matrix_sdk::ruma::UserId,
+) -> TimelineItemView {
+    if let Some(event_id) = reply_needing_details(item)
+        && requested.insert(event_id.clone())
+    {
+        let timeline = timeline.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = timeline.fetch_details_for_event(&event_id).await {
+                tracing::debug!("could not load the reply target of {event_id}: {e}");
+            }
+        });
+    }
+    timeline_item_view(item, me)
+}
+
 async fn timeline_task(app: AppHandle, room_id: OwnedRoomId, timeline: Arc<Timeline>) {
     let (items, stream) = timeline.subscribe().await;
     let room_id = room_id.to_string();
     let me = timeline.room().own_user_id().to_owned();
+    let mut requested = std::collections::HashSet::new();
 
     let initial = [ListDiff::Reset {
-        values: items.iter().map(|i| timeline_item_view(i, &me)).collect(),
+        values: items
+            .iter()
+            .map(|i| view_with_reply_fetch(&timeline, &mut requested, i, &me))
+            .collect(),
     }];
     let _ = app.emit(
         "timeline",
@@ -306,7 +332,11 @@ async fn timeline_task(app: AppHandle, room_id: OwnedRoomId, timeline: Arc<Timel
     while let Some(diffs) = stream.next().await {
         let diffs: Vec<_> = diffs
             .into_iter()
-            .map(|d| ListDiff::map(d, |i| timeline_item_view(&i, &me)))
+            .map(|d| {
+                ListDiff::map(d, |i| {
+                    view_with_reply_fetch(&timeline, &mut requested, &i, &me)
+                })
+            })
             .collect();
         let _ = app.emit(
             "timeline",
@@ -337,15 +367,23 @@ async fn thread_task(
             },
         );
     };
+    let mut requested = std::collections::HashSet::new();
     emit(&[ListDiff::Reset {
-        values: items.iter().map(|i| timeline_item_view(i, &me)).collect(),
+        values: items
+            .iter()
+            .map(|i| view_with_reply_fetch(&timeline, &mut requested, i, &me))
+            .collect(),
     }]);
 
     pin_mut!(stream);
     while let Some(diffs) = stream.next().await {
         let diffs: Vec<_> = diffs
             .into_iter()
-            .map(|d| ListDiff::map(d, |i| timeline_item_view(&i, &me)))
+            .map(|d| {
+                ListDiff::map(d, |i| {
+                    view_with_reply_fetch(&timeline, &mut requested, &i, &me)
+                })
+            })
             .collect();
         emit(&diffs);
     }

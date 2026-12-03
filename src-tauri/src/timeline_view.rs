@@ -247,6 +247,23 @@ fn profile_avatar(profile: &TimelineDetails<matrix_sdk_ui::timeline::Profile>) -
     }
 }
 
+/// The id of this reply event when the SDK has not loaded the message it
+/// replies to. Nothing loads it on its own: `Timeline::fetch_details_for_event`
+/// must be called with the replying event's id, or the preview stays
+/// "Loading reply…".
+pub fn reply_needing_details(item: &TimelineItem) -> Option<matrix_sdk::ruma::OwnedEventId> {
+    let ev = item.as_event()?;
+    let TimelineItemContent::MsgLike(msg_like) = ev.content() else {
+        return None;
+    };
+    let reply = msg_like.in_reply_to.as_ref()?;
+    if matches!(reply.event, TimelineDetails::Unavailable) {
+        // The fetch is keyed by the replying event, not its parent.
+        return ev.event_id().map(ToOwned::to_owned);
+    }
+    None
+}
+
 fn event_view(id: String, ev: &EventTimelineItem, own_user_id: &UserId) -> TimelineItemView {
     let send_state = ev.send_state().map(|state| match state {
         EventSendState::NotSentYet { .. } => "sending",
