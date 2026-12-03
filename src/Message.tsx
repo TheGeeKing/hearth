@@ -33,6 +33,7 @@ import { openUserMenu } from "./UserActions";
 import ReportDialog from "./ReportDialog";
 import { FORWARDABLE_KINDS, openForward } from "./Forward";
 import { openSource } from "./ViewSource";
+import { renderMath } from "./lib/math";
 import { copyText, messageLink } from "./lib/share";
 import { AlertIcon, CodeIcon, EyeOffIcon, ForwardIcon, PencilIcon, PinIcon, MapPinIcon, ReplyIcon, ShareIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
 
@@ -347,6 +348,11 @@ function FormattedBody(props: { html: string; onOpenProfile: MessageActions["onO
       a.dataset.user = user;
       a.className = "mention-pill user-link";
       a.textContent = `@${userName(user, (a.textContent ?? "").replace(/^@/, ""))}`;
+    }
+    // Maths: the LaTeX is drawn in place; the fallback text stays if it can't be.
+    for (const m of el.querySelectorAll<HTMLElement>("[data-mx-maths]")) {
+      const latex = m.getAttribute("data-mx-maths") ?? "";
+      renderMath(m, latex, m.tagName === "DIV");
     }
     // Spoilers stay hidden until clicked (or activated from the keyboard).
     for (const spoiler of el.querySelectorAll<HTMLElement>("span[data-mx-spoiler]")) {

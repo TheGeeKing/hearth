@@ -15,10 +15,10 @@ mainly in what the UI exposes and in how timeline events are rendered.
 
 | Measure | Estimate |
 | --- | --- |
-| Everyday chat (read, write, react, reply, media, E2EE, DMs, invites) | **~77%** |
+| Everyday chat (read, write, react, reply, media, E2EE, DMs, invites) | **~78%** |
 | Room and space administration | **~40%** |
 | Rendering of timeline events (incoming) | **~80%** |
-| Whole client, against an Element-class feature set | **~77%** |
+| Whole client, against an Element-class feature set | **~78%** |
 
 The "Room setting changed (m.room.…)" lines used to come from a single generic
 string in [`content_view`](../src-tauri/src/timeline_view.rs). Most state events
@@ -43,11 +43,12 @@ covers call, widget and unknown state.
 | Pinned messages | ✅ | Panel in the room header, pin events link to the message. |
 | Report content | ✅ | |
 | Link previews | ✅ | |
-| Formatted (HTML) bodies, incoming | ✅ | Sanitized in the backend (spec tag set, no images or styles), with mention pills and highlighted code. Inline images and math are not shown. |
+| Formatted (HTML) bodies, incoming | ✅ | Sanitized in the backend (spec tag set, no images or styles), with mention pills and highlighted code. Inline images are not shown. |
 | Polls | ✅ | Create (question, up to 20 answers, single or multiple choice, results hidden until the end or not), vote, end your own poll. Uses the `org.matrix.msc3381.poll.*` events the SDK timeline understands. Editing a poll is not supported. |
 | Location sharing | 🟡 | Static locations (`m.location`) are shown as a card with the coordinates, "Open in OpenStreetMap" and copy. Send your current position (if Windows allows it), typed coordinates or a pasted map link. No embedded map (tiles would tell a map server where the place is) and no live location (beacons) yet. |
 | Spoilers | ✅ | Incoming `data-mx-spoiler` text is hidden until clicked (with its reason shown). Type `||hidden||` to send one; the plain body says `[spoiler]`. |
-| Custom HTML styling, KaTeX math | ❌ | |
+| Maths | ✅ | Incoming `data-mx-maths` (inline and block) is drawn with KaTeX as MathML, loaded on first use; a formula that doesn't parse shows its source. Type `$$x^2$$` to send one (alone on its line it is a block). Links, macros that loop and huge formulas are refused. |
+| Custom HTML styling | ❌ | Colours and fonts from senders are dropped on purpose. |
 | Message search | ✅ | Local index, encrypted on disk (key in the Credential Manager). Typo tolerant, prefix and accent insensitive, ranked by matched words, typos, proximity and recency. Covers this room or all rooms, including encrypted ones. Covers new messages, what the timeline loads, and the last 90 days read in the background. Phrases and filters (sender, date) are not supported yet. |
 | Unable to decrypt | ✅ | Each message says why when the SDK knows (sent before you joined, before this session was set up, from an unverified session). "Try again" fetches the keys from the server backup and decrypts again; the SDK asks your other sessions for keys by itself. No manual "request keys from device X". |
 | View source | ✅ | Right-click a message: the raw event as delivered (decrypted for encrypted rooms), pretty-printed, with the latest edit when there is one, and a copy button. Only for messages the server has confirmed. |
