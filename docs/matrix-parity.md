@@ -18,7 +18,7 @@ mainly in what the UI exposes and in how timeline events are rendered.
 | Everyday chat (read, write, react, reply, media, E2EE, DMs, invites) | **~75%** |
 | Room and space administration | **~40%** |
 | Rendering of timeline events (incoming) | **~80%** |
-| Whole client, against an Element-class feature set | **~73%** |
+| Whole client, against an Element-class feature set | **~74%** |
 
 The "Room setting changed (m.room.…)" lines used to come from a single generic
 string in [`content_view`](../src-tauri/src/timeline_view.rs). Most state events
@@ -49,7 +49,7 @@ covers call, widget and unknown state.
 | Spoilers, custom HTML, KaTeX | ❌ | |
 | Message search | ✅ | Local index, encrypted on disk (key in the Credential Manager). Typo tolerant, prefix and accent insensitive, ranked by matched words, typos, proximity and recency. Covers this room or all rooms, including encrypted ones. Covers new messages, what the timeline loads, and the last 90 days read in the background. Phrases and filters (sender, date) are not supported yet. |
 | Unable to decrypt | ✅ | Each message says why when the SDK knows (sent before you joined, before this session was set up, from an unverified session). "Try again" fetches the keys from the server backup and decrypts again; the SDK asks your other sessions for keys by itself. No manual "request keys from device X". |
-| View source | ❌ | |
+| View source | ✅ | Right-click a message: the raw event as delivered (decrypted for encrypted rooms), pretty-printed, with the latest edit when there is one, and a copy button. Only for messages the server has confirmed. |
 
 ## State events in the timeline
 

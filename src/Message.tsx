@@ -32,8 +32,9 @@ import { openContextMenu, type MenuItem } from "./ContextMenu";
 import { openUserMenu } from "./UserActions";
 import ReportDialog from "./ReportDialog";
 import { FORWARDABLE_KINDS, openForward } from "./Forward";
+import { openSource } from "./ViewSource";
 import { copyText, messageLink } from "./lib/share";
-import { AlertIcon, EyeOffIcon, ForwardIcon, PencilIcon, PinIcon, MapPinIcon, ReplyIcon, ShareIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
+import { AlertIcon, CodeIcon, EyeOffIcon, ForwardIcon, PencilIcon, PinIcon, MapPinIcon, ReplyIcon, ShareIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
 
 export type MessageActions = {
   /** What we may do in the room. */
@@ -716,6 +717,13 @@ export default function Message(props: {
         label: "Mark as unread",
         icon: () => <EyeOffIcon size={18} />,
         onClick: () => props.actions.onMarkUnread?.(ev()),
+      });
+    }
+    if (ev().event_id && ev().send_state !== "sending" && ev().send_state !== "failed") {
+      items.push({
+        label: "View source",
+        icon: () => <CodeIcon size={18} />,
+        onClick: () => openSource(props.actions.roomId, ev().event_id!, props.actions.threadId ?? null),
       });
     }
     if (canReport()) {

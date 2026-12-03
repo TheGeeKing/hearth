@@ -9,6 +9,7 @@ import { clearPreviewCache } from "./LinkPreview";
 import RoomMenu, { roomMenuHandler } from "./RoomMenu";
 import ContextMenu, { openContextMenuAt, type MenuItem } from "./ContextMenu";
 import ForwardDialog, { closeForward } from "./Forward";
+import ViewSourceDialog, { closeSource } from "./ViewSource";
 import { closeModeration, configureUserActions, ModerationDialog } from "./UserActions";
 import {
   ChatIcon,
@@ -246,6 +247,7 @@ export default function Chat(props: {
     resetMutes();
     clearMentionRequest();
     closeForward();
+    closeSource();
     closeModeration();
     clearPreviewCache();
   });
@@ -320,6 +322,7 @@ export default function Chat(props: {
       <RoomMenu />
       <ContextMenu />
       <ForwardDialog rooms={rooms} />
+      <ViewSourceDialog />
       <ModerationDialog />
       <nav class="rail" aria-label="Views">
         <RailButton

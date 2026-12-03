@@ -190,6 +190,11 @@ export const AlertIcon = (p: P) => (
     <path d="M12 8v5M12 16h.01" />
   </Icon>
 );
+export const CodeIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="m16 18 6-6-6-6M8 6l-6 6 6 6" />
+  </Icon>
+);
 export const CloseIcon = (p: P) => (
   <Icon size={p.size}>
     <path d="M18 6 6 18M6 6l12 12" />

@@ -1609,3 +1609,5 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 .alias-list code { user-select: text; word-break: break-all; }
 .alias-actions { margin-left: auto; display: flex; gap: 10px; flex-shrink: 0; }
 .room-aliases .row { align-items: center; }
+
+.event-source { max-height: 55vh; max-width: min(80vw, 720px); overflow: auto; margin: 8px 0; padding: 12px; border-radius: 8px; background: var(--sidebar); font-family: ui-monospace, Consolas, monospace; font-size: 0.82em; white-space: pre-wrap; word-break: break-all; user-select: text; }

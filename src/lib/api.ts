@@ -866,3 +866,13 @@ export const setRoomPushMode = (roomId: string, mode: PushMode | null) =>
 
 /** Try again to read the open room's undecryptable messages; returns how many are still unreadable. */
 export const retryDecryption = (roomId: string) => invoke<number>("retry_decryption", { roomId });
+
+export type EventSource = {
+  /** The event as the server delivered it (decrypted), pretty-printed JSON. */
+  original: string;
+  /** The latest edit, when there is one. */
+  edit: string | null;
+};
+
+export const eventSource = (roomId: string, eventId: string, threadId: string | null) =>
+  invoke<EventSource>("event_source", { roomId, eventId, threadId });
