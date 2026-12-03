@@ -851,3 +851,15 @@ export const roomUpgradeInfo = (roomId: string) =>
 /** Returns the id of the new room. */
 export const upgradeRoom = (roomId: string, version: string | null) =>
   invoke<string>("upgrade_room", { roomId, version });
+
+export type RoomPushMode = {
+  /** Set for this room only; null when it follows the account defaults. */
+  custom: PushMode | null;
+  /** What applies to the room right now. */
+  effective: PushMode;
+};
+
+export const roomPushMode = (roomId: string) => invoke<RoomPushMode>("room_push_mode", { roomId });
+/** `null` goes back to the account defaults. */
+export const setRoomPushMode = (roomId: string, mode: PushMode | null) =>
+  invoke<RoomPushMode>("set_room_push_mode", { roomId, mode });

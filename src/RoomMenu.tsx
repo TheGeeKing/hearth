@@ -1,7 +1,14 @@
 // Right-click menu of a room or space: mute its notifications.
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createResource, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
-import { setRoomTag, setRoomUnread, type RoomSummary } from "./lib/api";
+import {
+  roomPushMode,
+  setRoomPushMode,
+  setRoomTag,
+  setRoomUnread,
+  type PushMode,
+  type RoomSummary,
+} from "./lib/api";
 import { describeMute, isMutedNow, MUTE_CHOICES, muteEnd, muteRoom, unmuteRoom } from "./lib/mute";
 
 type Open = { roomId: string; name: string; room?: RoomSummary; x: number; y: number };
@@ -17,6 +24,44 @@ export function roomMenuHandler(roomId: string, name: string, room?: RoomSummary
     e.preventDefault();
     setOpen({ roomId, name, room, x: e.clientX, y: e.clientY });
   };
+}
+
+const PUSH_CHOICES: { mode: PushMode; label: string }[] = [
+  { mode: "all", label: "Every message" },
+  { mode: "mentions", label: "Mentions and keywords" },
+  { mode: "mute", label: "Nothing" },
+];
+
+/** What the account's push rules do for one room, changeable here. */
+function RoomPushChoices(props: { roomId: string; onDone: () => void }) {
+  const [mode, { mutate }] = createResource(() => props.roomId, roomPushMode);
+  const choose = (next: PushMode | null) =>
+    setRoomPushMode(props.roomId, next)
+      .then((m) => mutate(m))
+      .catch((e) => console.warn("could not change the notification mode", e))
+      .finally(props.onDone);
+  const label = (m: PushMode) => PUSH_CHOICES.find((c) => c.mode === m)?.label ?? m;
+  return (
+    <Show when={mode()}>
+      {(m) => (
+        <>
+          <div class="context-menu-title">Notify me about</div>
+          <button role="menuitem" onClick={() => choose(null)}>
+            {m().custom === null ? "✓ " : ""}Account default ({label(m().effective).toLowerCase()})
+          </button>
+          <For each={PUSH_CHOICES}>
+            {(c) => (
+              <button role="menuitem" onClick={() => choose(c.mode)}>
+                {m().custom === c.mode ? "✓ " : ""}
+                {c.label}
+              </button>
+            )}
+          </For>
+          <div class="context-menu-separator" role="separator" />
+        </>
+      )}
+    </Show>
+  );
 }
 
 /** Mount once: draws the menu opened by `roomMenuHandler`. */
@@ -101,6 +146,7 @@ export default function RoomMenu() {
                 {o().room!.low_priority ? "Remove from low priority" : "Move to low priority"}
               </button>
               <div class="context-menu-separator" role="separator" />
+              <RoomPushChoices roomId={o().roomId} onDone={close} />
             </Show>
             <Show
               when={isMutedNow(o().roomId)}
