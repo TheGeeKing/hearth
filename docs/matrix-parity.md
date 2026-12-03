@@ -15,10 +15,10 @@ mainly in what the UI exposes and in how timeline events are rendered.
 
 | Measure | Estimate |
 | --- | --- |
-| Everyday chat (read, write, react, reply, media, E2EE, DMs, invites) | **~75%** |
+| Everyday chat (read, write, react, reply, media, E2EE, DMs, invites) | **~76%** |
 | Room and space administration | **~40%** |
 | Rendering of timeline events (incoming) | **~80%** |
-| Whole client, against an Element-class feature set | **~75%** |
+| Whole client, against an Element-class feature set | **~76%** |
 
 The "Room setting changed (m.room.…)" lines used to come from a single generic
 string in [`content_view`](../src-tauri/src/timeline_view.rs). Most state events
@@ -112,7 +112,7 @@ their type.
 | --- | --- | --- |
 | Read receipts and read marker | ✅ | Own receipts sent. "Seen by" line under the last message each person has read. |
 | Typing indicators | ✅ | Sent while you write (can be turned off in settings) and shown above the composer. |
-| Presence (online, away) | ❌ | |
+| Presence (online, away) | 🟡 | Others only: a green or amber dot on direct-message avatars, and "Online", "Away" or "Last active …" (with their status message) in the profile card. Looked up from the server once a minute for the people on screen, since sliding sync carries no presence; servers with presence off show nothing. Your own status is not set or changeable. |
 
 ## Encryption and account
 

@@ -6,6 +6,7 @@ import { avatarColor, initials } from "./lib/format";
 import { HashIcon } from "./icons";
 import { roomName } from "./lib/people";
 import { roomMenuHandler } from "./RoomMenu";
+import PresenceDot from "./PresenceDot";
 
 /** "home" lists people, "rooms" lists group rooms, a space ID lists that space's rooms. */
 export type View = "home" | "rooms" | `!${string}`;
@@ -174,7 +175,12 @@ function Section(props: Props & { title: string; filter: (r: RoomSummary) => boo
                   </span>
                 }
               >
-                <RoomAvatar room={room} />
+                <span class="presence-wrap">
+                  <RoomAvatar room={room} />
+                  <Show when={room.dm_user && !room.is_invite}>
+                    <PresenceDot userId={room.dm_user!} />
+                  </Show>
+                </span>
               </Show>
               <span class="room-name">{roomName(room)}</span>
               <Show when={!muted() && (room.unread_mentions > 0 || (room.is_dm && room.unread_notifications > 0))}>

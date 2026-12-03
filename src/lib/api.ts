@@ -876,3 +876,14 @@ export type EventSource = {
 
 export const eventSource = (roomId: string, eventId: string, threadId: string | null) =>
   invoke<EventSource>("event_source", { roomId, eventId, threadId });
+
+export type Presence = {
+  state: "online" | "away" | "offline";
+  /** Milliseconds since the person last did something. */
+  last_active_ago: number | null;
+  status: string | null;
+};
+
+/** Presence of the people the server answers for; the others are left out. */
+export const userPresence = (userIds: string[]) =>
+  invoke<Record<string, Presence>>("user_presence", { userIds });

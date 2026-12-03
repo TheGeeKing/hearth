@@ -10,6 +10,7 @@ import RoomMenu, { roomMenuHandler } from "./RoomMenu";
 import ContextMenu, { openContextMenuAt, type MenuItem } from "./ContextMenu";
 import ForwardDialog, { closeForward } from "./Forward";
 import ViewSourceDialog, { closeSource } from "./ViewSource";
+import { resetPresence } from "./lib/presence";
 import { closeModeration, configureUserActions, ModerationDialog } from "./UserActions";
 import {
   ChatIcon,
@@ -245,6 +246,7 @@ export default function Chat(props: {
   onCleanup(() => {
     resetPeople();
     resetMutes();
+    resetPresence();
     clearMentionRequest();
     closeForward();
     closeSource();

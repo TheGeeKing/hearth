@@ -1616,3 +1616,10 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 .formatted .spoiler:not(.revealed) { cursor: pointer; border-radius: 4px; background: var(--text-muted); color: transparent; user-select: none; }
 .formatted .spoiler:not(.revealed) > * { color: transparent; pointer-events: none; }
 .formatted .spoiler.revealed { background: color-mix(in srgb, var(--text-muted) 25%, transparent); border-radius: 4px; }
+
+.presence-wrap { position: relative; display: inline-flex; flex-shrink: 0; }
+.presence-dot { position: absolute; right: -2px; bottom: -2px; width: 10px; height: 10px; border-radius: 50%; background: #3ba55d; border: 2px solid var(--sidebar, var(--surface)); box-sizing: content-box; }
+.presence-dot.away { background: #faa61a; }
+.presence-dot.inline { position: static; display: inline-block; margin-right: 6px; border: none; width: 9px; height: 9px; vertical-align: middle; }
+.presence-dot.inline.off { background: var(--text-muted); }
+.profile-presence { margin: 4px 0 8px; }

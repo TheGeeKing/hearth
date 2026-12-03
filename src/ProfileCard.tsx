@@ -1,6 +1,7 @@
 import { createResource, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { getUserProfile, mediaUrl, setUserRank, userPermissions } from "./lib/api";
 import { avatarColor, initials } from "./lib/format";
+import { describeAgo, presenceOf, watchPresence } from "./lib/presence";
 import { closeProfile, localpart, notes, saveUserNote, type ProfileTarget } from "./lib/people";
 import { useAction } from "./ui";
 import { userMenuItems } from "./UserActions";
@@ -23,6 +24,7 @@ export default function ProfileCard(props: {
   const [perms, { refetch: refetchPerms }] = createResource(async () =>
     roomId ? userPermissions(roomId, userId).catch(() => null) : null,
   );
+  watchPresence(() => [userId]);
   const saved = () => notes[userId] ?? {};
   const [alias, setAlias] = createSignal(saved().alias ?? "");
   const [note, setNote] = createSignal(saved().note ?? "");
@@ -98,6 +100,23 @@ export default function ProfileCard(props: {
           <div class="profile-mxid muted small" title="User ID">
             {userId}
           </div>
+          <Show when={presenceOf(userId)}>
+            {(p) => (
+              <div class="profile-presence small">
+                <span class="presence-dot inline" classList={{ away: p().state === "away", off: p().state === "offline" }} />
+                {p().state === "online"
+                  ? "Online"
+                  : p().state === "away"
+                    ? "Away"
+                    : p().last_active_ago !== null
+                      ? `Last active ${describeAgo(p().last_active_ago!)}`
+                      : "Offline"}
+                <Show when={p().status}>
+                  <span class="muted"> · {p().status}</span>
+                </Show>
+              </div>
+            )}
+          </Show>
           <Show when={profile.error}>
             <p class="error small">{String(profile.error)}</p>
           </Show>
