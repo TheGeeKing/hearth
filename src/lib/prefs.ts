@@ -36,6 +36,8 @@ export type Prefs = {
   encryptedLinkPreviews: boolean;
   /** The "previews are off in encrypted rooms" notice was closed. */
   encryptedPreviewNoticeDismissed: boolean;
+  /** Tell the room when you are typing. */
+  sendTyping: boolean;
 };
 
 const KEY = "prefs";
@@ -49,6 +51,7 @@ const DEFAULTS: Prefs = {
   linkPreviews: true,
   encryptedLinkPreviews: false,
   encryptedPreviewNoticeDismissed: false,
+  sendTyping: true,
 };
 
 function load(): Prefs {

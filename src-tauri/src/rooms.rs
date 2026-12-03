@@ -65,6 +65,8 @@ struct OpenRoom {
     room_id: OwnedRoomId,
     timeline: Arc<Timeline>,
     task: JoinHandle<()>,
+    /// Watches who is typing in the room.
+    typing_task: JoinHandle<()>,
 }
 
 /// The thread panel of the open room.
@@ -100,6 +102,7 @@ impl ChatState {
         }
         if let Some(open) = self.open.lock().await.take() {
             open.task.abort();
+            open.typing_task.abort();
         }
         if let Some(sync) = self.sync.lock().await.take() {
             sync.room_list_task.abort();
@@ -308,6 +311,63 @@ fn view_with_reply_fetch(
     timeline_item_view(item, me)
 }
 
+#[derive(Serialize, Clone)]
+struct TypingUser {
+    user_id: String,
+    name: Option<String>,
+}
+
+#[derive(Serialize, Clone)]
+struct TypingUpdate<'a> {
+    room_id: &'a str,
+    users: Vec<TypingUser>,
+}
+
+/// Tell the UI who is typing in the open room, each time the list changes.
+async fn typing_task(app: AppHandle, room: Room) {
+    let (_guard, mut updates) = room.subscribe_to_typing_notifications();
+    let room_id = room.room_id().to_string();
+    loop {
+        let ids = match updates.recv().await {
+            Ok(ids) => ids,
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+            Err(_) => break,
+        };
+        let mut users = Vec::new();
+        for id in ids {
+            let name = match room.get_member_no_sync(&id).await {
+                Ok(Some(member)) => member.display_name().map(str::to_owned),
+                _ => None,
+            };
+            users.push(TypingUser {
+                user_id: id.to_string(),
+                name,
+            });
+        }
+        let _ = app.emit(
+            "typing",
+            TypingUpdate {
+                room_id: &room_id,
+                users,
+            },
+        );
+    }
+}
+
+/// Say whether the user is typing in the open room. The SDK only contacts the
+/// homeserver when the state changes or the last notice is about to expire, so
+/// this can be called on every keystroke.
+#[tauri::command]
+pub async fn typing_notice(
+    chat: State<'_, ChatState>,
+    room_id: String,
+    typing: bool,
+) -> CmdResult<()> {
+    let timeline = open_timeline(&chat, &room_id).await?;
+    timeline.room().typing_notice(typing).await.map_err(err)?;
+    Ok(())
+}
+
 async fn timeline_task(app: AppHandle, room_id: OwnedRoomId, timeline: Arc<Timeline>) {
     let (items, stream) = timeline.subscribe().await;
     let room_id = room_id.to_string();
@@ -481,6 +541,7 @@ pub async fn open_room(
         if let Some(previous) = open.take() {
             let reopening = previous.room_id == room_id;
             previous.task.abort();
+            previous.typing_task.abort();
             let _ = previous.task.await;
             drop(previous.timeline);
             if reopening {
@@ -499,12 +560,14 @@ pub async fn open_room(
                 .await
                 .map_err(err)?,
         );
+        let typing_task = tauri::async_runtime::spawn(typing_task(app.clone(), room.clone()));
         let task =
             tauri::async_runtime::spawn(timeline_task(app, room_id.clone(), timeline.clone()));
         *open = Some(OpenRoom {
             room_id,
             timeline: timeline.clone(),
             task,
+            typing_task,
         });
         timeline
     };

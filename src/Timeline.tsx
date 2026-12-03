@@ -21,7 +21,10 @@ import {
   type RoomPermissions,
   type RoomSummary,
   type TimelineItem,
+  type TypingUpdate,
 } from "./lib/api";
+import { isUserMuted } from "./lib/mute";
+import { userName } from "./lib/people";
 import { applyDiffsPlain, type ListDiff } from "./lib/listDiff";
 import { shiftSpan, type Span } from "./lib/timelineWindow";
 import { formatDay, formatTime } from "./lib/format";
@@ -557,9 +560,23 @@ export default function Timeline(props: {
     }
   }
 
+  const [typers, setTypers] = createSignal<TypingUpdate["users"]>([]);
+  const typingText = () => {
+    const names = typers()
+      .filter((u) => !isUserMuted(u.user_id))
+      .map((u) => userName(u.user_id, u.name));
+    if (names.length === 0) return "";
+    if (names.length === 1) return `${names[0]} is typing…`;
+    if (names.length === 2) return `${names[0]} and ${names[1]} are typing…`;
+    return "Several people are typing…";
+  };
+
   onMount(async () => {
     roomPermissions(roomId).then(setPermissions, () => {});
     pinnedEvents(roomId).then(setPinnedIds, () => {});
+    const unlistenTyping = await listen<TypingUpdate>("typing", (e) => {
+      if (e.payload.room_id === roomId) setTypers(e.payload.users);
+    });
     const unlistenTimeline = await listen<TimelineUpdate>("timeline", (e) => {
       if (e.payload.room_id !== roomId) return;
       const old = items();
@@ -621,6 +638,7 @@ export default function Timeline(props: {
       window.removeEventListener("blur", onBlur);
       window.removeEventListener("focus", onFocus);
       unlistenTimeline();
+      unlistenTyping();
       unlistenDrop();
       clearTimeout(readTimer);
       clearTimeout(trimTimer);
@@ -811,6 +829,10 @@ export default function Timeline(props: {
           {error()}
         </p>
       </Show>
+
+      <div class="typing-indicator" aria-live="polite">
+        {typingText()}
+      </div>
 
       <Composer
         roomId={roomId}

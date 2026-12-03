@@ -173,6 +173,16 @@ export const openThread = (roomId: string, threadId: string) =>
 
 export const closeThread = () => invoke<void>("close_thread");
 
+/** Tell the room whether we are typing. Cheap to call on every keystroke. */
+export const typingNotice = (roomId: string, typing: boolean) =>
+  invoke<void>("typing_notice", { roomId, typing });
+
+/** Who is typing in a room (the "typing" event). */
+export type TypingUpdate = {
+  room_id: string;
+  users: { user_id: string; name: string | null }[];
+};
+
 export const markRead = (roomId: string) => invoke<void>("mark_read", { roomId });
 
 /** Mark any room read (the room-level "unread" is done from a message). */

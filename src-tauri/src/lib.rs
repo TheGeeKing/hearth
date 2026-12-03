@@ -80,6 +80,7 @@ pub fn run() {
             rooms::send_message,
             profile::list_room_members,
             rooms::mark_read,
+            rooms::typing_notice,
             rooms::set_room_unread,
             rooms::mark_unread_from,
             rooms::edit_message,

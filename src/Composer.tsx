@@ -5,9 +5,11 @@ import {
   mediaUrl,
   sendFileBytes,
   sendMessage,
+  typingNotice,
   type EventItem,
   type RoomMember,
 } from "./lib/api";
+import { prefs } from "./lib/prefs";
 import { avatarColor, initials } from "./lib/format";
 import {
   finalizeMentions,
@@ -210,10 +212,23 @@ export default function Composer(props: {
     return true;
   }
 
+  // Typing notices: on while writing, off after a pause, when emptied or sent.
+  let typingOn = false;
+  let typingTimer: ReturnType<typeof setTimeout> | undefined;
+  function setTyping(on: boolean) {
+    clearTimeout(typingTimer);
+    if (on) typingTimer = setTimeout(() => setTyping(false), 5000);
+    if (on === typingOn || (on && !prefs().sendTyping)) return;
+    typingOn = on;
+    typingNotice(props.roomId, on).catch(() => {});
+  }
+  onCleanup(() => setTyping(false));
+
   async function send() {
     if (staged().length > 0 && !props.editing) return sendStaged();
     const raw = text().trim();
     if (!raw) return;
+    setTyping(false);
     const editing = props.editing;
     const replyTo = replyEventId();
     const picked = chosen;
@@ -483,6 +498,7 @@ export default function Composer(props: {
           placeholder={props.editing ? "Edit your message… (Esc to cancel)" : props.placeholder}
           onInput={(e) => {
             setText(e.currentTarget.value);
+            setTyping(!props.editing && e.currentTarget.value.trim() !== "");
             if ((e as InputEvent).data === ":" && completeShortcode()) {
               updateToken();
               return;
@@ -495,6 +511,7 @@ export default function Composer(props: {
             if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) updateToken();
           }}
           onBlur={() => {
+            setTyping(false);
             setToken(null);
             setEmojiToken(null);
           }}
