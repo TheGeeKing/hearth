@@ -1,6 +1,7 @@
 // Fenced code blocks in message text: finding them, and highlighting them with
-// highlight.js (full set: 190+ languages).
-import hljs from "highlight.js";
+// highlight.js (full set: 190+ languages), loaded on first use so the ~750 kB
+// it weighs stays out of the startup bundle.
+import type { HLJSApi } from "highlight.js";
 
 export type Segment =
   | { kind: "text"; text: string }
@@ -28,15 +29,21 @@ export function splitFences(body: string): Segment[] {
   return out.length > 0 ? out : [{ kind: "text", text: body }];
 }
 
+let hljsPromise: Promise<HLJSApi> | null = null;
+
 /**
  * HTML of `code` highlighted as `tag`, or null when the language is unknown
  * (the block then shows as plain text). highlight.js escapes its output.
  */
-export function highlightHtml(code: string, tag: string): string | null {
-  if (!tag || !hljs.getLanguage(tag)) return null;
+export async function highlightHtml(code: string, tag: string): Promise<string | null> {
+  if (!tag) return null;
+  hljsPromise ??= import("highlight.js").then((m) => m.default);
   try {
+    const hljs = await hljsPromise;
+    if (!hljs.getLanguage(tag)) return null;
     return hljs.highlight(code, { language: tag, ignoreIllegals: true }).value;
   } catch {
+    hljsPromise = null;
     return null;
   }
 }

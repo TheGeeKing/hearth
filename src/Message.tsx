@@ -1,4 +1,4 @@
-import { createSignal, For, Match, Show, Switch } from "solid-js";
+import { createResource, createSignal, For, Match, Show, Switch } from "solid-js";
 import { Portal } from "solid-js/web";
 import { prefs } from "./lib/prefs";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -122,6 +122,7 @@ export function firstLinks(body: string): string[] {
 /** A fenced code block: monospace, highlighted when the language is known, copyable. */
 function CodeBlock(props: { lang: string; code: string }) {
   const [copied, setCopied] = createSignal(false);
+  const [html] = createResource(() => [props.code, props.lang] as const, ([c, l]) => highlightHtml(c, l));
   return (
     <div class="code-block">
       <div class="code-block-bar">
@@ -140,7 +141,7 @@ function CodeBlock(props: { lang: string; code: string }) {
       </div>
       <pre>
         <Show
-          when={highlightHtml(props.code, props.lang)}
+          when={html()}
           fallback={<code>{props.code}</code>}
         >
           {(html) => <code class={`hljs language-${props.lang}`} innerHTML={html()} />}
