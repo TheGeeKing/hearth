@@ -1,5 +1,66 @@
 # Changelog
 
+## [1.8.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.7.0...hearth-v1.8.0) (2026-12-03)
+
+
+### Features
+
+* **backup:** add a key backup page to settings ([0ad818c](https://github.com/TheGeeKing/hearth/commit/0ad818c5170d8198c21e51732e5ed80d43089135))
+* **backup:** add key backup status, new recovery key and turn-off commands ([7575698](https://github.com/TheGeeKing/hearth/commit/757569886efedc9f0bc53ac03e814f9029ca65f0))
+* **calls:** host Element Call through the SDK widget driver ([4faf566](https://github.com/TheGeeKing/hearth/commit/4faf5665484cb833306a068a62075d82b0f15b6c))
+* **calls:** show a call in a frame from the room header ([38dca56](https://github.com/TheGeeKing/hearth/commit/38dca5671c90348e00cdaed8e99813aef16668ac))
+* **chat:** send and show typing notices ([740153d](https://github.com/TheGeeKing/hearth/commit/740153d9a662c0113a784cf6df9657d54519254f))
+* **devices:** add a Sessions page to settings ([fb4c714](https://github.com/TheGeeKing/hearth/commit/fb4c7143f4c2d5bb3024ea1702cadade99f990ac))
+* **devices:** list, rename, sign out and verify account sessions ([2f8fbf9](https://github.com/TheGeeKing/hearth/commit/2f8fbf9fcb236370b42d2163c3462d1cbe49ac87))
+* **encryption:** add a Try again button to undecryptable messages ([1e30917](https://github.com/TheGeeKing/hearth/commit/1e309174287b2bb59c5e4004a08951d434b1ac53))
+* **encryption:** explain undecryptable messages and add a retry command ([93c9d4e](https://github.com/TheGeeKing/hearth/commit/93c9d4e6d697231b48e508531fd1d30150093c27))
+* **encryption:** flag messages from unverified devices or changed identities ([d0ea577](https://github.com/TheGeeKing/hearth/commit/d0ea5776bb6d54ac3a4b6494935599a50b9156bb))
+* **knocking:** ask to join from the directory and review requests ([e2bcdd1](https://github.com/TheGeeKing/hearth/commit/e2bcdd19a2cbe4b3445d2f381200a0b4bfa4d13a))
+* **knocking:** ask to join rooms and answer join requests ([9b68aee](https://github.com/TheGeeKing/hearth/commit/9b68aee68fc48a43c1a316b83629c8ad2bd957c7))
+* **location:** add a location card and a share-location dialog ([63c30fc](https://github.com/TheGeeKing/hearth/commit/63c30fc065ff3c93ae5de662054fc571c926d9d8))
+* **location:** share your live location and see other people's ([5a13252](https://github.com/TheGeeKing/hearth/commit/5a132526119caa46a004cf2fb66c2d710187fcbe))
+* **location:** show and send location messages ([7261179](https://github.com/TheGeeKing/hearth/commit/7261179f8aa4ee0fafe340e089bf96e52c7d687a))
+* **location:** start, update and stop live location shares ([db421ae](https://github.com/TheGeeKing/hearth/commit/db421ae43cf441d806d62edbca75c140911caa1c))
+* **messages:** draw maths in messages with KaTeX ([c546462](https://github.com/TheGeeKing/hearth/commit/c546462a79aa843be6211a8600ddc80f8b9e5978))
+* **messages:** hide spoilers until clicked ([541bee4](https://github.com/TheGeeKing/hearth/commit/541bee46f1152eb05e2a03cd76da8ed822062cc7))
+* **messages:** keep incoming maths and send double-dollar formulas ([f9600ec](https://github.com/TheGeeKing/hearth/commit/f9600ecb32038a18645111a9f52c71ff139a15ba))
+* **messages:** keep incoming spoilers and send ||spoilers|| ([e22fd29](https://github.com/TheGeeKing/hearth/commit/e22fd29dfa0ce55f0f148e82109a5fbde109f16b))
+* **notifications:** add account notification rules to settings ([1fef283](https://github.com/TheGeeKing/hearth/commit/1fef28367747c4dc07148605be0cf881f52f3573))
+* **notifications:** choose what notifies you per room from the room menu ([1d7cdc3](https://github.com/TheGeeKing/hearth/commit/1d7cdc38cc104119cc30c7bedfaa40d8ccfd2b24))
+* **notifications:** read and edit the account's push rules ([c0da401](https://github.com/TheGeeKing/hearth/commit/c0da401811223881d8131819dbb1e5dce23a3189))
+* **notifications:** read and set the notification mode of one room ([a0a8fe4](https://github.com/TheGeeKing/hearth/commit/a0a8fe4fefef2bad3c68ec16b0c56f6f58ca5cee))
+* **pins:** add a pinned messages panel to the room header ([21b165a](https://github.com/TheGeeKing/hearth/commit/21b165a4336a366f03c3659637ee41cb33a90759))
+* **polls:** add a poll card and a create-poll dialog ([af6caed](https://github.com/TheGeeKing/hearth/commit/af6caeda33ed4cf104d5fb47fdf64e15cad12603))
+* **polls:** create, vote in and end polls, and show them in the timeline ([8f07864](https://github.com/TheGeeKing/hearth/commit/8f078646c6638e50ced57e9fd0bd0bac4162156c))
+* **presence:** add a command that looks up whether people are online ([03ac3b8](https://github.com/TheGeeKing/hearth/commit/03ac3b82d68d2e85a84d7483d4ba406248089003))
+* **presence:** show who is online on direct messages and profile cards ([83b5b35](https://github.com/TheGeeKing/hearth/commit/83b5b35487eaa413b0ecd0f5474ce9635e702a3c))
+* **rooms:** add a room settings dialog ([d34b9ac](https://github.com/TheGeeKing/hearth/commit/d34b9acf0f83a3019aa6cc7be26a1e35845927ee))
+* **rooms:** add room upgrade info and an upgrade command ([69c62d8](https://github.com/TheGeeKing/hearth/commit/69c62d8b12b054ee55c534010465aee6cc1467ff))
+* **rooms:** edit room permissions from the settings dialog ([7002cf0](https://github.com/TheGeeKing/hearth/commit/7002cf00ff009875312a0f7e59cebd8c7c04baee))
+* **rooms:** expose favourite and low-priority tags and a command to set them ([6a962be](https://github.com/TheGeeKing/hearth/commit/6a962bed973ea9ee355a646ce41076e62928992b))
+* **rooms:** list favourite and low-priority rooms in their own sections ([6004f8d](https://github.com/TheGeeKing/hearth/commit/6004f8d162683edace8b9064ed77ae48ed8978fc))
+* **rooms:** list, add, remove and choose the main room address ([7199eb7](https://github.com/TheGeeKing/hearth/commit/7199eb77500949f5e23d3f52ddbd319a88288011))
+* **rooms:** manage room addresses from the settings dialog ([44e4ba2](https://github.com/TheGeeKing/hearth/commit/44e4ba2689e2ea683870ede9cdaeb69fbb4be621))
+* **rooms:** read and change the rank each room action requires ([78d6217](https://github.com/TheGeeKing/hearth/commit/78d62175b9d9c0c07683e2f0004725005fa2b645))
+* **rooms:** upgrade a room from its settings and link to the new one ([be93ed2](https://github.com/TheGeeKing/hearth/commit/be93ed23c410ed9967b3f05fd8bdf143f14e0652))
+* **search:** add a message search panel ([4ee807f](https://github.com/TheGeeKing/hearth/commit/4ee807f9f537969d941897df86a4281baf80d93c))
+* **search:** index messages with an encrypted, typo-tolerant engine ([a8bf9f7](https://github.com/TheGeeKing/hearth/commit/a8bf9f735b299bdd4fc07f19c79667b1231a2e2a))
+* **timeline:** add a command returning a message's raw event ([d78409d](https://github.com/TheGeeKing/hearth/commit/d78409dd2412af2d9db712ab9356e4e164a18a6f))
+* **timeline:** add View source to the message menu ([89dc379](https://github.com/TheGeeKing/hearth/commit/89dc3791b576db658f15f071d673cdb5289213c5))
+* **timeline:** describe room state changes in plain sentences ([b39bea1](https://github.com/TheGeeKing/hearth/commit/b39bea13780c968c2e1257fb8319b720ab0e24a4))
+* **timeline:** link pin events to the pinned message ([ff5bb23](https://github.com/TheGeeKing/hearth/commit/ff5bb237bc4a6a335856e959190c547d6a2c875b))
+* **timeline:** render formatted message bodies ([41b9afa](https://github.com/TheGeeKing/hearth/commit/41b9afab67c4c977cc14e6acbaa99519b2885034))
+* **timeline:** show who has read each message ([ea640c2](https://github.com/TheGeeKing/hearth/commit/ea640c2755660720fcddb72c03fdbf8a3f690bc9))
+
+
+### Bug Fixes
+
+* **background:** stop recounting unread rooms from disk on every sync ([11ed7e5](https://github.com/TheGeeKing/hearth/commit/11ed7e558c11e7c077854f9872f7dd55e93bddba))
+* **timeline:** don't bring back the New divider after sending a message ([9981ecd](https://github.com/TheGeeKing/hearth/commit/9981ecd1451605f1b65741a1b783c36b16218038))
+* **timeline:** show Element pings as the person's name ([cf30b14](https://github.com/TheGeeKing/hearth/commit/cf30b14d44199eb290e7408fde0961cfff70db06))
+* **tray:** keep a single app instance and focus it on relaunch ([9288365](https://github.com/TheGeeKing/hearth/commit/928836532d14a691c0f8de12ead8325da1f5301e))
+* **tray:** keep the taskbar button flashing amber until focused ([68fa7d7](https://github.com/TheGeeKing/hearth/commit/68fa7d7e810881ee5913067498b73b1a6ed7cc38))
+
 ## [1.7.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.6.0...hearth-v1.7.0) (2026-12-03)
 
 
