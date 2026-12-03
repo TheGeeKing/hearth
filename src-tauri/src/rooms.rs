@@ -796,6 +796,57 @@ pub async fn pinned_events(auth: State<'_, AppState>, room_id: String) -> CmdRes
         .collect())
 }
 
+/// A pinned message, as the pinned messages panel lists it.
+#[derive(Serialize)]
+pub struct PinnedMessage {
+    event_id: String,
+    sender: Option<String>,
+    sender_name: Option<String>,
+    timestamp: Option<u64>,
+    /// `None` when the event can't be loaded or read (deleted, not decrypted).
+    body: Option<String>,
+}
+
+/// The room's pinned messages, in pin order, with their text.
+#[tauri::command]
+pub async fn pinned_messages(
+    auth: State<'_, AppState>,
+    room_id: String,
+) -> CmdResult<Vec<PinnedMessage>> {
+    use matrix_sdk::ruma::events::{
+        AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent,
+    };
+
+    let client = current_client(&auth).await?;
+    let room_id = RoomId::parse(&room_id).map_err(err)?;
+    let room = client.get_room(&room_id).ok_or("Unknown room")?;
+    let mut out = Vec::new();
+    for id in room.pinned_event_ids().unwrap_or_default() {
+        let mut pinned = PinnedMessage {
+            event_id: id.to_string(),
+            sender: None,
+            sender_name: None,
+            timestamp: None,
+            body: None,
+        };
+        if let Ok(event) = room.load_or_fetch_event(&id, None).await
+            && let Ok(AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
+                SyncMessageLikeEvent::Original(msg),
+            ))) = event.raw().deserialize()
+        {
+            pinned.timestamp = Some(u64::from(msg.origin_server_ts.0));
+            pinned.body = Some(msg.content.body().to_owned());
+            pinned.sender_name = match room.get_member_no_sync(&msg.sender).await {
+                Ok(Some(member)) => member.display_name().map(str::to_owned),
+                _ => None,
+            };
+            pinned.sender = Some(msg.sender.to_string());
+        }
+        out.push(pinned);
+    }
+    Ok(out)
+}
+
 /// Pin or unpin a message for everyone in the room. Resolves to the new list
 /// of pinned event IDs.
 #[tauri::command]

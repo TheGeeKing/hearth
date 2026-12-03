@@ -34,7 +34,8 @@ import { FloatingEmojiPicker } from "./Pickers";
 import { rememberEmoji } from "./lib/emoji";
 import { hasKnownName, openProfile, rememberNames, roomName } from "./lib/people";
 import { useAction } from "./ui";
-import { ArrowDownIcon, AtIcon, HashIcon, LogOutIcon, UserPlusIcon } from "./icons";
+import { ArrowDownIcon, AtIcon, HashIcon, LogOutIcon, PinIcon, UserPlusIcon } from "./icons";
+import PinnedPanel from "./PinnedPanel";
 
 type TimelineUpdate = { room_id: string; diffs: ListDiff<TimelineItem>[] };
 
@@ -93,7 +94,13 @@ export default function Timeline(props: {
   const [loadingOlder, setLoadingOlder] = createSignal(false);
   const [reachedStart, setReachedStart] = createSignal(false);
   const [error, setError] = createSignal("");
-  const [threadId, setThreadId] = createSignal<string | null>(null);
+  const [threadId, setThreadIdRaw] = createSignal<string | null>(null);
+  const [showPins, setShowPins] = createSignal(false);
+  // One side panel at a time.
+  const setThreadId = (id: string | null) => {
+    setThreadIdRaw(id);
+    if (id) setShowPins(false);
+  };
   const [replyTo, setReplyTo] = createSignal<EventItem | null>(null);
   const [editing, setEditing] = createSignal<EventItem | null>(null);
   const [deleting, setDeleting] = createSignal<EventItem | null>(null);
@@ -562,6 +569,9 @@ export default function Timeline(props: {
         setItems(applyDiffsPlain(old, e.payload.diffs));
       });
       restoreAnchor();
+      // Someone (un)pinned a message: room state events are rare, so refresh.
+      if (JSON.stringify(e.payload.diffs).includes('"kind":"state"'))
+        pinnedEvents(roomId).then(setPinnedIds, () => {});
       if (items().some((i) => i.type === "timelineStart")) setReachedStart(true);
       if (atBottom()) setSeenNewestId(lastItemId());
       scheduleMarkRead();
@@ -666,6 +676,17 @@ export default function Timeline(props: {
           )}
         </Show>
         <div class="header-actions">
+          <button
+            class="icon-button"
+            classList={{ active: showPins() }}
+            title="Pinned messages"
+            onClick={() => {
+              setShowPins(!showPins());
+              if (showPins()) setThreadIdRaw(null);
+            }}
+          >
+            <PinIcon size={20} />
+          </button>
           <Show when={!props.room.is_dm}>
             <button class="icon-button" title="Invite people" onClick={props.onInvite}>
               <UserPlusIcon />
@@ -830,6 +851,16 @@ export default function Timeline(props: {
         {(media) => <ImageViewer media={media()} onClose={() => setViewing(null)} />}
       </Show>
     </section>
+    <Show when={showPins()}>
+      <PinnedPanel
+        roomId={roomId}
+        pinned={pinned()}
+        canUnpin={permissions().can_pin}
+        onJump={jumpToEvent}
+        onUnpin={(id) => report(setPinned(roomId, id, false).then(setPinnedIds))}
+        onClose={() => setShowPins(false)}
+      />
+    </Show>
     <Show when={threadId()} keyed>
       {(id) => (
         <Thread

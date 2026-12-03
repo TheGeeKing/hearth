@@ -1497,3 +1497,30 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
   .hljs-type, .hljs-class .hljs-title, .hljs-attr, .hljs-attribute, .hljs-variable, .hljs-template-variable { color: #c0501f; }
   .hljs-meta, .hljs-deletion { color: #c4262e; }
 }
+
+.pinned-item {
+  position: relative;
+  border-bottom: 1px solid var(--border);
+}
+.pinned-jump {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-height: 0;
+  padding: 10px 40px 10px 16px;
+  background: none;
+  text-align: left;
+}
+.pinned-jump:hover:not(:disabled) { background: var(--accent-soft); }
+.pinned-meta { display: flex; align-items: baseline; gap: 8px; }
+.pinned-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.pinned-unpin { position: absolute; top: 6px; right: 6px; }
+.icon-button.active { background: var(--accent-soft); color: var(--text-strong); }

@@ -88,6 +88,7 @@ pub fn run() {
             rooms::report_message,
             rooms::forward_message,
             rooms::pinned_events,
+            rooms::pinned_messages,
             rooms::set_pinned,
             rooms::toggle_reaction,
             media::save_media,
