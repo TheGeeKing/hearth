@@ -153,7 +153,7 @@ fn emit_view(app: &AppHandle, view: VerificationView) {
 }
 
 /// Start following a verification request, replacing any previous one.
-async fn track(app: AppHandle, request: VerificationRequest) {
+pub(crate) async fn track(app: AppHandle, request: VerificationRequest) {
     let crypto = app.state::<CryptoState>();
     let mut inner = crypto.inner.lock().await;
     if let Some(previous) = inner.active.take() {

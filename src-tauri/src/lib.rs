@@ -1,6 +1,7 @@
 mod auth;
 mod background;
 mod crypto;
+mod devices;
 mod diff;
 mod gifs;
 mod locations;
@@ -89,6 +90,10 @@ pub fn run() {
             rooms::typing_notice,
             locations::read_coordinates,
             locations::send_location,
+            devices::list_devices,
+            devices::rename_device,
+            devices::sign_out_devices,
+            devices::verify_device,
             polls::create_poll,
             polls::vote_poll,
             polls::end_poll,
