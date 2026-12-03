@@ -18,6 +18,7 @@ import { CloseIcon } from "./icons";
 import { prefs, setPref, type AnimatedImages, type SpaceSort } from "./lib/prefs";
 import { useAction } from "./ui";
 import SessionsSettings from "./SessionsSettings";
+import EncryptionSettings from "./EncryptionSettings";
 import { checkForUpdate, installUpdate, updateState } from "./lib/updater";
 import { getVersion } from "@tauri-apps/api/app";
 
@@ -43,12 +44,13 @@ const RATINGS: { id: GifRating; label: string }[] = [
   { id: "r", label: "R — no filter" },
 ];
 
-type PageId = "account" | "sessions" | "notifications" | "rooms" | "gifs" | "stickers" | "about";
+type PageId = "account" | "sessions" | "backup" | "notifications" | "rooms" | "gifs" | "stickers" | "about";
 
 const NAV: { heading: string; pages: { id: PageId; label: string }[] }[] = [
   { heading: "User settings", pages: [
       { id: "account", label: "My account" },
       { id: "sessions", label: "Sessions" },
+      { id: "backup", label: "Key backup" },
     ] },
   {
     heading: "App settings",
@@ -393,6 +395,12 @@ export default function SettingsDialog(props: {
           <Show when={page() === "sessions"}>
             <SettingsPage title="Sessions">
               <SessionsSettings />
+            </SettingsPage>
+          </Show>
+
+          <Show when={page() === "backup"}>
+            <SettingsPage title="Key backup">
+              <EncryptionSettings />
             </SettingsPage>
           </Show>
 

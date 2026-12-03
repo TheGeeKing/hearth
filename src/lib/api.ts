@@ -746,3 +746,18 @@ export const renameDevice = (deviceId: string, name: string) =>
 export const signOutDevices = (deviceIds: string[], password?: string) =>
   invoke<void>("sign_out_devices", { deviceIds, password: password ?? null });
 export const verifyDevice = (deviceId: string) => invoke<void>("verify_device", { deviceId });
+
+export type KeyBackupStatus = {
+  recovery: "enabled" | "disabled" | "incomplete" | "unknown";
+  /** This session is uploading its room keys to the backup. */
+  backup_active: boolean;
+  backup_on_server: boolean;
+  /** Keys are being uploaded or downloaded right now. */
+  busy: boolean;
+};
+
+export const keyBackupStatus = () => invoke<KeyBackupStatus>("key_backup_status");
+export const enableKeyBackup = () => invoke<KeyBackupStatus>("enable_key_backup");
+/** Returns the new recovery key; the old one stops working. */
+export const resetRecoveryKey = () => invoke<string>("reset_recovery_key");
+export const turnOffRecovery = () => invoke<KeyBackupStatus>("turn_off_recovery");

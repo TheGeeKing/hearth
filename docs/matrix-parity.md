@@ -18,7 +18,7 @@ mainly in what the UI exposes and in how timeline events are rendered.
 | Everyday chat (read, write, react, reply, media, E2EE, DMs, invites) | **~75%** |
 | Room and space administration | **~40%** |
 | Rendering of timeline events (incoming) | **~80%** |
-| Whole client, against an Element-class feature set | **~66%** |
+| Whole client, against an Element-class feature set | **~67%** |
 
 The "Room setting changed (m.room.…)" lines used to come from a single generic
 string in [`content_view`](../src-tauri/src/timeline_view.rs). Most state events
@@ -120,7 +120,7 @@ their type.
 | End-to-end encryption (Olm, Megolm) | ✅ | Provided by the SDK. |
 | Device verification (SAS emoji) | ✅ | |
 | Cross-signing and secret storage | ✅ | Recovery key flow. |
-| Key backup | 🟡 | Enabled through recovery setup. No standalone management screen. |
+| Key backup | ✅ | Settings > Key backup: shows recovery and backup state, sets up or unlocks recovery, starts a missing backup, makes a new recovery key, turns recovery off. Restoring old keys on demand and a per-room backup view are not there. |
 | Device list and remote sign-out | ✅ | Settings > Sessions: rename, verify another session, sign out one or all others (asks for the password when the server wants it). OAuth accounts get a link to their provider's account page instead. |
 | Password login | ✅ | |
 | OAuth / OIDC login | ✅ | |
@@ -151,7 +151,7 @@ Ordered by how visible the gap is against how little it costs.
 4. ~~**Room settings screen.**~~ Done for name, topic, picture, join rule and history. Still missing: alias, permissions, room upgrade.
 5. ~~**Message search.**~~ Done (see the table). Next: phrase queries and sender/date filters.
 6. ~~**Polls**~~ and ~~**location**~~ (static) done. Live location and an opt-in map preview are left.
-7. ~~**Device list**~~ done. Key backup screen and notification settings are left.
+7. ~~**Device list**~~ done. Key backup screen done too. Notification settings are left.
 8. **Calls.** Largest item by far.
 
 Doing 1 to 3 would move the whole-client estimate to roughly 50%.
