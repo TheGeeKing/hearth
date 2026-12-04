@@ -1,7 +1,7 @@
 //! Encryption of small local files (user notes), so they aren't readable by
 //! anything that can read the app's config folder.
 //!
-//! The key is random and lives in the Windows Credential Manager, next to the
+//! The key is random and lives in the system credential store, next to the
 //! session secrets; the files hold XChaCha20-Poly1305 ciphertext.
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -11,14 +11,17 @@ use chacha20poly1305::{
 };
 use rand::RngExt;
 
-const KEYRING_SERVICE: &str = "io.github.thegeeking.hearth";
+use crate::session::{KEYRING_SERVICE, keyring_error};
+
 const KEYRING_USER: &str = "local-files-key";
 /// Marks (and versions) the file format.
 const MAGIC: &[u8] = b"HEARTH1";
 const NONCE_LEN: usize = 24;
 
 fn entry() -> Result<keyring::Entry> {
-    keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER).context("open credential store")
+    keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER)
+        .map_err(keyring_error)
+        .context("open credential store")
 }
 
 fn decode_key(hex: &str) -> Option<[u8; 32]> {
@@ -40,10 +43,13 @@ fn key() -> Result<[u8; 32]> {
         Err(keyring::Error::NoEntry) => {
             let key: [u8; 32] = rand::rng().random();
             let hex: String = key.iter().map(|b| format!("{b:02x}")).collect();
-            entry.set_password(&hex).context("store the key")?;
+            entry
+                .set_password(&hex)
+                .map_err(keyring_error)
+                .context("store the key")?;
             Ok(key)
         }
-        Err(e) => Err(e).context("read the key"),
+        Err(e) => Err(keyring_error(e)).context("read the key"),
     }
 }
 

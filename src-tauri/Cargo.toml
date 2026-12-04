@@ -30,7 +30,10 @@ serde_json = "1"
 # experimental-widgets: widget driver that hosts Element Call for calls
 matrix-sdk = { version = "0.20.0", features = ["bundled-sqlite", "local-server", "markdown", "experimental-widgets"] }
 chacha20poly1305 = "0.11"
-keyring = { version = "3", features = ["windows-native"] }
+# Credential store: Windows Credential Manager, or the Secret Service (GNOME
+# Keyring, KWallet) on Linux. Without a backend feature keyring uses a mock
+# store that forgets everything. "crypto-rust" is for the Secret Service session.
+keyring = { version = "3", features = ["windows-native", "sync-secret-service", "crypto-rust"] }
 matrix-sdk-base = "0.20.0"
 matrix-sdk-ui = "0.20.0"
 ammonia = "4"

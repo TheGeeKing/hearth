@@ -2,7 +2,7 @@
 //! to use, how GIFs are sent...
 //!
 //! Plain preferences live in `settings.json` in the app config folder. GIF
-//! API keys are secrets: they go to the Windows Credential Manager and never
+//! API keys are secrets: they go to the system credential store and never
 //! reach the frontend, which only learns whether a key is set.
 
 use std::{
@@ -14,11 +14,13 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
-use crate::{auth::AppState, gifs};
+use crate::{
+    auth::AppState,
+    gifs,
+    session::{KEYRING_SERVICE, keyring_error},
+};
 
 type CmdResult<T> = Result<T, String>;
-
-const KEYRING_SERVICE: &str = "io.github.thegeeking.hearth";
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
 #[serde(rename_all = "lowercase")]
@@ -207,7 +209,9 @@ pub fn save(app: &AppHandle, settings: &Settings) -> Result<()> {
 }
 
 fn key_entry(provider: GifProvider) -> Result<keyring::Entry> {
-    keyring::Entry::new(KEYRING_SERVICE, provider.keyring_user()).context("open credential store")
+    keyring::Entry::new(KEYRING_SERVICE, provider.keyring_user())
+        .map_err(keyring_error)
+        .context("open credential store")
 }
 
 pub fn api_key(provider: GifProvider) -> Option<String> {
@@ -364,11 +368,13 @@ pub async fn set_gif_key(
         Some(key) => {
             let settings = load(&app);
             gifs::check_key(provider, key, &settings).await?;
-            entry.set_password(key).map_err(|e| e.to_string())?;
+            entry
+                .set_password(key)
+                .map_err(|e| format!("{:#}", keyring_error(e)))?;
         }
         None => match entry.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => {}
-            Err(e) => return Err(e.to_string()),
+            Err(e) => return Err(format!("{:#}", keyring_error(e))),
         },
     }
     Ok(view(&load(&app)))
