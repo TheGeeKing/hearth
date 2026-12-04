@@ -34,6 +34,7 @@ import ReportDialog from "./ReportDialog";
 import { FORWARDABLE_KINDS, openForward } from "./Forward";
 import { openSource } from "./ViewSource";
 import { renderMath } from "./lib/math";
+import { hrefOf, splitLinks } from "./lib/links";
 import { describeAgo } from "./lib/presence";
 import { copyText, messageLink } from "./lib/share";
 import { AlertIcon, CodeIcon, EyeOffIcon, ForwardIcon, PencilIcon, PinIcon, MapPinIcon, ReplyIcon, ShareIcon, ShieldAlertIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
@@ -100,34 +101,10 @@ function splitMentions(body: string, mentions: EventItem["mentions"]): Piece[] {
   return out;
 }
 
-const URL_RE = /https?:\/\/[^\s<>"]+/g;
-
-/** Split plain text into text and http(s) links, leaving trailing punctuation out of the link. */
-function splitLinks(text: string): (string | { url: string })[] {
-  const out: (string | { url: string })[] = [];
-  let last = 0;
-  for (const m of text.matchAll(URL_RE)) {
-    let url = m[0];
-    // Sentence punctuation, and a closing bracket with no opening one inside the link.
-    for (;;) {
-      const c = url[url.length - 1];
-      if (/[.,;:!?'"]/.test(c) || (c === ")" && !url.includes("("))) {
-        url = url.slice(0, -1);
-      } else break;
-    }
-    if (url.length <= "https://".length) continue;
-    if (m.index > last) out.push(text.slice(last, m.index));
-    out.push({ url });
-    last = m.index + url.length;
-  }
-  if (last < text.length) out.push(text.slice(last));
-  return out;
-}
-
 /** The first few distinct links of a message, the ones that get a preview card. */
 export function firstLinks(body: string): string[] {
   const urls = splitLinks(body).flatMap((p) => (typeof p === "string" ? [] : [p.url]));
-  return [...new Set(urls)].slice(0, 2);
+  return [...new Set(urls.map(hrefOf))].slice(0, 2);
 }
 
 /** A fenced code block: monospace, highlighted when the language is known, copyable. */
@@ -481,6 +458,32 @@ function FormattedBody(props: { html: string; onOpenProfile: MessageActions["onO
       a.className = "mention-pill user-link";
       a.textContent = `@${userName(user, (a.textContent ?? "").replace(/^@/, ""))}`;
     }
+    // Markdown doesn't link bare URLs: do it in the text outside links, code and maths.
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) =>
+        n.parentElement?.closest("a, pre, code, [data-mx-maths]")
+          ? NodeFilter.FILTER_REJECT
+          : NodeFilter.FILTER_ACCEPT,
+    });
+    const texts: Text[] = [];
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) texts.push(n as Text);
+    for (const node of texts) {
+      const parts = splitLinks(node.data);
+      if (parts.length === 1 && typeof parts[0] === "string") continue;
+      const frag = document.createDocumentFragment();
+      for (const part of parts) {
+        if (typeof part === "string") {
+          frag.append(part);
+        } else {
+          const a = document.createElement("a");
+          a.href = hrefOf(part.url);
+          a.title = a.href;
+          a.textContent = part.url;
+          frag.append(a);
+        }
+      }
+      node.replaceWith(frag);
+    }
     // Maths: the LaTeX is drawn in place; the fallback text stays if it can't be.
     for (const m of el.querySelectorAll<HTMLElement>("[data-mx-maths]")) {
       const latex = m.getAttribute("data-mx-maths") ?? "";
@@ -589,11 +592,11 @@ function MessageProse(props: {
                 part
               ) : (
                 <a
-                  href={part.url}
-                  title={part.url}
+                  href={hrefOf(part.url)}
+                  title={hrefOf(part.url)}
                   onClick={(e) => {
                     e.preventDefault();
-                    openUrl(part.url).catch(() => {});
+                    openUrl(hrefOf(part.url)).catch(() => {});
                   }}
                 >
                   {part.url}
