@@ -39,6 +39,12 @@ These are the real interface running on sample data (no account or server
 involved). To regenerate them, run `npx vite --config docs/mockups/vite.config.ts`
 and then `sh docs/mockups/shoot.sh` (needs Microsoft Edge).
 
+## Install
+
+Releases include the Windows installer and, for Linux, `.deb`, `.rpm` and `.AppImage`
+packages (built on Ubuntu, so very old distros may not run them). Only the Windows
+installer and the AppImage update themselves; install the `.deb` or `.rpm` again to upgrade.
+
 ## Development
 
 Requires [Node.js](https://nodejs.org), [pnpm](https://pnpm.io) and the
