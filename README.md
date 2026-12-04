@@ -54,6 +54,11 @@ build into `src-tauri/element-call` first (it is bundled with the app and used f
 calls). Plain `cargo` commands in `src-tauri` need it too: run `pnpm fetch:call`
 once before `cargo clippy` or `cargo test`.
 
+On Linux, install the [Tauri Linux prerequisites](https://tauri.app/start/prerequisites/#linux)
+plus `libdbus-1-dev` (the system keyring uses the Secret Service over D-Bus).
+`pnpm app:build` then produces `.deb`, `.rpm` and `.AppImage` packages (on Windows
+it produces the NSIS installer) in `src-tauri/target/release/bundle`.
+
 ### Run CI locally
 
 The Linux leg of the `rust` job (clippy and tests) can run in Docker with
