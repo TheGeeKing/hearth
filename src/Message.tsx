@@ -23,7 +23,7 @@ import {
   formatTime,
   initials,
 } from "./lib/format";
-import { userName } from "./lib/people";
+import { avatarOf, ensureRoomMembers, userName } from "./lib/people";
 import { formatPoint, mapUrl } from "./lib/geo";
 import { highlightHtml, splitFences } from "./lib/code";
 import { frequentEmoji } from "./lib/emoji";
@@ -356,13 +356,99 @@ function PollCard(props: { poll: Poll; eventId: string | null; isOwn: boolean; a
   );
 }
 
-const readByNames = (ids: string[]) => ids.map((id) => userName(id));
+const MAX_READ_AVATARS = 5;
 
 /** "Ana", "Ana and Bob", "Ana, Bob and 3 others". */
 function readBySummary(ids: string[]): string {
-  const names = readByNames(ids);
+  const names = ids.map((id) => userName(id));
   if (names.length <= 2) return names.join(" and ");
   return `${names[0]}, ${names[1]} and ${names.length - 2} other${names.length === 3 ? "" : "s"}`;
+}
+
+function ReadByAvatar(props: { userId: string }) {
+  return (
+    <span class="avatar read-by-avatar" style={{ background: avatarColor(props.userId) }}>
+      <Show when={avatarOf(props.userId)} fallback={initials(userName(props.userId))}>
+        {(src) => <img class="avatar-fill" src={mediaUrl(src(), { thumb: 32 })} alt="" />}
+      </Show>
+    </span>
+  );
+}
+
+/** A compact stack of avatars; hover or click lists everyone who has read up to here. */
+function ReadBy(props: { roomId: string; ids: string[] }) {
+  ensureRoomMembers(props.roomId);
+  const [pos, setPos] = createSignal<{ right: number; top?: number; bottom?: number } | null>(null);
+  const [pinned, setPinned] = createSignal(false);
+  let button!: HTMLButtonElement;
+
+  function show() {
+    const r = button.getBoundingClientRect();
+    const right = window.innerWidth - r.right;
+    setPos(
+      window.innerHeight - r.bottom < 260
+        ? { right, bottom: window.innerHeight - r.top + 4 }
+        : { right, top: r.bottom + 4 },
+    );
+  }
+  const hide = () => {
+    if (!pinned()) setPos(null);
+  };
+  const close = () => {
+    setPinned(false);
+    setPos(null);
+  };
+
+  return (
+    <div
+      class="read-by"
+      classList={{ text: prefs().readByStyle === "text" }}
+      style={{ "--read-by-size": `${prefs().readByAvatarSize}px` }}
+    >
+      <button
+        ref={button}
+        type="button"
+        class="read-by-stack"
+        aria-label={`Seen by ${props.ids.length}`}
+        onMouseEnter={show}
+        onMouseLeave={hide}
+        onClick={() => (pinned() ? close() : (setPinned(true), show()))}
+      >
+        <Show
+          when={prefs().readByStyle === "avatars"}
+          fallback={<span class="muted small">Seen by {readBySummary(props.ids)}</span>}
+        >
+          <For each={props.ids.slice(0, MAX_READ_AVATARS)}>{(id) => <ReadByAvatar userId={id} />}</For>
+          <Show when={props.ids.length > MAX_READ_AVATARS}>
+            <span class="read-by-more">+{props.ids.length - MAX_READ_AVATARS}</span>
+          </Show>
+        </Show>
+      </button>
+      <Show when={pos()}>
+        {(p) => (
+          <Portal>
+            <Show when={pinned()}>
+              <div class="read-by-backdrop" onClick={close} />
+            </Show>
+            <div
+              class="read-by-popup"
+              style={{ right: `${p().right}px`, top: p().top && `${p().top}px`, bottom: p().bottom && `${p().bottom}px` }}
+            >
+              <div class="read-by-title muted small">Seen by</div>
+              <For each={props.ids}>
+                {(id) => (
+                  <div class="read-by-row">
+                    <ReadByAvatar userId={id} />
+                    <span>{userName(id)}</span>
+                  </div>
+                )}
+              </For>
+            </div>
+          </Portal>
+        )}
+      </Show>
+    </div>
+  );
 }
 
 /** `https://matrix.to/#/@user:server` -> `@user:server`, else null. */
@@ -972,9 +1058,7 @@ export default function Message(props: {
             </div>
 
             <Show when={ev().read_by.length > 0}>
-              <div class="read-by muted small" title={readByNames(ev().read_by).join(", ")}>
-                Seen by {readBySummary(ev().read_by)}
-              </div>
+              <ReadBy roomId={props.actions.roomId} ids={ev().read_by} />
             </Show>
 
             <Show when={ev().thread}>

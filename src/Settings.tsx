@@ -415,6 +415,32 @@ export default function SettingsDialog(props: {
                 checked={prefs().linkPreviews}
                 onChange={(v) => setPref("linkPreviews", v)}
               />
+              <label class="settings-field">
+                <span>Seen by</span>
+                <select
+                  value={prefs().readByStyle}
+                  onChange={(e) => setPref("readByStyle", e.currentTarget.value as "avatars" | "text")}
+                >
+                  <option value="avatars">Profile pictures</option>
+                  <option value="text">Text</option>
+                </select>
+                <span class="muted small">
+                  Who has read a message. Hover or click the pictures to see every name.
+                </span>
+              </label>
+              <Show when={prefs().readByStyle === "avatars"}>
+                <label class="settings-field">
+                  <span>Picture size: {prefs().readByAvatarSize}px</span>
+                  <input
+                    type="range"
+                    min="14"
+                    max="20"
+                    step="1"
+                    value={prefs().readByAvatarSize}
+                    onInput={(e) => setPref("readByAvatarSize", Number(e.currentTarget.value))}
+                  />
+                </label>
+              </Show>
               <Toggle
                 title="Let others see when you are typing"
                 description="Rooms show a typing notice while you write. Turn this off to type without anyone knowing."

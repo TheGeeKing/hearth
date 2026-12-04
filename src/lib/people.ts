@@ -3,7 +3,7 @@
 // profile card is open.
 import { createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
-import { getUserNotes, setUserNote, type RoomSummary, type UserNote } from "./api";
+import { getUserNotes, listRoomMembers, setUserNote, type RoomSummary, type UserNote } from "./api";
 
 const [notes, setNotes] = createStore<Record<string, UserNote>>({});
 /** Room member display names fetched for reaction tooltips, by user ID. */
@@ -23,6 +23,8 @@ export async function saveUserNote(userId: string, alias: string, note: string) 
 export function resetPeople() {
   setNotes(reconcile({}));
   setKnownNames(reconcile({}));
+  setKnownAvatars(reconcile({}));
+  loadedRooms.clear();
   setProfileTarget(null);
 }
 
@@ -30,7 +32,32 @@ export function rememberNames(names: Record<string, string>) {
   setKnownNames(names);
 }
 
-export const hasKnownName = (userId: string) => userId in knownNames;
+/** Member avatars (mxc URLs) by user ID, loaded per room for read receipts. */
+const [knownAvatars, setKnownAvatars] = createStore<Record<string, string>>({});
+const loadedRooms = new Set<string>();
+
+export const avatarOf = (userId: string): string | undefined => knownAvatars[userId];
+
+/** Learn names and avatars of a room's members, once per room. */
+export function ensureRoomMembers(roomId: string) {
+  if (loadedRooms.has(roomId)) return;
+  loadedRooms.add(roomId);
+  listRoomMembers(roomId).then(
+    (r) => {
+      const names: Record<string, string> = {};
+      const avatars: Record<string, string> = {};
+      for (const m of r.members) {
+        if (m.display_name) names[m.user_id] = m.display_name;
+        if (m.avatar) avatars[m.user_id] = m.avatar;
+      }
+      setKnownNames(names);
+      setKnownAvatars(avatars);
+    },
+    () => loadedRooms.delete(roomId),
+  );
+}
+
+export const hasKnownName =(userId: string) => userId in knownNames;
 
 export const aliasOf = (userId: string): string | undefined => notes[userId]?.alias;
 

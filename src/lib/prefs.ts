@@ -36,6 +36,10 @@ export type Prefs = {
   encryptedLinkPreviews: boolean;
   /** The "previews are off in encrypted rooms" notice was closed. */
   encryptedPreviewNoticeDismissed: boolean;
+  /** Who has read a message: a stack of profile pictures, or a line of text. */
+  readByStyle: "avatars" | "text";
+  /** Size in px of the pictures in the "seen by" stack. */
+  readByAvatarSize: number;
   /** Tell the room when you are typing. */
   sendTyping: boolean;
   /** Keep an encrypted index of your messages, to search them. */
@@ -55,6 +59,8 @@ const DEFAULTS: Prefs = {
   linkPreviews: true,
   encryptedLinkPreviews: false,
   encryptedPreviewNoticeDismissed: false,
+  readByStyle: "avatars",
+  readByAvatarSize: 16,
   sendTyping: true,
   searchIndex: true,
   searchHistory: true,
