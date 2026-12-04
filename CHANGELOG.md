@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.10.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.9.0...hearth-v1.10.0) (2026-12-04)
+
+
+### Features
+
+* **calls:** enable WebRTC and media permissions in WebKitGTK ([2d21308](https://github.com/TheGeeKing/hearth/commit/2d21308771746aa77f4ff8a2096524feac18c672))
+* **calls:** explain when this system can't make calls ([eebea13](https://github.com/TheGeeKing/hearth/commit/eebea137f4a9de79e2920430ecbaa0509430187d))
+* **updater:** only self-update AppImage builds on Linux ([267efe9](https://github.com/TheGeeKing/hearth/commit/267efe932eabd19bc5f0960d4fe2d54b9560384a))
+
+
+### Bug Fixes
+
+* **calls:** bundle the Element Call build with the app ([77cb871](https://github.com/TheGeeKing/hearth/commit/77cb871d6fdc0f4f6a89de552d02b0e943d07be8))
+* **linux:** disable the WebKitGTK DMA-BUF renderer on NVIDIA ([83810c5](https://github.com/TheGeeKing/hearth/commit/83810c5c8ad82e2e132a86b0c8019825852ac700))
+* **session:** use the Secret Service credential store on Linux ([8730ac0](https://github.com/TheGeeKing/hearth/commit/8730ac0e594158d0488f2eba3870a14a66140be0))
+* **settings:** don't close to the tray by default on Linux ([3d4d668](https://github.com/TheGeeKing/hearth/commit/3d4d6683502ee713efaafc4e0468a0a0f05aa674))
+* **tray:** keep the Windows-only badge glyphs out of other builds ([f3c64e2](https://github.com/TheGeeKing/hearth/commit/f3c64e2187ed693c2413641a49c0accdae3394a9))
+
 ## [1.9.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.8.0...hearth-v1.9.0) (2026-12-04)
 
 
