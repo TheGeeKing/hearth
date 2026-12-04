@@ -269,7 +269,7 @@ rust:
   strategy:
     fail-fast: false
     matrix:
-      os: [windows-latest, ubuntu-22.04]
+      os: [windows-latest, ubuntu-latest]
   runs-on: ${{ matrix.os }}
   steps:
     - if: runner.os == 'Linux'
@@ -280,7 +280,7 @@ rust:
     # ...existing steps (fmt only needs to run on one OS)
 ```
 
-Use `ubuntu-22.04` rather than `-latest` so the glibc floor matches the
+Use `ubuntu-latest` (chosen over 22.04), the same image as the
 release build. Give each OS its own rust-cache key (the action does this by
 default).
 
@@ -291,10 +291,10 @@ Same matrix for `build`, with per-OS bundle args:
 | OS | `args` |
 | --- | --- |
 | windows-latest | `--bundles nsis -- --config .cargo/release.toml` |
-| ubuntu-22.04 | `--bundles deb,rpm,appimage` |
+| ubuntu-latest | `--bundles deb,rpm,appimage` |
 
 - Install the apt packages first, and run `pnpm fetch:call` (see 1.3).
-- Build on 22.04 so the AppImage and `.deb` run on older distros (glibc 2.35).
+- Built on ubuntu-latest, so the AppImage and `.deb` need its glibc or newer.
 - Same `TAURI_SIGNING_PRIVATE_KEY` secret; both jobs upload into the same
   draft release, and `publish` waits for both (`needs: build` already waits for
   every matrix leg).
