@@ -11,18 +11,33 @@ import {
 } from "./lib/api";
 import { describeMute, isMutedNow, MUTE_CHOICES, muteEnd, muteRoom, unmuteRoom } from "./lib/mute";
 
-type Open = { roomId: string; name: string; room?: RoomSummary; x: number; y: number };
+type Open = {
+  roomId: string;
+  name: string;
+  room?: RoomSummary;
+  onSettings?: () => void;
+  x: number;
+  y: number;
+};
 
 const [open, setOpen] = createSignal<Open | null>(null);
+const [muteOpen, setMuteOpen] = createSignal(false);
 
 /**
  * `onContextMenu` handler for a room or space button. Pass the room itself
- * (not a space) to offer "Mark as read" when it has unread messages.
+ * (not a space) to offer "Mark as read" when it has unread messages, and
+ * `onSettings` to offer its settings.
  */
-export function roomMenuHandler(roomId: string, name: string, room?: RoomSummary) {
+export function roomMenuHandler(
+  roomId: string,
+  name: string,
+  room?: RoomSummary,
+  onSettings?: () => void,
+) {
   return (e: MouseEvent) => {
     e.preventDefault();
-    setOpen({ roomId, name, room, x: e.clientX, y: e.clientY });
+    setMuteOpen(false);
+    setOpen({ roomId, name, room, onSettings, x: e.clientX, y: e.clientY });
   };
 }
 
@@ -148,24 +163,49 @@ export default function RoomMenu() {
               <div class="context-menu-separator" role="separator" />
               <RoomPushChoices roomId={o().roomId} onDone={close} />
             </Show>
+            <Show when={o().onSettings}>
+              <button
+                role="menuitem"
+                onClick={() => {
+                  o().onSettings!();
+                  close();
+                }}
+              >
+                {o().room?.is_space || !o().room ? "Space settings" : "Room settings"}
+              </button>
+              <div class="context-menu-separator" role="separator" />
+            </Show>
             <Show
               when={isMutedNow(o().roomId)}
               fallback={
                 <>
-                  <div class="context-menu-title">Mute {o().name}</div>
-                  <For each={MUTE_CHOICES}>
-                    {(choice) => (
-                      <button
-                        role="menuitem"
-                        onClick={() => {
-                          muteRoom(o().roomId, choice.ms);
-                          close();
-                        }}
-                      >
-                        {choice.label}
-                      </button>
-                    )}
-                  </For>
+                  <button
+                    role="menuitem"
+                    aria-haspopup="menu"
+                    aria-expanded={muteOpen()}
+                    class="context-menu-submenu-toggle"
+                    onClick={() => setMuteOpen(!muteOpen())}
+                  >
+                    <span>Mute {o().name}</span>
+                    <span aria-hidden="true">{muteOpen() ? "⌄" : "›"}</span>
+                  </button>
+                  <Show when={muteOpen()}>
+                    <div class="context-menu-submenu" role="menu">
+                      <For each={MUTE_CHOICES}>
+                        {(choice) => (
+                          <button
+                            role="menuitem"
+                            onClick={() => {
+                              muteRoom(o().roomId, choice.ms);
+                              close();
+                            }}
+                          >
+                            {choice.label}
+                          </button>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
                 </>
               }
             >

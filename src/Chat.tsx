@@ -83,6 +83,8 @@ export default function Chat(props: {
   const [dialog, setDialog] = createSignal<Dialog>(null);
   const [roomDialog, setRoomDialog] = createSignal<RoomDialog>(null);
   const [roomAction, setRoomAction] = createSignal<"invite" | "leave" | "settings" | null>(null);
+  const [spaceSettingsId, setSpaceSettingsId] = createSignal<string | null>(null);
+  const spaceSettingsRoom = () => rooms.find((r) => r.room_id === spaceSettingsId());
   const [view, setView] = createSignal<View>("home");
   const [settingsOpen, setSettingsOpen] = createSignal(false);
   const [storeOpen, setStoreOpen] = createSignal(false);
@@ -387,7 +389,9 @@ export default function Chat(props: {
                 active={view() === space.room_id}
                 unread={unread()}
                 muted={isMutedNow(space.room_id)}
-                onContextMenu={roomMenuHandler(space.room_id, space.name)}
+                onContextMenu={roomMenuHandler(space.room_id, space.name, undefined, () =>
+                  setSpaceSettingsId(space.room_id),
+                )}
                 spaceId={space.room_id}
                 onPointerDown={(e) => startSpaceDrag(e, space.room_id)}
                 dragging={spaceDrag()?.id === space.room_id}
@@ -542,6 +546,18 @@ export default function Chat(props: {
             onClose={() => setRoomAction(null)}
             onUpgraded={(id) => {
               setRoomAction(null);
+              openRoom(id);
+            }}
+          />
+        )}
+      </Show>
+      <Show when={spaceSettingsRoom()}>
+        {(room) => (
+          <RoomSettingsDialog
+            room={room()}
+            onClose={() => setSpaceSettingsId(null)}
+            onUpgraded={(id) => {
+              setSpaceSettingsId(null);
               openRoom(id);
             }}
           />

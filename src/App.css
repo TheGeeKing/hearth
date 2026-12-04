@@ -399,6 +399,8 @@ a { color: var(--link); }
   font-size: 14px;
 }
 .context-menu button:hover:not(:disabled) { background: var(--accent); color: #fff; }
+.context-menu button.context-menu-submenu-toggle { display: flex; justify-content: space-between; gap: 8px; }
+.context-menu-submenu { margin: 2px 0 2px 8px; padding-left: 4px; border-left: 2px solid var(--border); }
 .shield-badge { display: inline-flex; margin-left: 6px; vertical-align: middle; color: #d92d20; }
 .shield-badge.unverified { color: #e5484d; }
 .pin-badge { display: inline-flex; margin-left: 6px; vertical-align: middle; color: var(--text-muted); }
