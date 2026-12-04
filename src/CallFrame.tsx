@@ -15,10 +15,21 @@ const [problem, setProblem] = createSignal("");
 export const callRoomId = () => call()?.roomId ?? null;
 export const callProblem = problem;
 
+// Element Call needs WebRTC and a microphone API. The call frame runs in this
+// same engine, so if they are missing here, the call cannot work (some Linux
+// WebKitGTK builds ship without WebRTC).
+function canCall() {
+  return typeof window.RTCPeerConnection === "function" && !!navigator.mediaDevices?.getUserMedia;
+}
+
 export async function openCall(roomId: string, join = false) {
   if (starting()) return;
-  setStarting(true);
   setProblem("");
+  if (!canCall()) {
+    setProblem("Calls are not available with this system's WebKitGTK (no WebRTC support).");
+    return;
+  }
+  setStarting(true);
   try {
     const dark = !window.matchMedia("(prefers-color-scheme: light)").matches;
     const started = await startCall(roomId, join ? "join" : "start", dark);

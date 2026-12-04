@@ -751,7 +751,10 @@ export default function Timeline(props: {
             class="icon-button"
             classList={{ active: callRoomId() === roomId }}
             title={callProblem() || "Start or join a call"}
-            onClick={() => openCall(roomId)}
+            onClick={async () => {
+              await openCall(roomId);
+              if (callProblem()) setError(callProblem());
+            }}
           >
             <VideoIcon size={20} />
           </button>
