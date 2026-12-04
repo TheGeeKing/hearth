@@ -71,6 +71,8 @@ jobs:
           workspaces: src-tauri
           cache-on-failure: true
       - run: pnpm install --frozen-lockfile
+      # Bundled as a Tauri resource (also run by beforeBuildCommand; this fails earlier).
+      - run: pnpm fetch:call
       - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

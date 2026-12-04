@@ -49,6 +49,11 @@ pnpm install
 pnpm app:dev
 ```
 
+`pnpm app:dev` and `pnpm app:build` download the pinned [Element Call](https://github.com/element-hq/element-call)
+build into `src-tauri/element-call` first (it is bundled with the app and used for
+calls). Plain `cargo` commands in `src-tauri` need it too: run `pnpm fetch:call`
+once before `cargo clippy` or `cargo test`.
+
 ### Run CI locally
 
 The Linux leg of the `rust` job (clippy and tests) can run in Docker with

@@ -80,6 +80,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # The Tauri build script needs the frontend bundle to exist.
       - run: pnpm build
+      # ...and the Element Call build, which is bundled as a Tauri resource.
+      - run: pnpm fetch:call
       # Formatting does not depend on the OS: check it once.
       - if: runner.os == 'Windows'
         run: cargo fmt --check

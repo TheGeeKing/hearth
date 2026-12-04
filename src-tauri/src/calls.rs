@@ -53,6 +53,7 @@ fn call_dir(app: &AppHandle) -> Option<PathBuf> {
         .resource_dir()
         .ok()
         .map(|d| d.join("element-call"));
+    // Fallback for `cargo run` and other unbundled runs from a source checkout.
     let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("element-call");
     [installed, Some(dev)]
         .into_iter()

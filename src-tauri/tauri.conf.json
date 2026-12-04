@@ -4,9 +4,9 @@
   "version": "1.9.0",
   "identifier": "io.github.thegeeking.hearth",
   "build": {
-    "beforeDevCommand": "pnpm dev",
+    "beforeDevCommand": "pnpm fetch:call && pnpm dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "pnpm build",
+    "beforeBuildCommand": "pnpm fetch:call && pnpm build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -62,7 +62,10 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "createUpdaterArtifacts": true
+    "createUpdaterArtifacts": true,
+    "resources": {
+      "element-call/": "element-call/"
+    }
   },
   "plugins": {
     "updater": {
