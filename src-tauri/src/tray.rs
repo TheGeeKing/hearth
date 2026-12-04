@@ -1,6 +1,7 @@
 //! System tray icon, and keeping the app running in it when the window closes.
 //!
-//! Left-clicking the icon shows the window; the menu has "Open" and "Quit".
+//! Left-clicking the icon shows the window (not on Linux, where Tauri sends no
+//! tray click events); the menu has "Open" and "Quit" everywhere.
 //! With the `close_to_tray` setting on, closing the window only hides it, so
 //! notifications keep arriving. "Quit" in the tray menu is the way out.
 

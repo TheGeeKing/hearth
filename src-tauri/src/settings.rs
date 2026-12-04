@@ -148,7 +148,9 @@ impl Default for Settings {
             account_mutes: HashMap::new(),
             muted_rooms: HashMap::new(),
             muted_users: BTreeSet::new(),
-            close_to_tray: true,
+            // Many Linux desktops (stock GNOME) show no tray icon, so a hidden
+            // window would have no visible way back.
+            close_to_tray: !cfg!(target_os = "linux"),
             gif_provider: GifProvider::default(),
             gif_send_mode: GifSendMode::default(),
             gif_rating: GifRating::default(),

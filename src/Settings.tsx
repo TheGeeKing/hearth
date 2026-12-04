@@ -157,7 +157,7 @@ function DesktopSettings() {
           />
           <Toggle
             title="Keep running in the system tray when closed"
-            description="Closing the window hides Hearth in the tray so notifications keep arriving. Click the tray icon to reopen it, or right-click it and choose Quit to exit."
+            description="Closing the window hides Hearth in the tray so notifications keep arriving. Reopen it from the tray icon (its menu has Open Hearth and Quit). Some Linux desktops show no tray icon without an extension, so this is off by default there."
             checked={s().close_to_tray}
             onChange={(v) => change({ close_to_tray: v })}
           />
