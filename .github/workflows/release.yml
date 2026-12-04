@@ -48,6 +48,9 @@ jobs:
     strategy:
       # One platform failing must not cancel the other's upload.
       fail-fast: false
+      # Each leg reads, merges and re-uploads latest.json: run them one at a
+      # time so neither overwrites the other's platform entry.
+      max-parallel: 1
       matrix:
         include:
           - os: windows-latest
