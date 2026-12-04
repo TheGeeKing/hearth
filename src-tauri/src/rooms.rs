@@ -1209,5 +1209,16 @@ pub async fn mark_read(chat: State<'_, ChatState>, room_id: String) -> CmdResult
         .mark_as_read(ReceiptType::Read)
         .await
         .map_err(err)?;
+    // A read receipt does not move the fully-read marker, which is what the
+    // "N new messages since ..." bar is drawn from: without this it stays on
+    // the first message ever seen as unread. It also covers the case where the
+    // newest message is our own (the read receipt is then redirected to an
+    // older one and often not sent at all).
+    if let Some(latest) = timeline.latest_event_id().await {
+        timeline
+            .send_multiple_receipts(Receipts::new().fully_read_marker(latest))
+            .await
+            .map_err(err)?;
+    }
     Ok(())
 }
