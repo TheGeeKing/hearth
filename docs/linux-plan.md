@@ -177,11 +177,13 @@ WebKitGTK:
   `webview.with_webview(|w| ...)` and the `webkit2gtk` crate (add it under
   `[target.'cfg(target_os = "linux")'.dependencies]`, same version as wry's);
 - **denies** permission requests (camera, mic, screen share) unless the app
-  handles the `permission-request` signal: allow `UserMediaPermissionRequest`
-  only when the requesting frame is `ecall://localhost`, deny everything else;
-- must treat `ecall://` as a secure context for `getUserMedia`; register it
-  with `WebKitSecurityManager::register_uri_scheme_as_secure` (and
-  `..._as_cors_enabled` if fetches to it fail);
+  handles the `permission-request` signal. Implemented: allow
+  `UserMediaPermissionRequest` only while a call is running, deny it
+  otherwise. webkit2gtk 3.0 cannot tell which frame asks (and has no
+  display-capture query before WebKitGTK 2.42), but the CSP lets only the call
+  frame run anything else than the app itself;
+- must treat `ecall://` as a secure context for `getUserMedia`: nothing to do,
+  wry already registers every custom scheme as secure;
 - only has WebRTC when the distro's WebKitGTK was built with it (GStreamer
   `webrtcbin`, WebKitGTK 2.40+). Ubuntu 22.04's is not reliable.
 

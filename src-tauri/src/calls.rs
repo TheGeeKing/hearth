@@ -7,7 +7,13 @@
 //! come back as `call-to-widget` events. The frame itself has no access to any
 //! Tauri command, and the driver only grants the permissions in [`allowed`].
 
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 use matrix_sdk::{
     Client, Room,
@@ -168,6 +174,15 @@ impl CapabilitiesProvider for CallPermissions {
     }
 }
 
+/// Whether a call is running. Readable from any thread, unlike [`CallState`]:
+/// the Linux webview asks it when the call frame wants the camera or mic.
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+
+#[cfg(target_os = "linux")]
+pub fn is_active() -> bool {
+    ACTIVE.load(Ordering::Relaxed)
+}
+
 /// The call running now. One at a time.
 #[derive(Default)]
 pub struct CallState {
@@ -300,6 +315,7 @@ pub async fn start_call(
         handle,
         tasks: vec![driver_task, forward_task],
     });
+    ACTIVE.store(true, Ordering::Relaxed);
     Ok(CallStart {
         url: url.to_string(),
         origin,
@@ -345,6 +361,7 @@ pub async fn stop_call(calls: State<'_, CallState>) -> CmdResult<()> {
     if let Some(running) = calls.running.lock().await.take() {
         running.stop();
     }
+    ACTIVE.store(false, Ordering::Relaxed);
     Ok(())
 }
 

@@ -63,6 +63,11 @@ tauri-plugin-notification = "2"
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-single-instance = "2"
 
+# WebKitGTK bindings, for the call permissions and settings (linux_webview.rs).
+# Same version and feature as wry/tauri-runtime-wry, so nothing extra is compiled.
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = { version = "3", features = ["v2_40"] }
+
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
 windows-core = "0.62"

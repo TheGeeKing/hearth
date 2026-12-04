@@ -7,6 +7,8 @@ mod diff;
 mod gifs;
 mod key_backup;
 mod knocking;
+#[cfg(target_os = "linux")]
+mod linux_webview;
 mod live_location;
 mod locations;
 mod maths;
@@ -65,6 +67,8 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             tray::init(app.handle())?;
+            #[cfg(target_os = "linux")]
+            linux_webview::init(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
