@@ -356,7 +356,8 @@ function PollCard(props: { poll: Poll; eventId: string | null; isOwn: boolean; a
   );
 }
 
-const MAX_READ_AVATARS = 5;
+/** Circles in the stack: it must fit the message's right-hand padding. */
+const MAX_READ_AVATARS = 3;
 
 /** "Ana", "Ana and Bob", "Ana, Bob and 3 others". */
 function readBySummary(ids: string[]): string {
@@ -418,9 +419,11 @@ function ReadBy(props: { roomId: string; ids: string[] }) {
           when={prefs().readByStyle === "avatars"}
           fallback={<span class="muted small">Seen by {readBySummary(props.ids)}</span>}
         >
-          <For each={props.ids.slice(0, MAX_READ_AVATARS)}>{(id) => <ReadByAvatar userId={id} />}</For>
+          <For each={props.ids.slice(0, props.ids.length > MAX_READ_AVATARS ? MAX_READ_AVATARS - 1 : MAX_READ_AVATARS)}>
+            {(id) => <ReadByAvatar userId={id} />}
+          </For>
           <Show when={props.ids.length > MAX_READ_AVATARS}>
-            <span class="read-by-more">+{props.ids.length - MAX_READ_AVATARS}</span>
+            <span class="avatar read-by-avatar read-by-more">+{props.ids.length - (MAX_READ_AVATARS - 1)}</span>
           </Show>
         </Show>
       </button>
