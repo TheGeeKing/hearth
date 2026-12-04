@@ -1485,7 +1485,7 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
   padding: 8px;
   overflow-x: auto;
   white-space: pre;
-  font: 13px/1.4 ui-monospace, "Cascadia Code", Consolas, monospace;
+  font: 13px/1.4 ui-monospace, "Cascadia Code", Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace;
 }
 .hljs-comment, .hljs-quote { color: var(--text-muted); font-style: italic; }
 .hljs-string, .hljs-regexp, .hljs-addition { color: #7ec27e; }
@@ -1540,7 +1540,7 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 .formatted h1 { font-size: 1.4em; } .formatted h2 { font-size: 1.25em; } .formatted h3 { font-size: 1.1em; }
 .formatted h4, .formatted h5, .formatted h6 { font-size: 1em; }
 .formatted blockquote { padding-left: 0.75em; border-left: 3px solid var(--border, rgb(128 128 128 / 0.4)); color: var(--text-muted, inherit); }
-.formatted code { font-family: var(--mono, ui-monospace, Consolas, monospace); font-size: 0.9em; padding: 0.05em 0.3em; border-radius: 3px; background: rgb(128 128 128 / 0.18); }
+.formatted code { font-family: var(--mono, ui-monospace, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace); font-size: 0.9em; padding: 0.05em 0.3em; border-radius: 3px; background: rgb(128 128 128 / 0.18); }
 .formatted pre { padding: 0.6em 0.8em; border-radius: 6px; background: rgb(128 128 128 / 0.14); overflow-x: auto; white-space: pre; }
 .formatted pre code { padding: 0; background: none; }
 .formatted table { border-collapse: collapse; }
@@ -1628,7 +1628,7 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 .alias-actions { margin-left: auto; display: flex; gap: 10px; flex-shrink: 0; }
 .room-aliases .row { align-items: center; }
 
-.event-source { max-height: 55vh; max-width: min(80vw, 720px); overflow: auto; margin: 8px 0; padding: 12px; border-radius: 8px; background: var(--sidebar); font-family: ui-monospace, Consolas, monospace; font-size: 0.82em; white-space: pre-wrap; word-break: break-all; user-select: text; }
+.event-source { max-height: 55vh; max-width: min(80vw, 720px); overflow: auto; margin: 8px 0; padding: 12px; border-radius: 8px; background: var(--sidebar); font-family: ui-monospace, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace; font-size: 0.82em; white-space: pre-wrap; word-break: break-all; user-select: text; }
 
 .formatted .spoiler[data-reason]::before { content: "(" attr(data-reason) ") "; color: var(--text-muted); }
 .formatted .spoiler:not(.revealed) { cursor: pointer; border-radius: 4px; background: var(--text-muted); color: transparent; user-select: none; }
