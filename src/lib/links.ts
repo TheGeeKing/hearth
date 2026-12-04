@@ -1,23 +1,28 @@
 /** Finding links in text a sender typed: with a scheme, with `www.`, or a bare domain. */
 
+import { TLDS } from "./tlds";
+
 /**
- * Top-level domains a bare `name.tld` is accepted for. A short allowlist, not
- * the whole IANA list: that is what keeps `main.rs`, `setup.py` or `notes.md`
- * from becoming links. Links with a scheme or `www.` are not checked against it.
+ * TLDs a bare `name.tld` is NOT linked for, because the same text is far more
+ * often a file name or similar. They still link with a scheme or `www.`.
+ * Remove an entry to start linking that TLD.
  */
-const TLDS = new Set(
-  (
-    // Generic
-    "com org net edu gov mil int info biz name pro mobi app dev page io ai co xyz online site " +
-    "tech store shop blog cloud live news life world today space website link click email " +
-    "social media chat group team wiki zone city codes tools systems network digital studio " +
-    "design art agency club fun game games money bank fyi gg tv me ws " +
-    // Country codes in common use (those that are also file extensions are left out)
-    "us uk ca au nz ie de fr es it pt nl be ch at se no dk fi is pl cz sk hu ro bg gr tr ru ua " +
-    "by lt lv ee si hr ba mk al jp cn kr tw hk sg in id my th vn ph pk bd lk ir il ae sa qa " +
-    "eg za ng ke gh ma dz tn br ar cl pe ve uy mx co cu do pa cr gt eu la to fm ly sc gl cx"
-  ).split(" "),
-);
+export const EXCLUDED_TLDS: ReadonlySet<string> = new Set([
+  "cc", // C++ source
+  "java", // Java source
+  "map", // source maps
+  "md", // Markdown
+  "ml", // OCaml source
+  "mov", // QuickTime video
+  "pl", // Perl source
+  "pm", // Perl module
+  "ps", // PostScript
+  "py", // Python source
+  "rs", // Rust source
+  "sh", // shell script
+  "so", // shared library
+  "zip", // archive
+]);
 
 const SCHEME = String.raw`https?:\/\/[^\s<>"]+`;
 const WWW = String.raw`(?<![\w.@/-])www\.[^\s<>"]+`;
@@ -33,6 +38,11 @@ export function hrefOf(url: string): string {
 function tldOf(url: string): string {
   const host = url.split(/[/?#:]/, 1)[0];
   return host.slice(host.lastIndexOf(".") + 1).toLowerCase();
+}
+
+/** Whether a bare domain ending in this TLD is linked. */
+function isLinkableTld(tld: string): boolean {
+  return TLDS.has(tld) && !EXCLUDED_TLDS.has(tld);
 }
 
 /** Split plain text into text and links, leaving trailing punctuation out of the link. */
@@ -53,7 +63,7 @@ export function splitLinks(text: string): (string | { url: string })[] {
       if (url.length <= "https://".length) continue;
     } else if (/^www\./i.test(url)) {
       if (url.length <= "www.x".length) continue;
-    } else if (!TLDS.has(tldOf(url))) {
+    } else if (!isLinkableTld(tldOf(url))) {
       continue;
     }
     if (m.index > last) out.push(text.slice(last, m.index));
