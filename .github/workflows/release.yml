@@ -2,8 +2,9 @@ name: Release
 
 # release-please keeps a "release PR" open on main, driven by Conventional
 # Commits. Merging it bumps the version and tags vX.Y.Z with a DRAFT release;
-# the build job attaches the signed installer and latest.json, and only then
-# is the release published, so the update feed is never half-uploaded.
+# each build leg (Windows, Linux) attaches its signed packages and merges its
+# platform into latest.json, and only then is the release published, so the
+# update feed is never half-uploaded.
 #
 # Setup: add a RELEASE_PLEASE_TOKEN secret (a fine-grained PAT with Contents
 # and Pull requests read/write on this repo). Pull requests opened with the
@@ -44,7 +45,19 @@ jobs:
   build:
     needs: release-please
     if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.release-please.outputs.release_created == 'true') }}
-    runs-on: windows-latest
+    strategy:
+      # One platform failing must not cancel the other's upload.
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            args: --bundles nsis -- --config .cargo/release.toml
+          # ubuntu-latest sets the glibc floor for the AppImage and the .deb:
+          # distros older than the runner image may not be able to run them.
+          # .cargo/release.toml only affects the Windows target.
+          - os: ubuntu-latest
+            args: --bundles deb,rpm,appimage -- --config .cargo/release.toml
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: write
     timeout-minutes: 90
@@ -58,6 +71,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ env.TAG }}
+      # Same list as the `rust` job in ci.yml, plus what the AppImage bundler
+      # needs (`file`, `xdg-utils`). The rpm bundler is pure Rust.
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev pkg-config build-essential file xdg-utils
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
@@ -83,7 +102,7 @@ jobs:
           releaseDraft: true
           uploadUpdaterJson: true
           updaterJsonPreferNsis: true
-          args: --bundles nsis -- --config .cargo/release.toml
+          args: ${{ matrix.args }}
 
   publish:
     # release-please is listed too: `needs.release-please.outputs` (the tag
