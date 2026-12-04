@@ -135,6 +135,7 @@ fn with_dot(base: &Image<'_>) -> Image<'static> {
 }
 
 /// 3x5 digit glyphs, one row per entry, the low three bits being the pixels.
+#[cfg(windows)]
 const DIGITS: [[u8; 5]; 10] = [
     [0b111, 0b101, 0b101, 0b101, 0b111],
     [0b010, 0b110, 0b010, 0b010, 0b111],
