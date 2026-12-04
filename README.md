@@ -48,3 +48,16 @@ Requires [Node.js](https://nodejs.org), [pnpm](https://pnpm.io) and the
 pnpm install
 pnpm app:dev
 ```
+
+### Run CI locally
+
+The Linux leg of the `rust` job (clippy and tests) can run in Docker with
+[act](https://github.com/nektos/act). Docker must be running; the first run
+pulls a large image and builds everything, later runs reuse the container.
+
+```sh
+act -j rust --matrix os:ubuntu-latest --reuse
+```
+
+The image and architecture are set in `.actrc`. The Windows leg cannot run
+under act.

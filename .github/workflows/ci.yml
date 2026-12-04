@@ -48,9 +48,19 @@ jobs:
       - run: pnpm build
 
   rust:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # System libraries for Tauri (WebKitGTK, tray) and keyring's Secret
+      # Service backend (libdbus).
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev pkg-config build-essential
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
@@ -70,7 +80,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # The Tauri build script needs the frontend bundle to exist.
       - run: pnpm build
-      - run: cargo fmt --check
+      # Formatting does not depend on the OS: check it once.
+      - if: runner.os == 'Windows'
+        run: cargo fmt --check
         working-directory: src-tauri
       - run: cargo clippy --all-targets -- -D warnings
         working-directory: src-tauri
