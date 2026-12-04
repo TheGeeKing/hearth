@@ -702,6 +702,7 @@ mod tests {
     fn memory_probe() {
         use std::time::Instant;
 
+        #[cfg(windows)]
         fn rss_mb() -> f64 {
             let out = std::process::Command::new("powershell")
                 .args([
@@ -716,6 +717,26 @@ mod tests {
                 .parse::<f64>()
                 .unwrap_or(0.0)
                 / 1_048_576.0
+        }
+
+        // VmRSS is in kB.
+        #[cfg(target_os = "linux")]
+        fn rss_mb() -> f64 {
+            std::fs::read_to_string("/proc/self/status")
+                .ok()
+                .and_then(|s| {
+                    s.lines()
+                        .find_map(|l| l.strip_prefix("VmRSS:"))
+                        .and_then(|v| v.split_whitespace().next()?.parse::<f64>().ok())
+                })
+                .unwrap_or(0.0)
+                / 1024.0
+        }
+
+        // No probe on other platforms.
+        #[cfg(not(any(windows, target_os = "linux")))]
+        fn rss_mb() -> f64 {
+            0.0
         }
 
         let n: usize = std::env::var("HEARTH_PROBE_N")
