@@ -1,5 +1,6 @@
 // Auto-update: checks the GitHub release feed and installs a signed update.
 import { createSignal } from "solid-js";
+import { invoke } from "@tauri-apps/api/core";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 
@@ -8,11 +9,16 @@ export type UpdateState =
   | { kind: "checking" }
   | { kind: "up-to-date" }
   | { kind: "available"; update: Update }
+  // A new version exists but this install (a .deb or .rpm) is updated by the package manager.
+  | { kind: "manual"; version: string }
   | { kind: "installing"; percent: number | null }
   | { kind: "error"; message: string };
 
 const [state, setState] = createSignal<UpdateState>({ kind: "idle" });
 export const updateState = state;
+
+/** Where releases are published, for installs that update through a package manager. */
+export const RELEASES_URL = "https://github.com/TheGeeKing/hearth/releases/latest";
 
 /** Looks for a newer release. `quiet` hides "up to date" and error results. */
 export async function checkForUpdate(quiet = false): Promise<void> {
@@ -21,7 +27,13 @@ export async function checkForUpdate(quiet = false): Promise<void> {
   setState({ kind: "checking" });
   try {
     const update = await check();
-    setState(update ? { kind: "available", update } : { kind: quiet ? "idle" : "up-to-date" });
+    if (!update) {
+      setState({ kind: quiet ? "idle" : "up-to-date" });
+    } else if (await invoke<boolean>("can_self_update")) {
+      setState({ kind: "available", update });
+    } else {
+      setState({ kind: "manual", version: update.version });
+    }
   } catch (e) {
     setState(quiet ? { kind: "idle" } : { kind: "error", message: String(e) });
   }

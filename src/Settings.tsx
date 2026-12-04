@@ -20,7 +20,7 @@ import { Toggle, useAction } from "./ui";
 import PushSettingsPanel from "./PushSettings";
 import SessionsSettings from "./SessionsSettings";
 import EncryptionSettings from "./EncryptionSettings";
-import { checkForUpdate, installUpdate, updateState } from "./lib/updater";
+import { checkForUpdate, installUpdate, RELEASES_URL, updateState } from "./lib/updater";
 import { getVersion } from "@tauri-apps/api/app";
 
 const PROVIDERS: { id: GifProvider; name: string; signup: string; note: string }[] = [
@@ -293,6 +293,15 @@ function AboutSettings() {
       </Show>
       <Show when={state().kind === "available"}>
         <p class="muted small">A new version is available.</p>
+      </Show>
+      <Show when={state().kind === "manual"}>
+        <p class="muted small">
+          A new version is available. Update it with your package manager, or see the{" "}
+          <button type="button" class="link" onClick={() => openUrl(RELEASES_URL).catch(() => {})}>
+            release page
+          </button>
+          .
+        </p>
       </Show>
       <Show when={(state() as { message?: string }).message}>
         <p class="error small">Could not check for updates: {(state() as { message?: string }).message}</p>

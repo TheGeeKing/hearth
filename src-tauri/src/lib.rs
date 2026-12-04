@@ -32,6 +32,7 @@ mod spoilers;
 mod stickers;
 mod timeline_view;
 mod tray;
+mod updates;
 mod vault;
 mod webview_memory;
 
@@ -204,6 +205,7 @@ pub fn run() {
             settings::get_muted_users,
             settings::set_user_muted,
             tray::set_tray_unread,
+            updates::can_self_update,
             gifs::search_gifs,
             gifs::send_gif,
             stickers::sticker_packs,
