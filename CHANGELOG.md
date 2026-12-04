@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.9.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.8.0...hearth-v1.9.0) (2026-12-04)
+
+
+### Features
+
+* **links:** use the full IANA TLD list with a separate exclusion list ([399fea4](https://github.com/TheGeeKing/hearth/commit/399fea463c4afd2fd27bc59c80325a2812ff7323))
+* **spaces:** add space settings and a mute submenu to the right-click menu ([f7bfe5a](https://github.com/TheGeeKing/hearth/commit/f7bfe5a8965b71e69226b54e60645d728e47dd50))
+* **timeline:** link bare URLs, www. links and domains with a known TLD ([0ca906a](https://github.com/TheGeeKing/hearth/commit/0ca906ac1744445b0db391c2f5ecf35be64912e1))
+* **timeline:** show who has read a message as a stack of avatars ([6ac8df3](https://github.com/TheGeeKing/hearth/commit/6ac8df345536b7a552dca94ac05befad01bb3e0b))
+
+
+### Bug Fixes
+
+* **timeline:** keep the seen-by avatars out of the message flow ([a3ded23](https://github.com/TheGeeKing/hearth/commit/a3ded2308a1e578491679ebb53c60622e0f981e6))
+* **unread:** move the fully-read marker when marking a room as read ([ac52a12](https://github.com/TheGeeKing/hearth/commit/ac52a12d119146daaf5d03f04cbf837d221b226b))
+
 ## [1.8.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.7.0...hearth-v1.8.0) (2026-12-03)
 
 
