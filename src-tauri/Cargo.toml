@@ -70,7 +70,7 @@ webkit2gtk = { version = "3", features = ["v2_40"] }
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
-windows-core = "0.62"
+windows-core = "0.100"
 
 
 # Dev builds: no optimization, and just enough debug info for backtraces,
