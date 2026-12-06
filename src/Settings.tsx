@@ -227,7 +227,7 @@ function GifSettings() {
 
           <fieldset class="settings-field">
             <legend>How GIFs are sent</legend>
-            <label class="radio">
+            <label class="radio-option">
               <input
                 type="radio"
                 name="send-mode"
@@ -242,7 +242,7 @@ function GifSettings() {
                 </span>
               </span>
             </label>
-            <label class="radio">
+            <label class="radio-option">
               <input
                 type="radio"
                 name="send-mode"

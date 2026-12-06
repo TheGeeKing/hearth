@@ -1185,8 +1185,8 @@ audio { display: block; margin: 0.2rem 0; }
 .settings-field select { font: inherit; padding: 0.35em 0.5em; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
 fieldset.settings-field { display: block; border: none; padding: 0; }
 fieldset.settings-field legend { padding: 0; margin-bottom: 0.4rem; }
-.radio { display: flex; gap: 0.5rem; align-items: flex-start; margin: 0.35rem 0; }
-.radio input { margin-top: 0.3em; }
+.radio-option { display: flex; gap: 0.5rem; align-items: flex-start; margin: 0.35rem 0; }
+.radio-option input { margin-top: 0.3em; }
 
 /* --- Pack store ------------------------------------------------------ */
 
