@@ -216,12 +216,19 @@ function ranked(usage: Usage): string[] {
  * is short.
  */
 export function frequentEmoji(count: number): string[] {
-  const list = ranked(loadUsage());
-  for (const e of DEFAULT_FREQUENT) {
+  // The same emoji can be stored with and without the U+FE0F variation
+  // selector (they render identically), so compare without it.
+  const norm = (e: string) => e.replace(/️/g, "");
+  const seen = new Set<string>();
+  const list: string[] = [];
+  for (const e of [...ranked(loadUsage()), ...DEFAULT_FREQUENT]) {
     if (list.length >= count) break;
-    if (!list.includes(e)) list.push(e);
+    const k = norm(e);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    list.push(e);
   }
-  return list.slice(0, count);
+  return list;
 }
 
 /** Count one use of an emoji (sent from the picker or as a reaction). */
