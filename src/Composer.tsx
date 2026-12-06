@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import {
   editMessage,
   listRoomMembers,
@@ -10,6 +10,7 @@ import {
   type RoomMember,
 } from "./lib/api";
 import { prefs } from "./lib/prefs";
+import { loadDraft, saveDraft } from "./lib/drafts";
 import { avatarColor, initials } from "./lib/format";
 import {
   finalizeMentions,
@@ -61,7 +62,7 @@ export default function Composer(props: {
   onOpenSettings: () => void;
   onOpenStore: () => void;
 }) {
-  const [text, setText] = createSignal("");
+  const [text, setText] = createSignal(untrack(() => loadDraft(props.roomId, props.threadId)));
   const [panelOpen, setPanelOpen] = createSignal(false);
   const [pollOpen, setPollOpen] = createSignal(false);
   const [locationOpen, setLocationOpen] = createSignal(false);
@@ -90,11 +91,27 @@ export default function Composer(props: {
       () => props.editing,
       (editing, previous) => {
         if (editing) setText(editing.content.body);
-        else if (previous) setText("");
+        else if (previous) setText(loadDraft(props.roomId, props.threadId));
         input.focus();
       },
       { defer: true },
     ),
+  );
+  // Another room or thread: show its unsent text, if any.
+  createEffect(
+    on(
+      () => [props.roomId, props.threadId],
+      () => {
+        if (!props.editing) setText(loadDraft(props.roomId, props.threadId));
+      },
+      { defer: true },
+    ),
+  );
+  // Keep what is typed so it survives leaving the room.
+  createEffect(
+    on(text, (t) => {
+      if (!props.editing) saveDraft(props.roomId, props.threadId, t);
+    }),
   );
   createEffect(on(() => props.replyTo, () => input.focus(), { defer: true }));
 
