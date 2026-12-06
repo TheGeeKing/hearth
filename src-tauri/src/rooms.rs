@@ -84,6 +84,11 @@ pub struct ChatState {
     sync: Mutex<Option<SyncHandle>>,
     open: Mutex<Option<OpenRoom>>,
     thread: Mutex<Option<OpenThread>>,
+    /// Held while a room is being opened, so quick room switches run one
+    /// after the other instead of interleaving.
+    open_gate: Mutex<()>,
+    /// The room the UI asked for last.
+    wanted: std::sync::Mutex<Option<OwnedRoomId>>,
 }
 
 impl ChatState {
@@ -478,10 +483,30 @@ async fn current_client(auth: &AppState) -> CmdResult<matrix_sdk::Client> {
 
 /// Timeline of the open room, if it is `room_id`.
 async fn open_timeline(chat: &ChatState, room_id: &str) -> CmdResult<Arc<Timeline>> {
-    match chat.open.lock().await.as_ref() {
-        Some(open) if open.room_id.as_str() == room_id => Ok(open.timeline.clone()),
-        _ => Err("This room is not open".into()),
+    let find = || async {
+        match chat.open.lock().await.as_ref() {
+            Some(open) if open.room_id.as_str() == room_id => Some(open.timeline.clone()),
+            _ => None,
+        }
+    };
+    if let Some(timeline) = find().await {
+        return Ok(timeline);
     }
+    // The room was just asked for and is still opening: wait for that to
+    // finish rather than failing a command sent right after a quick switch.
+    let wanted = chat
+        .wanted
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|w| w.as_str() == room_id);
+    if wanted {
+        let _gate = chat.open_gate.lock().await;
+        if let Some(timeline) = find().await {
+            return Ok(timeline);
+        }
+    }
+    Err("This room is not open".into())
 }
 
 /// Start syncing (if needed) and (re)send the full room list to the UI.
@@ -528,6 +553,12 @@ pub async fn open_room(
 ) -> CmdResult<()> {
     let client = current_client(&auth).await?;
     let room_id = RoomId::parse(&room_id).map_err(err)?;
+    *chat.wanted.lock().unwrap() = Some(room_id.clone());
+    let _gate = chat.open_gate.lock().await;
+    // The user already moved on to another room while this call waited.
+    if chat.wanted.lock().unwrap().as_ref() != Some(&room_id) {
+        return Ok(());
+    }
     // A room created or joined a moment ago may not have reached the client
     // store yet: give sync a few seconds to deliver it.
     let mut room = client.get_room(&room_id);
