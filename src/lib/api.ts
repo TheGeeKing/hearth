@@ -134,6 +134,8 @@ export type TimelineItem =
         media: Media | null;
         /** State events: the phrase of `body` that links to a message. */
         link: { text: string; event_id: string } | null;
+        /** State events: the user named at the start of `body`. */
+        subject: { text: string; user_id: string } | null;
         /** Sanitized HTML of the sender's formatted body, when it has one. */
         html: string | null;
         /** Set for polls (`body` is the question). */

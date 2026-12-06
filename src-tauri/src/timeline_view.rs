@@ -66,6 +66,8 @@ pub struct ContentView {
     media: Option<MediaView>,
     /// A phrase of `body` that links to a message (state events only).
     link: Option<MessageLink>,
+    /// The person a state event is about, named at the start of `body`.
+    subject: Option<UserLink>,
     /// The sender's formatted (HTML) body, already sanitized. Text, notice
     /// and emote messages only, and only when they carry one.
     html: Option<String>,
@@ -84,6 +86,13 @@ pub struct MessageLink {
     event_id: String,
 }
 
+/// `text`, at the start of the body, names the user `user_id`.
+#[derive(Serialize)]
+pub struct UserLink {
+    text: String,
+    user_id: String,
+}
+
 impl ContentView {
     fn new(kind: &'static str, body: impl Into<String>) -> Self {
         Self {
@@ -91,6 +100,7 @@ impl ContentView {
             body: body.into(),
             media: None,
             link: None,
+            subject: None,
             html: None,
             poll: None,
             location: None,
@@ -449,6 +459,12 @@ fn event_view(id: String, ev: &EventTimelineItem, own_user_id: &UserId) -> Timel
         }
         TimelineItemContent::ProfileChange(change) => {
             content = ContentView::new("state", profile_change_text(change, &actor_name(ev)));
+        }
+        TimelineItemContent::MembershipChange(change) => {
+            content.subject = Some(UserLink {
+                text: membership_who(change),
+                user_id: change.user_id().to_string(),
+            });
         }
         _ => {}
     }
@@ -950,6 +966,7 @@ fn message_view(msgtype: &MessageType, body: &str) -> ContentView {
                     info.and_then(|i| Some((u(i.width)?, u(i.height)?))),
                 )),
                 link: None,
+                subject: None,
                 html: None,
                 poll: None,
                 location: None,
@@ -970,6 +987,7 @@ fn message_view(msgtype: &MessageType, body: &str) -> ContentView {
                     info.and_then(|i| Some((u(i.width)?, u(i.height)?))),
                 )),
                 link: None,
+                subject: None,
                 html: None,
                 poll: None,
                 location: None,
@@ -990,6 +1008,7 @@ fn message_view(msgtype: &MessageType, body: &str) -> ContentView {
                     None,
                 )),
                 link: None,
+                subject: None,
                 html: None,
                 poll: None,
                 location: None,
@@ -1010,6 +1029,7 @@ fn message_view(msgtype: &MessageType, body: &str) -> ContentView {
                     None,
                 )),
                 link: None,
+                subject: None,
                 html: None,
                 poll: None,
                 location: None,
@@ -1044,6 +1064,7 @@ pub fn content_view(content: &TimelineItemContent) -> (ContentView, bool) {
                             .map(|(w, h)| (w.into(), h.into())),
                     )),
                     link: None,
+                    subject: None,
                     html: None,
                     poll: None,
                     location: None,
@@ -1089,10 +1110,14 @@ pub fn content_view(content: &TimelineItemContent) -> (ContentView, bool) {
     (view, false)
 }
 
-fn membership_text(change: &RoomMembershipChange) -> String {
-    let who = change
+fn membership_who(change: &RoomMembershipChange) -> String {
+    change
         .display_name()
-        .unwrap_or_else(|| change.user_id().to_string());
+        .unwrap_or_else(|| change.user_id().to_string())
+}
+
+fn membership_text(change: &RoomMembershipChange) -> String {
+    let who = membership_who(change);
     let what = match change.change() {
         Some(MembershipChange::Joined | MembershipChange::InvitationAccepted) => "joined the room",
         Some(MembershipChange::Left) => "left the room",

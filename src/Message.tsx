@@ -791,7 +791,15 @@ function ReplyQuote(props: {
 }
 
 /** A room event shown as a line of text; a phrase of it may link to a message. */
-function StateEvent(props: { content: EventItem["content"]; onJump: (eventId: string) => void }) {
+function StateEvent(props: {
+  content: EventItem["content"];
+  onJump: (eventId: string) => void;
+  onOpenProfile: (userId: string, anchor: Element) => void;
+}) {
+  const who = () => {
+    const { body, subject } = props.content;
+    return subject && body.startsWith(subject.text) ? subject : null;
+  };
   const parts = () => {
     const { body, link } = props.content;
     const at = link ? body.indexOf(link.text) : -1;
@@ -800,6 +808,17 @@ function StateEvent(props: { content: EventItem["content"]; onJump: (eventId: st
   };
   return (
     <div class="state-event">
+      <Show when={who()}>
+        {(s) => (
+          <>
+            <button class="user-link" title={s().user_id} onClick={(e) => props.onOpenProfile(s().user_id, e.currentTarget)}>
+              {s().text}
+            </button>
+            {props.content.body.slice(s().text.length)}
+          </>
+        )}
+      </Show>
+      <Show when={!who()}>
       <Show when={parts()} fallback={props.content.body}>
         {(p) => (
           <>
@@ -810,6 +829,7 @@ function StateEvent(props: { content: EventItem["content"]; onJump: (eventId: st
             {p().after}
           </>
         )}
+      </Show>
       </Show>
     </div>
   );
@@ -918,7 +938,7 @@ export default function Message(props: {
   return (
     <Show
       when={kind() !== "state"}
-      fallback={<StateEvent content={ev().content} onJump={props.actions.onJumpToEvent} />}
+      fallback={<StateEvent content={ev().content} onJump={props.actions.onJumpToEvent} onOpenProfile={props.actions.onOpenProfile} />}
     >
       <article
         class="message"
