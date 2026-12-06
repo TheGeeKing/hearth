@@ -800,26 +800,29 @@ function StateEvent(props: {
     const { body, subject } = props.content;
     return subject && body.startsWith(subject.text) ? subject : null;
   };
-  const parts = () => {
+  // The sentence after the person's name, with its message link if any.
+  const rest = () => {
     const { body, link } = props.content;
-    const at = link ? body.indexOf(link.text) : -1;
+    const s = who();
+    const text = s ? body.slice(s.text.length) : body;
+    const at = link ? text.indexOf(link.text) : -1;
     if (!link || at < 0) return null;
-    return { before: body.slice(0, at), link, after: body.slice(at + link.text.length) };
+    return { before: text.slice(0, at), link, after: text.slice(at + link.text.length) };
+  };
+  const plainRest = () => {
+    const s = who();
+    return s ? props.content.body.slice(s.text.length) : props.content.body;
   };
   return (
     <div class="state-event">
       <Show when={who()}>
         {(s) => (
-          <>
-            <button class="user-link" title={s().user_id} onClick={(e) => props.onOpenProfile(s().user_id, e.currentTarget)}>
-              {s().text}
-            </button>
-            {props.content.body.slice(s().text.length)}
-          </>
+          <button class="user-link" title={s().user_id} onClick={(e) => props.onOpenProfile(s().user_id, e.currentTarget)}>
+            {s().text}
+          </button>
         )}
       </Show>
-      <Show when={!who()}>
-      <Show when={parts()} fallback={props.content.body}>
+      <Show when={rest()} fallback={plainRest()}>
         {(p) => (
           <>
             {p().before}
@@ -829,7 +832,6 @@ function StateEvent(props: {
             {p().after}
           </>
         )}
-      </Show>
       </Show>
     </div>
   );

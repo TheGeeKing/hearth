@@ -448,6 +448,11 @@ fn event_view(id: String, ev: &EventTimelineItem, own_user_id: &UserId) -> Timel
     match ev.content() {
         TimelineItemContent::OtherState(state) => {
             let actor = actor_name(ev);
+            // The sentence starts with whoever made the change: make it a link.
+            let by = Some(UserLink {
+                text: actor.clone(),
+                user_id: ev.sender().to_string(),
+            });
             if let Some(text) = rank_change_text(state.content(), &actor) {
                 content = ContentView::new("state", text);
             } else if let Some((text, link)) = pin_change_text(state.content(), &actor) {
@@ -456,9 +461,15 @@ fn event_view(id: String, ev: &EventTimelineItem, own_user_id: &UserId) -> Timel
             } else {
                 content = ContentView::new("state", other_state_text(state.content(), &actor));
             }
+            content.subject = by;
         }
         TimelineItemContent::ProfileChange(change) => {
-            content = ContentView::new("state", profile_change_text(change, &actor_name(ev)));
+            let actor = actor_name(ev);
+            content = ContentView::new("state", profile_change_text(change, &actor));
+            content.subject = Some(UserLink {
+                text: actor,
+                user_id: ev.sender().to_string(),
+            });
         }
         TimelineItemContent::MembershipChange(change) => {
             content.subject = Some(UserLink {
