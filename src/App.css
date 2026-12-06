@@ -1402,6 +1402,11 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
   font-size: 0.9em;
 }
 .thread-chip:hover:not(:disabled) { background: var(--raised); border-color: var(--hover-strong); }
+.thread-chip > svg,
+.thread-chip > strong {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
 .thread-chip-latest {
   min-width: 0;
   overflow: hidden;
