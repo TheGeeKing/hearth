@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.11.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.10.0...hearth-v1.11.0) (2026-12-06)
+
+
+### Features
+
+* **members:** add a member list panel to the room header ([193882a](https://github.com/TheGeeKing/hearth/commit/193882aa44c4d07b378b7bbd4bb72660a0207fe5))
+* **timeline:** open the profile of the user named in membership events ([a20007c](https://github.com/TheGeeKing/hearth/commit/a20007c6155d458b1f88f4c7ae61879d0ccca0d2))
+
+
+### Bug Fixes
+
+* **emoji:** dedupe quick reactions that differ only by variation selector ([ade8e79](https://github.com/TheGeeKing/hearth/commit/ade8e79623422222941824849fb54ac18d443477))
+* **settings:** name moderator and admin ranks for members who can't edit ([36779f3](https://github.com/TheGeeKing/hearth/commit/36779f396db364edc553dd56d5480cf5806c80fc))
+* **settings:** show added and removed keywords right away ([13e55c5](https://github.com/TheGeeKing/hearth/commit/13e55c58e787a9de011a45586351a7ba85c96155))
+* **settings:** space out the notification rule rows ([4aabc7d](https://github.com/TheGeeKing/hearth/commit/4aabc7d05bf563c0134ee9cc6c289d2168cc7270))
+* **settings:** stop the GIF send mode options from collapsing ([21704c6](https://github.com/TheGeeKing/hearth/commit/21704c64dbe00150f4118ab56364583350cf221e))
+* **thread:** keep the thread chip icon and count from shrinking ([f9dafde](https://github.com/TheGeeKing/hearth/commit/f9dafdefc0d9b0008cba3082fa71c885ad1a962a))
+
 ## [1.10.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.9.0...hearth-v1.10.0) (2026-12-04)
 
 
