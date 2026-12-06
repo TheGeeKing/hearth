@@ -37,8 +37,9 @@ import { FloatingEmojiPicker } from "./Pickers";
 import { rememberEmoji } from "./lib/emoji";
 import { hasKnownName, openProfile, rememberNames, roomName } from "./lib/people";
 import { useAction } from "./ui";
-import { ArrowDownIcon, AtIcon, GearIcon, HashIcon, LogOutIcon, PinIcon, SearchIcon, UserPlusIcon, VideoIcon } from "./icons";
+import { ArrowDownIcon, AtIcon, GearIcon, HashIcon, LogOutIcon, PinIcon, SearchIcon, UsersIcon, UserPlusIcon, VideoIcon } from "./icons";
 import { callProblem, callRoomId, openCall } from "./CallFrame";
+import MembersPanel from "./MembersPanel";
 import PinnedPanel from "./PinnedPanel";
 import SearchPanel from "./SearchPanel";
 import { takeJump } from "./lib/jump";
@@ -107,11 +108,13 @@ export default function Timeline(props: {
   const [showPins, setShowPins] = createSignal(false);
   // One side panel at a time.
   const [showSearch, setShowSearch] = createSignal(false);
+  const [showMembers, setShowMembers] = createSignal(false);
   const setThreadId = (id: string | null) => {
     setThreadIdRaw(id);
     if (id) {
       setShowPins(false);
       setShowSearch(false);
+      setShowMembers(false);
     }
   };
   const [replyTo, setReplyTo] = createSignal<EventItem | null>(null);
@@ -525,6 +528,7 @@ export default function Timeline(props: {
     setShowSearch(open);
     if (open) {
       setShowPins(false);
+      setShowMembers(false);
       setThreadIdRaw(null);
     }
   }
@@ -615,6 +619,7 @@ export default function Timeline(props: {
       e.preventDefault();
       setShowSearch(true);
       setShowPins(false);
+      setShowMembers(false);
       setThreadIdRaw(null);
     }
   };
@@ -775,10 +780,26 @@ export default function Timeline(props: {
               if (showPins()) {
                 setThreadIdRaw(null);
                 setShowSearch(false);
+                setShowMembers(false);
               }
             }}
           >
             <PinIcon size={20} />
+          </button>
+          <button
+            class="icon-button"
+            classList={{ active: showMembers() }}
+            title="Member list"
+            onClick={() => {
+              setShowMembers(!showMembers());
+              if (showMembers()) {
+                setThreadIdRaw(null);
+                setShowSearch(false);
+                setShowPins(false);
+              }
+            }}
+          >
+            <UsersIcon size={20} />
           </button>
           <Show when={!props.room.is_dm}>
             <button class="icon-button" title="Room settings" onClick={props.onRoomSettings}>
@@ -957,6 +978,13 @@ export default function Timeline(props: {
         roomName={name()}
         onOpen={(hit) => (hit.room_id === roomId ? goToMessage(hit.event_id) : props.onOpenMessage(hit.room_id, hit.event_id))}
         onClose={() => setShowSearch(false)}
+      />
+    </Show>
+    <Show when={showMembers()}>
+      <MembersPanel
+        roomId={roomId}
+        onOpenProfile={(userId, anchor) => openProfile(userId, anchor, roomId)}
+        onClose={() => setShowMembers(false)}
       />
     </Show>
     <Show when={showPins()}>

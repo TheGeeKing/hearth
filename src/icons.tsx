@@ -103,6 +103,13 @@ export const UserPlusIcon = (p: P) => (
     <path d="M19 8v6M22 11h-6" />
   </Icon>
 );
+export const UsersIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+    <circle cx="9" cy="7" r="4" />
+    <path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
+  </Icon>
+);
 export const SmileIcon = (p: P) => (
   <Icon size={p.size}>
     <circle cx="12" cy="12" r="10" />

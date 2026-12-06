@@ -1666,3 +1666,18 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 .call-overlay { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; background: var(--bg); }
 .call-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--border); }
 .call-frame { flex: 1; width: 100%; border: 0; }
+
+.member-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 0;
+  padding: 6px 16px;
+  background: none;
+  text-align: left;
+}
+.member-item:hover:not(:disabled) { background: var(--accent-soft); }
+.member-avatar { position: relative; flex: none; width: 32px; height: 32px; }
+.member-text { display: flex; flex-direction: column; min-width: 0; }
+.member-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
