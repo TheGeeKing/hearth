@@ -1620,7 +1620,8 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 .session-confirm p { margin: 0; }
 
 .settings-subheading { margin: 28px 0 4px; font-size: 1.05em; }
-.settings-group { border: none; padding: 0; margin: 0; min-inline-size: 0; }
+.settings-group { display: flex; flex-direction: column; gap: 8px; border: none; padding: 0; margin: 8px 0 0; min-inline-size: 0; }
+.settings-group > .settings-field { margin: 0; }
 .settings-group:disabled { opacity: 0.55; }
 .keyword-field { flex-direction: column; align-items: stretch; gap: 6px; }
 .keyword-list { display: flex; flex-wrap: wrap; gap: 6px; }
