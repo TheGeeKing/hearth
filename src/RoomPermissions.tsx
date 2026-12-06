@@ -41,7 +41,8 @@ export default function RoomPermissionsSection(props: { roomId: string }) {
     const list = RANKS.filter(([level]) => d.my_level === null || level <= d.my_level);
     // Keep a level the room already uses, even when it is not one of ours.
     if (current !== null && !list.some(([level]) => level === current)) {
-      list.push([current, `Rank ${current}`]);
+      const known = RANKS.find(([level]) => level === current);
+      list.push([current, known ? known[1] : `Rank ${current}`]);
       list.sort((a, b) => a[0] - b[0]);
     }
     return list;
