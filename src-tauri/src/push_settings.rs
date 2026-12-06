@@ -123,6 +123,20 @@ async fn read(client: &Client) -> PushSettings {
     }
 }
 
+/// The rules come back from the server through sync, so right after a change
+/// the local copy can still be the old one. Wait briefly until it shows it.
+async fn read_when(client: &Client, done: impl Fn(&PushSettings) -> bool) -> PushSettings {
+    let mut settings = read(client).await;
+    for _ in 0..20 {
+        if done(&settings) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        settings = read(client).await;
+    }
+    settings
+}
+
 #[tauri::command]
 pub async fn push_settings(auth: State<'_, AppState>) -> CmdResult<PushSettings> {
     Ok(read(&current_client(&auth).await?).await)
@@ -185,10 +199,10 @@ pub async fn add_push_keyword(
     client
         .notification_settings()
         .await
-        .add_keyword(keyword)
+        .add_keyword(keyword.clone())
         .await
         .map_err(err)?;
-    Ok(read(&client).await)
+    Ok(read_when(&client, |s| s.keywords.contains(&keyword)).await)
 }
 
 #[tauri::command]
@@ -203,7 +217,8 @@ pub async fn remove_push_keyword(
         .remove_keyword(&keyword)
         .await
         .map_err(err)?;
-    Ok(read(&client).await)
+    let gone = keyword.to_lowercase();
+    Ok(read_when(&client, |s| !s.keywords.contains(&gone)).await)
 }
 
 #[derive(Serialize)]
