@@ -131,3 +131,73 @@ describe("applyDiffs (store)", () => {
     expect(runs).toEqual([[1], [2, 3]]);
   });
 });
+
+describe("applyDiffs with a key", () => {
+  type Room = { id: string; name: string; unread: number };
+  const rooms = (): Room[] => [
+    { id: "a", name: "A", unread: 0 },
+    { id: "b", name: "B", unread: 0 },
+  ];
+
+  /** A store of rooms and the field reads that happened since the last check. */
+  function watched() {
+    let dispose!: () => void;
+    const [list, setList] = createRoot((d) => {
+      dispose = d;
+      return createStore<Room[]>(rooms());
+    });
+    return { list, setList, dispose };
+  }
+
+  it("a reset with the same rooms keeps each room's identity and changes only what differs", async () => {
+    const { list, setList, dispose } = watched();
+    const a = list[0];
+    const b = list[1];
+    applyDiffs(setList, [{ op: "reset", values: [{ id: "a", name: "A", unread: 3 }, { id: "b", name: "B", unread: 0 }] }], "id");
+    flush();
+    expect(list[0]).toBe(a);
+    expect(list[1]).toBe(b);
+    expect(list.map((r) => r.unread)).toEqual([3, 0]);
+    dispose();
+  });
+
+  it("a reset can still add, drop and reorder rooms", () => {
+    const { list, setList, dispose } = watched();
+    applyDiffs(setList, [{ op: "reset", values: [{ id: "c", name: "C", unread: 1 }, { id: "b", name: "B", unread: 0 }] }], "id");
+    flush();
+    expect(list.map((r) => r.id)).toEqual(["c", "b"]);
+    dispose();
+  });
+
+  it("a set of the same room updates it in place; a set of another room replaces it", () => {
+    const { list, setList, dispose } = watched();
+    const a = list[0];
+    applyDiffs(setList, [{ op: "set", index: 0, value: { id: "a", name: "A!", unread: 0 } }], "id");
+    flush();
+    expect(list[0]).toBe(a);
+    expect(list[0].name).toBe("A!");
+    applyDiffs(setList, [{ op: "set", index: 0, value: { id: "z", name: "Z", unread: 0 } }], "id");
+    flush();
+    expect(list[0].id).toBe("z");
+    dispose();
+  });
+
+  it("an observer of one room's field does not re-run when another room changes", async () => {
+    const { list, setList, dispose } = watched();
+    const { createEffect } = await import("solid-js");
+    const seen: number[] = [];
+    createRoot(() =>
+      createEffect(
+        () => list[0].unread,
+        (v) => {
+          seen.push(v);
+        },
+      ),
+    );
+    await new Promise((r) => setTimeout(r, 0));
+    applyDiffs(setList, [{ op: "reset", values: [{ id: "a", name: "A", unread: 0 }, { id: "b", name: "B", unread: 9 }] }], "id");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(seen).toEqual([0]);
+    dispose();
+  });
+});

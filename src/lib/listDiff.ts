@@ -1,5 +1,5 @@
 // Mirrors src-tauri/src/diff.rs: list changes sent by the Rust side.
-import type { StoreSetter } from "solid-js";
+import { reconcile, type StoreSetter } from "solid-js";
 
 export type ListDiff<T> =
   | { op: "append"; values: T[] }
@@ -14,8 +14,15 @@ export type ListDiff<T> =
   | { op: "truncate"; length: number }
   | { op: "reset"; values: T[] };
 
-/** Apply a batch of diffs to a Solid store array in one update. */
-export function applyDiffs<T>(setList: StoreSetter<T[]>, diffs: ListDiff<T>[]) {
+/**
+ * Apply a batch of diffs to a Solid store array in one update.
+ *
+ * With `key` (the field that identifies an item), a changed or re-sent item is
+ * merged into the one already there instead of replacing it: only the fields
+ * that differ notify, and rows keep their identity. Without it, items are replaced.
+ */
+export function applyDiffs<T>(setList: StoreSetter<T[]>, diffs: ListDiff<T>[], key?: string) {
+  const idOf = (item: T) => (item as Record<string, unknown> | undefined)?.[key!];
   setList(
     (list) => {
       for (const d of diffs) {
@@ -42,7 +49,10 @@ export function applyDiffs<T>(setList: StoreSetter<T[]>, diffs: ListDiff<T>[]) {
             list.splice(d.index, 0, d.value);
             break;
           case "set":
-            list[d.index] = d.value;
+            if (key && idOf(list[d.index]) !== undefined && idOf(list[d.index]) === idOf(d.value)) {
+              reconcile(d.value, key)(list[d.index]);
+            }
+            else list[d.index] = d.value;
             break;
           case "remove":
             list.splice(d.index, 1);
@@ -51,7 +61,8 @@ export function applyDiffs<T>(setList: StoreSetter<T[]>, diffs: ListDiff<T>[]) {
             list.length = d.length;
             break;
           case "reset":
-            list.splice(0, list.length, ...d.values);
+            if (key) reconcile(d.values, key)(list);
+            else list.splice(0, list.length, ...d.values);
             break;
         }
       }
