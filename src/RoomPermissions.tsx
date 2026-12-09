@@ -1,14 +1,13 @@
 // Which rank each action in a room needs, inside the room settings dialog.
 // Changes apply at once; they don't wait for the dialog's Save button.
-import { For, Show } from "solid-js";
-import { createQuery } from "./lib/query";
+import { createSignal, For, Show } from "solid-js";
 import {
   roomRequirements,
   updateRoomPermissions,
   type RoomPermissionsView,
   type RoomRequirements,
 } from "./lib/api";
-import { useAction } from "./ui";
+import { Async, useAction } from "./ui";
 
 const ROWS: { key: keyof RoomRequirements; label: string }[] = [
   { key: "send_messages", label: "Send messages" },
@@ -29,12 +28,12 @@ const RANKS: [number, string][] = [
 ];
 
 export default function RoomPermissionsSection(props: { roomId: string }) {
-  const [data, { mutate }] = createQuery(() => roomRequirements(props.roomId));
+  const [data, setData] = createSignal(() => roomRequirements(props.roomId));
   const { busy, error, run } = useAction();
 
   const change = (key: keyof RoomRequirements, level: number) =>
     run(async () => {
-      mutate(await updateRoomPermissions(props.roomId, { [key]: level }));
+      setData(await updateRoomPermissions(props.roomId, { [key]: level }));
       return true;
     });
 
@@ -52,7 +51,8 @@ export default function RoomPermissionsSection(props: { roomId: string }) {
   return (
     <div class="profile-field room-permissions">
       <span class="profile-label">Who can…</span>
-      <Show when={data()} fallback={<span class="muted small">Loading…</span>}>
+      <Async loading={<span class="muted small">Loading…</span>} failed="Could not load the permissions">
+      <Show when={data()}>
         {(d) => (
           <>
             <For each={ROWS}>
@@ -82,6 +82,7 @@ export default function RoomPermissionsSection(props: { roomId: string }) {
           </>
         )}
       </Show>
+      </Async>
       <Show when={error()}>
         <p class="error small">{error()}</p>
       </Show>

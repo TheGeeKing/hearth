@@ -1,7 +1,6 @@
 // The pack store: browse sticker/emoji packs collected in public spaces,
 // preview them, and add or remove them.
 import { createSignal, createStore, For, onSettled, Show } from "solid-js";
-import { createQuery } from "./lib/query";
 import {
   addPack,
   browsePackStore,
@@ -19,7 +18,7 @@ import {
   type StoreSection,
 } from "./lib/api";
 import { avatarColor, initials } from "./lib/format";
-import { useAction } from "./ui";
+import { Async, useAction } from "./ui";
 
 function PackCard(props: {
   pack: StorePack;
@@ -177,14 +176,15 @@ function JoinSpace(props: { space: string; onJoined: () => void }) {
 }
 
 function SpacesEditor(props: { onSaved: () => void }) {
-  const [spaces, { mutate }] = createQuery(getPackSpaces);
+  // Fetched, and replaced by what a save answers.
+  const [spaces, setSpaces] = createSignal(getPackSpaces);
   const [draft, setDraft] = createSignal("");
   const { busy, error, run } = useAction();
 
   async function save(next: string[]) {
     const saved = await run(() => setPackSpaces(next));
     if (saved) {
-      mutate(saved);
+      setSpaces(saved);
       setDraft("");
       props.onSaved();
     }
@@ -195,6 +195,7 @@ function SpacesEditor(props: { onSaved: () => void }) {
       <p class="muted small">
         Packs are listed from these spaces. Add any public space that gathers pack rooms.
       </p>
+      <Async failed="Could not load the spaces">
       <For each={spaces()}>
         {(space) => (
           <div class="store-space-row">
@@ -202,18 +203,19 @@ function SpacesEditor(props: { onSaved: () => void }) {
             <button
               class="link small"
               disabled={busy()}
-              onClick={() => save((spaces() ?? []).filter((s) => s !== space))}
+              onClick={() => save(spaces().filter((s) => s !== space))}
             >
               Remove
             </button>
           </div>
         )}
       </For>
+      </Async>
       <form
         class="row-form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (draft().trim()) save([...(spaces() ?? []), draft().trim()]);
+          if (draft().trim()) save([...spaces(), draft().trim()]);
         }}
       >
         <input

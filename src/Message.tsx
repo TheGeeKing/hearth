@@ -1,5 +1,4 @@
-import { createEffect, createSignal, deep, For, Match, Show, Switch } from "solid-js";
-import { createQuery } from "./lib/query";
+import { createEffect, createMemo, createSignal, deep, For, Loading, Match, Show, Switch } from "solid-js";
 import { Portal } from "@solidjs/web";
 import { prefs } from "./lib/prefs";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -111,7 +110,7 @@ export function firstLinks(body: string): string[] {
 /** A fenced code block: monospace, highlighted when the language is known, copyable. */
 function CodeBlock(props: { lang: string; code: string }) {
   const [copied, setCopied] = createSignal(false);
-  const [html] = createQuery(() => [props.code, props.lang] as const, ([c, l]) => highlightHtml(c, l));
+  const html = createMemo(() => highlightHtml(props.code, props.lang));
   return (
     <div class="code-block">
       <div class="code-block-bar">
@@ -129,12 +128,11 @@ function CodeBlock(props: { lang: string; code: string }) {
         </button>
       </div>
       <pre>
-        <Show
-          when={html()}
-          fallback={<code>{props.code}</code>}
-        >
-          {(html) => <code class={`hljs language-${props.lang}`} innerHTML={html()} />}
-        </Show>
+        <Loading fallback={<code>{props.code}</code>}>
+          <Show when={html()} fallback={<code>{props.code}</code>}>
+            {(html) => <code class={`hljs language-${props.lang}`} innerHTML={html()} />}
+          </Show>
+        </Loading>
       </pre>
     </div>
   );

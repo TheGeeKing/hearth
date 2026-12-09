@@ -1,9 +1,9 @@
-import { For, Show } from "solid-js";
-import { createQuery } from "./lib/query";
+import { createMemo, For, Show } from "solid-js";
 import { pinnedMessages } from "./lib/api";
 import { userName } from "./lib/people";
 import { formatStamp } from "./lib/format";
 import { CloseIcon, PinIcon } from "./icons";
+import { Async } from "./ui";
 
 /**
  * The side panel listing a room's pinned messages. Clicking one jumps to it
@@ -18,12 +18,8 @@ export default function PinnedPanel(props: {
   onUnpin: (eventId: string) => void;
   onClose: () => void;
 }) {
-  const [messages] = createQuery(
-    () => [props.roomId, props.pinned.join(",")] as const,
-    ([roomId]) => pinnedMessages(roomId),
-  );
-  // The previous list stays visible while a changed one loads.
-  const list = () => messages() ?? [];
+  // Asks again when the pins change; the previous list stays visible meanwhile.
+  const list = createMemo(() => (props.pinned.join(","), pinnedMessages(props.roomId)));
   return (
     <aside class="thread-panel" aria-label="Pinned messages">
       <header class="thread-header">
@@ -36,10 +32,8 @@ export default function PinnedPanel(props: {
         </button>
       </header>
       <div class="thread-scroll">
-        <Show when={messages.error}>
-          <p class="error small pad">Couldn't load the pinned messages.</p>
-        </Show>
-        <Show when={!messages.loading && list().length === 0 && !messages.error}>
+        <Async failed="Couldn't load the pinned messages">
+        <Show when={list().length === 0}>
           <p class="muted small center pad">No pinned messages in this room yet.</p>
         </Show>
         <For each={list()}>
@@ -68,6 +62,7 @@ export default function PinnedPanel(props: {
             </div>
           )}
         </For>
+        </Async>
       </div>
     </aside>
   );

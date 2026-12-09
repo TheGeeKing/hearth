@@ -1,7 +1,6 @@
 // What notifies you on this account. These are the account's push rules on the
 // homeserver, so Element and other clients follow the same settings.
 import { createSignal, For, Show } from "solid-js";
-import { createQuery } from "./lib/query";
 import {
   addPushKeyword,
   pushSettings,
@@ -12,7 +11,7 @@ import {
   type PushSettings,
   type PushSwitch,
 } from "./lib/api";
-import { Toggle, useAction } from "./ui";
+import { Async, Toggle, useAction } from "./ui";
 
 const MODES: { id: PushMode; label: string }[] = [
   { id: "all", label: "Every message" },
@@ -30,11 +29,11 @@ const SWITCHES: { key: PushSwitch; title: string; description: string }[] = [
 ];
 
 export default function PushSettingsPanel() {
-  const [settings, { mutate }] = createQuery(pushSettings);
+  const [settings, setSettings] = createSignal(pushSettings);
   const [keyword, setKeyword] = createSignal("");
   const { busy, error, run } = useAction();
 
-  const apply = (task: () => Promise<PushSettings>) => run(async () => mutate(await task()));
+  const apply = (task: () => Promise<PushSettings>) => run(async () => setSettings(await task()));
 
   return (
     <>
@@ -42,9 +41,7 @@ export default function PushSettingsPanel() {
       <p class="muted small">
         Saved on your homeserver, so they apply to every app you use with this account.
       </p>
-      <Show when={settings.error}>
-        <p class="error small">Could not load the rules: {String(settings.error)}</p>
-      </Show>
+      <Async failed="Could not load the rules">
       <Show when={settings()}>
         {(s) => (
           <>
@@ -128,6 +125,7 @@ export default function PushSettingsPanel() {
           </>
         )}
       </Show>
+      </Async>
       <Show when={error()}>
         <p class="error small">{error()}</p>
       </Show>

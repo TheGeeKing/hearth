@@ -1,6 +1,5 @@
 // People asking to join the open room, for those who may let them in.
-import { createSignal, For, onCleanup, Show } from "solid-js";
-import { createQuery } from "./lib/query";
+import { createMemo, createSignal, For, Loading, onCleanup, refresh, Show } from "solid-js";
 import { answerKnock, knockRequests } from "./lib/api";
 import { localpart } from "./lib/people";
 import { useAction } from "./ui";
@@ -8,10 +7,8 @@ import { useAction } from "./ui";
 const REFRESH_MS = 30_000;
 
 export default function JoinRequests(props: { roomId: string }) {
-  const [list, { refetch }] = createQuery(
-    () => props.roomId,
-    (id) => knockRequests(id).catch(() => null),
-  );
+  const list = createMemo(() => knockRequests(props.roomId).catch(() => null));
+  const refetch = () => refresh(list);
   const timer = setInterval(() => !document.hidden && refetch(), REFRESH_MS);
   onCleanup(() => clearInterval(timer));
   const [open, setOpen] = createSignal(false);
@@ -25,6 +22,7 @@ export default function JoinRequests(props: { roomId: string }) {
     });
 
   return (
+    <Loading>
     <Show when={list()?.can_answer && list()!.requests.length > 0}>
       <div class="banner join-requests">
         <span>
@@ -64,5 +62,6 @@ export default function JoinRequests(props: { roomId: string }) {
         </Show>
       </div>
     </Show>
+    </Loading>
   );
 }

@@ -1,7 +1,6 @@
 // Settings: a full-screen, Discord-style menu with a category list on the left.
-import { createSignal, For, onSettled, Show } from "solid-js";
+import { createMemo, createSignal, For, Loading, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { createQuery } from "./lib/query";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   getSettings,
@@ -18,7 +17,7 @@ import {
 import { avatarColor, initials } from "./lib/format";
 import { CloseIcon } from "./icons";
 import { prefs, setPref, type AnimatedImages, type SpaceSort } from "./lib/prefs";
-import { Toggle, useAction } from "./ui";
+import { Async, Toggle, useAction } from "./ui";
 import PushSettingsPanel from "./PushSettings";
 import SessionsSettings from "./SessionsSettings";
 import EncryptionSettings from "./EncryptionSettings";
@@ -135,20 +134,21 @@ function SettingsPage(props: { title: string; children: JSX.Element }) {
 }
 
 function DesktopSettings() {
-  const [settings, { mutate }] = createQuery(getSettings);
+  const [settings, setSettings] = createSignal(getSettings);
   const { error, run } = useAction();
 
   function change(patch: Partial<Pick<Settings, "notifications" | "close_to_tray">>) {
-    const s = { ...settings()!, ...patch };
+    const s = { ...settings(), ...patch };
     run(async () =>
-      mutate(
+      setSettings(
         await updateDesktopSettings({ notifications: s.notifications, closeToTray: s.close_to_tray }),
       ),
     );
   }
 
   return (
-    <Show when={settings()} fallback={<p class="muted">Loading…</p>}>
+    <Async loading={<p class="muted">Loading…</p>} failed="Could not load the settings">
+    <Show when={settings()}>
       {(s) => (
         <>
           <Toggle
@@ -169,17 +169,18 @@ function DesktopSettings() {
         </>
       )}
     </Show>
+    </Async>
   );
 }
 
 function GifSettings() {
-  const [settings, { mutate }] = createQuery(getSettings);
+  const [settings, setSettings] = createSignal(getSettings);
   const { error, run } = useAction();
 
   function change(patch: Partial<Pick<Settings, "gif_provider" | "gif_send_mode" | "gif_rating">>) {
-    const s = { ...settings()!, ...patch };
+    const s = { ...settings(), ...patch };
     run(async () =>
-      mutate(
+      setSettings(
         await updateSettings({
           gifProvider: s.gif_provider,
           gifSendMode: s.gif_send_mode,
@@ -190,7 +191,8 @@ function GifSettings() {
   }
 
   return (
-    <Show when={settings()} fallback={<p class="muted">Loading…</p>}>
+    <Async loading={<p class="muted">Loading…</p>} failed="Could not load the settings">
+    <Show when={settings()}>
       {(s) => (
         <div class="settings">
           <p class="muted small">
@@ -202,7 +204,7 @@ function GifSettings() {
               <KeyRow
                 provider={p}
                 hasKey={p.id === "giphy" ? s().has_giphy_key : s().has_klipy_key}
-                onSaved={mutate}
+                onSaved={setSettings}
               />
             )}
           </For>
@@ -266,16 +268,17 @@ function GifSettings() {
         </div>
       )}
     </Show>
+    </Async>
   );
 }
 
 function AboutSettings() {
-  const [version] = createQuery(getVersion);
+  const version = createMemo(getVersion);
   const state = updateState;
   return (
     <>
       <p>
-        Hearth <strong>{version() ?? ""}</strong>
+        Hearth <strong><Loading fallback="">{version()}</Loading></strong>
       </p>
       <div class="settings-row">
         <button

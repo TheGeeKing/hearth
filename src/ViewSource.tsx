@@ -1,9 +1,8 @@
 // "View source": a message's raw event. The dialog is mounted once (in Chat);
 // any message opens it with `openSource`.
-import { createSignal, Show } from "solid-js";
-import { createQuery } from "./lib/query";
+import { createMemo, createSignal, Errored, Loading, Show } from "solid-js";
 import { eventSource } from "./lib/api";
-import { Modal } from "./ui";
+import { Async, Modal } from "./ui";
 
 type Target = { roomId: string; eventId: string; threadId: string | null };
 
@@ -24,14 +23,14 @@ export default function ViewSourceDialog() {
 }
 
 function Source(props: { target: Target; onClose: () => void }) {
-  const [source] = createQuery(() =>
+  const source = createMemo(() =>
     eventSource(props.target.roomId, props.target.eventId, props.target.threadId),
   );
   const [copied, setCopied] = createSignal(false);
   const [showEdit, setShowEdit] = createSignal(false);
   const text = () => {
     const s = source();
-    return s ? (showEdit() && s.edit ? s.edit : s.original) : "";
+    return showEdit() && s.edit ? s.edit : s.original;
   };
 
   async function copy() {
@@ -45,12 +44,7 @@ function Source(props: { target: Target; onClose: () => void }) {
 
   return (
     <Modal title="Event source" onClose={props.onClose}>
-      <Show when={source.error}>
-        <p class="error small">{String(source.error)}</p>
-      </Show>
-      <Show when={source.loading}>
-        <p class="muted">Loading…</p>
-      </Show>
+      <Async loading={<p class="muted">Loading…</p>}>
       <Show when={source()}>
         {(s) => (
           <>
@@ -68,13 +62,20 @@ function Source(props: { target: Target; onClose: () => void }) {
           </>
         )}
       </Show>
+      </Async>
       <div class="modal-actions">
         <button type="button" class="link" onClick={props.onClose}>
           Close
         </button>
-        <button type="button" onClick={copy} disabled={!source()}>
-          {copied() ? "Copied" : "Copy"}
-        </button>
+        <Errored fallback={null}>
+          <Loading>
+            <Show when={source()}>
+              <button type="button" onClick={copy}>
+                {copied() ? "Copied" : "Copy"}
+              </button>
+            </Show>
+          </Loading>
+        </Errored>
       </div>
     </Modal>
   );

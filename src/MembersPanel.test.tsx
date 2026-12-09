@@ -60,7 +60,7 @@ describe("MembersPanel", () => {
     const { host, names } = setup();
     await settle();
     expect(names()).toEqual([]);
-    expect($(host, ".error")?.textContent).toBe("Couldn't load the member list.");
+    expect($(host, ".error")?.textContent).toBe("Couldn't load the member list: boom");
   });
 
   it("keeps showing the previous room's members until the new room's arrive", async () => {

@@ -1,5 +1,5 @@
 // Small shared UI building blocks.
-import { createSignal } from "solid-js";
+import { createSignal, Errored, Loading } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
 /** Run an async action, tracking busy state and keeping its error message. */
@@ -18,6 +18,25 @@ export function useAction() {
     }
   }
   return { busy, error, setError, run };
+}
+
+/**
+ * Waits for the data read inside it, and shows why it could not arrive.
+ * `failed` names what was being loaded: "Could not load the rules: <reason>".
+ */
+export function Async(props: { loading?: JSX.Element; failed?: string; children: JSX.Element }) {
+  return (
+    <Errored
+      fallback={(e) => (
+        <p class="error small">
+          {props.failed ? `${props.failed}: ` : ""}
+          {String(e())}
+        </p>
+      )}
+    >
+      <Loading fallback={props.loading}>{props.children}</Loading>
+    </Errored>
+  );
 }
 
 export function Modal(props: { title: string; onClose?: () => void; children: JSX.Element }) {

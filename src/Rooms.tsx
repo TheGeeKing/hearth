@@ -1,6 +1,5 @@
 // Invites, joining, creating and leaving rooms.
-import { createSignal, For, onSettled, Show } from "solid-js";
-import { createQuery } from "./lib/query";
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import {
   acceptInvite,
   cancelKnock,
@@ -18,29 +17,29 @@ import {
 } from "./lib/api";
 import { avatarColor, initials, normalizeUserId } from "./lib/format";
 import { RoomAvatar } from "./RoomList";
-import { Modal, useAction } from "./ui";
+import { Async, Modal, useAction } from "./ui";
 
 export type RoomDialog = "start-chat" | "explore" | "new-room" | null;
 
 /** Shown instead of the timeline for rooms we're invited to. */
 export function InviteView(props: { room: RoomSummary; onDeclined: () => void }) {
-  const [info] = createQuery(() => props.room.room_id, inviteDetails);
+  const info = createMemo(() => inviteDetails(props.room.room_id));
   const { busy, error, run } = useAction();
-  const inviter = () => info()?.inviter_name ?? info()?.inviter_id ?? "Someone";
+  const inviter = () => info().inviter_name ?? info().inviter_id ?? "Someone";
 
   return (
     <section class="invite-view">
       <RoomAvatar room={props.room} class="avatar large" />
       <h2>{props.room.name}</h2>
       <p class="muted">
-        <Show when={!info.loading} fallback="Loading invite…">
+        <Async loading="Loading invite…" failed="Could not load the invite details">
           <strong>{inviter()}</strong>{" "}
-          {info()?.is_dm ? "wants to chat with you." : "invited you to join this room."}
-          <Show when={info()?.inviter_name && info()?.inviter_id}>
+          {info().is_dm ? "wants to chat with you." : "invited you to join this room."}
+          <Show when={info().inviter_name && info().inviter_id}>
             <br />
-            <span class="small">{info()?.inviter_id}</span>
+            <span class="small">{info().inviter_id}</span>
           </Show>
-        </Show>
+        </Async>
       </p>
       <div class="row">
         <button

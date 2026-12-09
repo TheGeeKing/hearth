@@ -1,6 +1,5 @@
 // Settings page listing the account's sessions (devices), with rename, verify and remote sign-out.
-import { createSignal, For, Show } from "solid-js";
-import { createQuery } from "./lib/query";
+import { createMemo, createSignal, For, refresh, Show } from "solid-js";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   listDevices,
@@ -10,7 +9,7 @@ import {
   type DeviceView,
 } from "./lib/api";
 import { formatStamp } from "./lib/format";
-import { useAction } from "./ui";
+import { Async, useAction } from "./ui";
 
 function SessionRow(props: {
   device: DeviceView;
@@ -109,14 +108,15 @@ function SessionRow(props: {
 }
 
 export default function SessionsSettings() {
-  const [list, { refetch }] = createQuery(listDevices);
+  const list = createMemo(listDevices);
+  const refetch = () => refresh(list);
   const [pending, setPending] = createSignal<string[] | null>(null);
   const [password, setPassword] = createSignal("");
   const [needPassword, setNeedPassword] = createSignal(false);
   const { busy, error, run } = useAction();
 
-  const others = () => (list()?.devices ?? []).filter((d) => !d.current);
-  const thisVerified = () => (list()?.devices ?? []).some((d) => d.current && d.verified);
+  const others = () => list().devices.filter((d) => !d.current);
+  const thisVerified = () => list().devices.some((d) => d.current && d.verified);
 
   function cancel() {
     setPending(null);
@@ -149,9 +149,7 @@ export default function SessionsSettings() {
         Every place you are signed in. Sign out the ones you don't recognise, and verify your own
         to share encrypted history with them.
       </p>
-      <Show when={list.error}>
-        <p class="error small">Could not load sessions: {String(list.error)}</p>
-      </Show>
+      <Async failed="Could not load sessions">
       <Show when={list()}>
         {(data) => (
           <>
@@ -184,6 +182,7 @@ export default function SessionsSettings() {
           </>
         )}
       </Show>
+      </Async>
 
       <Show when={pending()}>
         {(ids) => (

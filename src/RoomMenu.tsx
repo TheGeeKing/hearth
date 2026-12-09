@@ -1,6 +1,5 @@
 // Right-click menu of a room or space: mute its notifications.
-import { createSignal, For, onSettled, Show } from "solid-js";
-import { createQuery } from "./lib/query";
+import { createSignal, Errored, For, Loading, onSettled, Show } from "solid-js";
 import { Portal } from "@solidjs/web";
 import {
   roomPushMode,
@@ -50,14 +49,17 @@ const PUSH_CHOICES: { mode: PushMode; label: string }[] = [
 
 /** What the account's push rules do for one room, changeable here. */
 function RoomPushChoices(props: { roomId: string; onDone: () => void }) {
-  const [mode, { mutate }] = createQuery(() => props.roomId, roomPushMode);
+  const [mode, setMode] = createSignal(() => roomPushMode(props.roomId));
   const choose = (next: PushMode | null) =>
     setRoomPushMode(props.roomId, next)
-      .then((m) => mutate(m))
+      .then((m) => setMode(m))
       .catch((e) => console.warn("could not change the notification mode", e))
       .finally(props.onDone);
   const label = (m: PushMode) => PUSH_CHOICES.find((c) => c.mode === m)?.label ?? m;
+  // Without the account's rules there is nothing to choose: the section stays out.
   return (
+    <Errored fallback={null}>
+    <Loading>
     <Show when={mode()}>
       {(m) => (
         <>
@@ -77,6 +79,8 @@ function RoomPushChoices(props: { roomId: string; onDone: () => void }) {
         </>
       )}
     </Show>
+    </Loading>
+    </Errored>
   );
 }
 

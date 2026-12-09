@@ -1,22 +1,26 @@
 // Moving a room to a newer room version, and the notice shown in a room that
 // was already replaced.
-import { createSignal, For, Show } from "solid-js";
-import { createQuery } from "./lib/query";
+import { createMemo, createSignal, Errored, For, Loading, Show } from "solid-js";
 import { roomUpgradeInfo, upgradeRoom } from "./lib/api";
-import { useAction } from "./ui";
+import { Async, useAction } from "./ui";
 
 /** Bar above a room that was replaced by another one. */
 export function ReplacedBanner(props: { roomId: string; onOpen: (roomId: string) => void }) {
-  const [info] = createQuery(() => props.roomId, roomUpgradeInfo);
+  const info = createMemo(() => roomUpgradeInfo(props.roomId));
+  // Without the answer there is no banner to show.
   return (
-    <Show when={info()?.successor}>
-      {(next) => (
-        <div class="banner">
-          <span>This room was replaced by a new one. Nothing more will happen here.</span>
-          <button onClick={() => props.onOpen(next())}>Go to the new room</button>
-        </div>
-      )}
-    </Show>
+    <Errored fallback={null}>
+      <Loading>
+        <Show when={info().successor}>
+          {(next) => (
+            <div class="banner">
+              <span>This room was replaced by a new one. Nothing more will happen here.</span>
+              <button onClick={() => props.onOpen(next())}>Go to the new room</button>
+            </div>
+          )}
+        </Show>
+      </Loading>
+    </Errored>
   );
 }
 
@@ -25,7 +29,7 @@ export default function RoomUpgradeSection(props: {
   roomId: string;
   onUpgraded: (roomId: string) => void;
 }) {
-  const [info] = createQuery(() => props.roomId, roomUpgradeInfo);
+  const info = createMemo(() => roomUpgradeInfo(props.roomId));
   const [confirming, setConfirming] = createSignal(false);
   const [version, setVersion] = createSignal<string | null>(null);
   const { busy, error, run } = useAction();
@@ -38,7 +42,8 @@ export default function RoomUpgradeSection(props: {
   return (
     <div class="profile-field">
       <span class="profile-label">Room version</span>
-      <Show when={info()} fallback={<span class="muted small">Loading…</span>}>
+      <Async loading={<span class="muted small">Loading…</span>} failed="Could not load the room version">
+      <Show when={info()}>
         {(i) => (
           <>
             <span>
@@ -94,6 +99,7 @@ export default function RoomUpgradeSection(props: {
           </>
         )}
       </Show>
+      </Async>
       <Show when={error()}>
         <p class="error small">{error()}</p>
       </Show>

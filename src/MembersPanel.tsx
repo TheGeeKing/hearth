@@ -1,10 +1,10 @@
-import { For, Show } from "solid-js";
-import { createQuery } from "./lib/query";
+import { createMemo, Errored, For, Loading, Show } from "solid-js";
 import { listRoomMembers, mediaUrl } from "./lib/api";
 import { avatarColor, initials } from "./lib/format";
 import { userName } from "./lib/people";
 import { CloseIcon, UsersIcon } from "./icons";
 import PresenceDot from "./PresenceDot";
+import { Async } from "./ui";
 import { watchPresence } from "./lib/presence";
 
 /** The side panel listing a room's members. Clicking one opens their profile. */
@@ -13,9 +13,9 @@ export default function MembersPanel(props: {
   onOpenProfile: (userId: string, anchor: Element) => void;
   onClose: () => void;
 }) {
-  const [data] = createQuery(() => props.roomId, listRoomMembers);
+  const data = createMemo(() => listRoomMembers(props.roomId));
   const list = () =>
-    [...(data()?.members ?? [])].sort((a, b) =>
+    [...data().members].sort((a, b) =>
       userName(a.user_id, a.display_name).localeCompare(userName(b.user_id, b.display_name), undefined, {
         sensitivity: "base",
       }),
@@ -27,15 +27,17 @@ export default function MembersPanel(props: {
         <span class="header-icon">
           <UsersIcon size={20} />
         </span>
-        <strong class="thread-title">Members{data() ? ` — ${list().length}` : ""}</strong>
+        <strong class="thread-title">
+          <Errored fallback="Members">
+            <Loading fallback="Members">Members — {list().length}</Loading>
+          </Errored>
+        </strong>
         <button class="icon-button" title="Close" onClick={props.onClose}>
           <CloseIcon />
         </button>
       </header>
       <div class="thread-scroll">
-        <Show when={data.error}>
-          <p class="error small pad">Couldn't load the member list.</p>
-        </Show>
+        <Async failed="Couldn't load the member list">
         <For each={list()}>
           {(m) => (
             <button class="member-item" onClick={(e) => props.onOpenProfile(m.user_id, e.currentTarget)}>
@@ -52,6 +54,7 @@ export default function MembersPanel(props: {
             </button>
           )}
         </For>
+        </Async>
       </div>
     </aside>
   );

@@ -1,7 +1,6 @@
 // The addresses (#name:server) of a room, inside the room settings dialog.
 // Changes apply at once; they don't wait for the dialog's Save button.
 import { createSignal, For, Show } from "solid-js";
-import { createQuery } from "./lib/query";
 import {
   addRoomAlias,
   removeRoomAlias,
@@ -9,23 +8,24 @@ import {
   setMainAlias,
   type RoomAliases,
 } from "./lib/api";
-import { useAction } from "./ui";
+import { Async, useAction } from "./ui";
 
 export default function RoomAliasesSection(props: { roomId: string }) {
-  const [data, { mutate }] = createQuery(() => roomAliases(props.roomId));
+  const [data, setData] = createSignal(() => roomAliases(props.roomId));
   const [name, setName] = createSignal("");
   const { busy, error, run } = useAction();
 
   const apply = (task: () => Promise<RoomAliases>) =>
     run(async () => {
-      mutate(await task());
+      setData(await task());
       return true;
     });
 
   return (
     <div class="profile-field room-aliases">
       <span class="profile-label">Addresses</span>
-      <Show when={data()} fallback={<span class="muted small">Loading…</span>}>
+      <Async loading={<span class="muted small">Loading…</span>} failed="Could not load the addresses">
+      <Show when={data()}>
         {(d) => (
           <>
             <Show
@@ -91,6 +91,7 @@ export default function RoomAliasesSection(props: { roomId: string }) {
           </>
         )}
       </Show>
+      </Async>
       <Show when={error()}>
         <p class="error small">{error()}</p>
       </Show>

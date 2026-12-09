@@ -1,7 +1,7 @@
 // Emoji, GIF and sticker pickers, and the composer panel that holds them.
-import { createEffect, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { createQuery } from "./lib/query";
+import { Async } from "./ui";
 import {
   getSettings,
   canThumbnail,
@@ -55,7 +55,7 @@ const TONES = ["✋", "✋🏻", "✋🏼", "✋🏽", "✋🏾", "✋🏿"];
 const FREQUENT_ROWS = 2;
 
 export function EmojiPicker(props: { onPick: (emoji: string) => void; autofocus?: boolean }) {
-  const [all] = createQuery(loadEmoji);
+  const all = createMemo(loadEmoji);
   const [query, setQuery] = createSignal("");
   const [tone, setTone] = createSignal(skinTone());
   /** Columns in the emoji grid, which depends on the picker's width. */
@@ -65,10 +65,8 @@ export function EmojiPicker(props: { onPick: (emoji: string) => void; autofocus?
   const frequent = () => (usageVersion(), frequentEmoji(columns() * FREQUENT_ROWS));
   const [hovered, setHovered] = createSignal<Emoji | null>(null);
   let grid!: HTMLDivElement;
-  let search!: HTMLInputElement;
-
-  const results = () => (query().trim() ? searchEmoji(all() ?? [], query()) : []);
-  const byGroup = (group: number) => (all() ?? []).filter((e) => e.group === group);
+  const results = () => (query().trim() ? searchEmoji(all(), query()) : []);
+  const byGroup = (group: number) => all().filter((e) => e.group === group);
 
   function pick(emoji: string) {
     rememberEmoji(emoji);
@@ -82,10 +80,6 @@ export function EmojiPicker(props: { onPick: (emoji: string) => void; autofocus?
       grid.querySelector(`[data-group="${group}"]`)?.scrollIntoView({ block: "start" }),
     );
   }
-
-  onSettled(() => {
-    if (props.autofocus) search.focus();
-  });
 
   /** Track how many columns the (auto-fill) grid has, to fill exactly 2 rows. */
   function measureColumns(el: HTMLDivElement) {
@@ -117,10 +111,20 @@ export function EmojiPicker(props: { onPick: (emoji: string) => void; autofocus?
   };
 
   return (
+    <Async
+      loading={
+        <div class="emoji-picker">
+          <p class="muted center small">Loading emoji…</p>
+        </div>
+      }
+      failed="Couldn't load emoji"
+    >
     <div class="emoji-picker">
       <div class="picker-search">
         <input
-          ref={search}
+          ref={(el) => {
+            if (props.autofocus) queueMicrotask(() => el.focus());
+          }}
           type="search"
           placeholder="Search emoji"
           value={query()}
@@ -160,14 +164,6 @@ export function EmojiPicker(props: { onPick: (emoji: string) => void; autofocus?
         </nav>
       </Show>
       <div class="emoji-grid-scroll" ref={grid}>
-        <Show
-          when={!all.loading && !all.error}
-          fallback={
-            <p class="muted center small">
-              {all.error ? "Couldn't load emoji." : "Loading emoji…"}
-            </p>
-          }
-        >
           <Show
             when={!query().trim()}
             fallback={
@@ -199,12 +195,12 @@ export function EmojiPicker(props: { onPick: (emoji: string) => void; autofocus?
               )}
             </For>
           </Show>
-        </Show>
       </div>
       <div class="picker-footer small muted">
         {hovered() ? `${withTone(hovered()!, tone())} ${hovered()!.label}` : "Pick an emoji"}
       </div>
     </div>
+    </Async>
   );
 }
 
@@ -246,7 +242,7 @@ export function GifPicker(props: {
   onSent: () => void;
   onOpenSettings: () => void;
 }) {
-  const [settings] = createQuery(getSettings);
+  const settings = createMemo(getSettings);
   const [provider, setProvider] = createSignal<GifProvider | null>(null);
   const [query, setQuery] = createSignal("");
   const [gifs, setGifs] = createSignal<Gif[]>([]);
@@ -321,17 +317,16 @@ export function GifPicker(props: {
 
   return (
     <div class="gif-picker">
+      <Async loading={<p class="muted center small">Loading…</p>} failed="Couldn't load the GIF settings">
       <Show
-        when={settings() && provider()}
+        when={provider()}
         fallback={
-          <Show when={settings()} fallback={<p class="muted center small">Loading…</p>}>
-            <div class="picker-empty">
-              <p>GIF search needs a free API key from GIPHY or KLIPY.</p>
-              <button type="button" onClick={props.onOpenSettings}>
-                Open GIF settings
-              </button>
-            </div>
-          </Show>
+          <div class="picker-empty">
+            <p>GIF search needs a free API key from GIPHY or KLIPY.</p>
+            <button type="button" onClick={props.onOpenSettings}>
+              Open GIF settings
+            </button>
+          </div>
         }
       >
         <div class="picker-search">
@@ -341,9 +336,9 @@ export function GifPicker(props: {
             value={query()}
             onInput={(e) => setQuery(e.currentTarget.value)}
           />
-          <Show when={available(settings()!).length > 1}>
+          <Show when={available(settings()).length > 1}>
             <div class="segmented">
-              <For each={available(settings()!)}>
+              <For each={available(settings())}>
                 {(p) => (
                   <button
                     type="button" class={{ active: provider() === p }}
@@ -402,6 +397,7 @@ export function GifPicker(props: {
           <strong class="attribution">Powered by {PROVIDER_NAMES[provider()!]}</strong>
         </div>
       </Show>
+      </Async>
     </div>
   );
 }
@@ -416,7 +412,7 @@ export function StickerPicker(props: {
   onSent: () => void;
   onOpenStore: () => void;
 }) {
-  const [packs] = createQuery(() => props.roomId, stickerPacks);
+  const packs = createMemo(() => stickerPacks(props.roomId));
   const [error, setError] = createSignal("");
   const [sending, setSending] = createSignal(false);
   let scroller!: HTMLDivElement;
@@ -437,12 +433,9 @@ export function StickerPicker(props: {
 
   return (
     <div class="sticker-picker">
-      <Show when={!packs.loading} fallback={<p class="muted center small">Loading sticker packs…</p>}>
-        <Show when={packs.error}>
-          <p class="error small pad-x">{String(packs.error)}</p>
-        </Show>
+      <Async loading={<p class="muted center small">Loading sticker packs…</p>} failed="Couldn't load sticker packs">
         <Show
-          when={(packs() ?? []).length > 0}
+          when={packs().length > 0}
           fallback={
             <div class="picker-empty">
               <p>No sticker packs yet.</p>
@@ -506,7 +499,7 @@ export function StickerPicker(props: {
             </For>
           </div>
         </Show>
-      </Show>
+      </Async>
     </div>
   );
 }

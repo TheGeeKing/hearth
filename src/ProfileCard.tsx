@@ -1,5 +1,4 @@
-import { createSignal, For, onSettled, Show } from "solid-js";
-import { createQuery } from "./lib/query";
+import { createMemo, createSignal, For, Loading, onSettled, refresh, Show } from "solid-js";
 import { getUserProfile, mediaUrl, setUserRank, userPermissions } from "./lib/api";
 import { avatarColor, initials } from "./lib/format";
 import { describeAgo, presenceOf, watchPresence } from "./lib/presence";
@@ -20,11 +19,11 @@ export default function ProfileCard(props: {
   onOpenRoom: (roomId: string) => void;
 }) {
   const userId = props.target.userId;
-  const [profile] = createQuery(() => getUserProfile(userId, props.target.roomId));
+  // A profile that cannot be read leaves the card usable, with the user ID as the name.
+  const profile = createMemo(() => getUserProfile(userId, props.target.roomId).catch(() => null));
   const roomId = props.target.roomId;
-  const [perms, { refetch: refetchPerms }] = createQuery(async () =>
-    roomId ? userPermissions(roomId, userId).catch(() => null) : null,
-  );
+  const perms = createMemo(async () => (roomId ? userPermissions(roomId, userId).catch(() => null) : null));
+  const refetchPerms = () => refresh(perms);
   watchPresence(() => [userId]);
   const saved = () => notes[userId] ?? {};
   const [alias, setAlias] = createSignal(saved().alias ?? "");
@@ -82,6 +81,7 @@ export default function ProfileCard(props: {
       onClick={(e) => e.target === e.currentTarget && closeProfile()}
     >
       <div class="profile-card" ref={card} role="dialog" aria-label={`Profile of ${userId}`} style={{ width: `${CARD_WIDTH}px` }}>
+        <Loading fallback={<p class="muted small pad">Loading…</p>}>
         <div class="profile-banner" style={{ background: avatarColor(userId) }} />
         <Show
           when={profile()?.avatar}
@@ -117,9 +117,6 @@ export default function ProfileCard(props: {
                 </Show>
               </div>
             )}
-          </Show>
-          <Show when={profile.error}>
-            <p class="error small">{String(profile.error)}</p>
           </Show>
 
           <label class="profile-field">
@@ -180,6 +177,7 @@ export default function ProfileCard(props: {
             </For>
           </div>
         </div>
+        </Loading>
       </div>
     </div>
   );

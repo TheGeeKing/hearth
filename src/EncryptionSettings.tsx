@@ -1,6 +1,5 @@
 // Settings page for key backup and the recovery key.
-import { createSignal, Show } from "solid-js";
-import { createQuery } from "./lib/query";
+import { createMemo, createSignal, refresh, Show } from "solid-js";
 import {
   enableKeyBackup,
   keyBackupStatus,
@@ -8,10 +7,11 @@ import {
   turnOffRecovery,
 } from "./lib/api";
 import { RecoveryKeyDialog, SetupRecoveryDialog } from "./Encryption";
-import { Modal, useAction } from "./ui";
+import { Async, Modal, useAction } from "./ui";
 
 export default function EncryptionSettings() {
-  const [status, { refetch }] = createQuery(keyBackupStatus);
+  const status = createMemo(keyBackupStatus);
+  const refetch = () => refresh(status);
   const [dialog, setDialog] = createSignal<"setup" | "unlock" | "reset" | "off" | null>(null);
   const [newKey, setNewKey] = createSignal<string | null>(null);
   const [copied, setCopied] = createSignal(false);
@@ -44,9 +44,7 @@ export default function EncryptionSettings() {
         Your message keys can be backed up on your homeserver, encrypted with a recovery key. With
         the key you can read your history on a new session, even if you lose every device.
       </p>
-      <Show when={status.error}>
-        <p class="error small">Could not read the backup state: {String(status.error)}</p>
-      </Show>
+      <Async failed="Could not read the backup state">
       <Show when={status()}>
         {(s) => (
           <>
@@ -101,6 +99,7 @@ export default function EncryptionSettings() {
           </>
         )}
       </Show>
+      </Async>
 
       <Show when={dialog() === "setup"}>
         <SetupRecoveryDialog onClose={close} />

@@ -1,5 +1,4 @@
-import { createSignal, Show } from "solid-js";
-import { createQuery } from "./lib/query";
+import { createMemo, createSignal, refresh, Show } from "solid-js";
 import {
   mediaUrl,
   removeRoomAvatar,
@@ -10,7 +9,7 @@ import {
   type RoomSummary,
 } from "./lib/api";
 import { avatarColor, initials } from "./lib/format";
-import { Modal, useAction } from "./ui";
+import { Async, Modal, useAction } from "./ui";
 import RoomAliasesSection from "./RoomAliases";
 import RoomPermissionsSection from "./RoomPermissions";
 import RoomUpgradeSection from "./RoomUpgrade";
@@ -35,7 +34,8 @@ export default function RoomSettingsDialog(props: {
   onUpgraded: (roomId: string) => void;
 }) {
   const roomId = props.room.room_id;
-  const [settings, { refetch }] = createQuery(() => roomSettings(roomId));
+  const settings = createMemo(() => roomSettings(roomId));
+  const refetch = () => refresh(settings);
   const { busy, error, setError, run } = useAction();
   const [name, setName] = createSignal<string | null>(null);
   const [topic, setTopic] = createSignal<string | null>(null);
@@ -75,9 +75,7 @@ export default function RoomSettingsDialog(props: {
 
   return (
     <Modal title="Room settings" onClose={props.onClose}>
-      <Show when={settings.error}>
-        <p class="error small">Could not load the settings: {String(settings.error)}</p>
-      </Show>
+      <Async failed="Could not load the settings">
       <Show when={settings()}>
         {(s) => (
           <>
@@ -187,6 +185,7 @@ export default function RoomSettingsDialog(props: {
           </>
         )}
       </Show>
+      </Async>
       <Show when={error()}>
         <p class="error small">{error()}</p>
       </Show>

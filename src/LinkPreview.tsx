@@ -1,5 +1,4 @@
-import { createSignal, Show } from "solid-js";
-import { createQuery } from "./lib/query";
+import { createMemo, createSignal, Loading, Show } from "solid-js";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { linkPreview, mediaUrl, type LinkPreview } from "./lib/api";
 import { CloseIcon } from "./icons";
@@ -44,11 +43,10 @@ export const clearPreviewCache = () => cache.clear();
 /** A card for `url` with a cross to hide it. `eventKey` scopes the dismissal to one message. */
 export function LinkPreviewCard(props: { url: string; eventKey: string }) {
   const key = () => `${props.eventKey}\n${props.url}`;
-  const [preview] = createQuery(
-    () => (dismissed().has(key()) ? undefined : props.url),
-    fetchPreview,
-  );
+  // A preview that cannot be fetched is simply not shown.
+  const preview = createMemo(() => (dismissed().has(key()) ? undefined : fetchPreview(props.url)));
   return (
+    <Loading>
     <Show when={!dismissed().has(key()) && preview()}>
       {(p) => (
         <div class="link-preview">
@@ -92,5 +90,6 @@ export function LinkPreviewCard(props: { url: string; eventKey: string }) {
         </div>
       )}
     </Show>
+    </Loading>
   );
 }
