@@ -27,13 +27,17 @@ import {
   type Emoji,
 } from "./lib/emoji";
 
-/** Close on Escape or on a click outside `el`. */
+/**
+ * Close on Escape or on a click outside `el`. A control marked `data-keeps-open`
+ * (the button that toggles the picker) is not "outside": it decides for itself.
+ */
 function useDismiss(el: () => HTMLElement | undefined, onClose: () => void) {
   onSettled(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     const onDown = (e: PointerEvent) => {
       const node = el();
-      if (node && !node.contains(e.target as Node)) onClose();
+      const target = e.target as Element;
+      if (node && !node.contains(target) && !target.closest?.("[data-keeps-open]")) onClose();
     };
     document.addEventListener("keydown", onKey);
     // Next tick, so the click that opened the picker doesn't close it.
@@ -243,14 +247,14 @@ export function GifPicker(props: {
   onOpenSettings: () => void;
 }) {
   const settings = createMemo(getSettings);
-  const [provider, setProvider] = createSignal<GifProvider | null>(null);
+  /** What the person picked; until then the default provider that has a key. */
+  const [chosen, setChosen] = createSignal<GifProvider | null>(null);
   const [query, setQuery] = createSignal("");
   const [gifs, setGifs] = createSignal<Gif[]>([]);
   const [next, setNext] = createSignal<number | null>(null);
   const [loading, setLoading] = createSignal(false);
   const [sending, setSending] = createSignal<string | null>(null);
   const [error, setError] = createSignal("");
-  let timer: number | undefined;
   let requestId = 0;
 
   const available = (s: Settings): GifProvider[] => {
@@ -261,21 +265,16 @@ export function GifPicker(props: {
     return list.sort((a, b) => Number(b === s.gif_provider) - Number(a === s.gif_provider));
   };
 
-  createEffect(
-    () => [settings(), provider()] as const,
-    ([s, p]) => {
-      if (s && p === null) setProvider(available(s)[0] ?? null);
-    },
-  );
+  const provider = createMemo(() => chosen() ?? available(settings())[0] ?? null);
 
-  async function load(append: boolean) {
-    const p = provider();
-    if (!p) return;
+  /** Search `q` on `p`; with a cursor, the page after it is added to the list. */
+  async function load(p: GifProvider, q: string, cursor: number | null) {
+    const append = cursor !== null;
     const id = ++requestId;
     setLoading(true);
     setError("");
     try {
-      const page = await searchGifs(p, query(), append ? next() : null);
+      const page = await searchGifs(p, q, cursor);
       if (id !== requestId) return;
       setGifs(append ? [...gifs(), ...page.gifs] : page.gifs);
       setNext(page.next);
@@ -286,19 +285,19 @@ export function GifPicker(props: {
     }
   }
 
-  // New provider: load right away. New query: wait for typing to pause.
-  createEffect(provider, () => {
-    load(false);
-  });
+  // First look and a new provider load right away; a new query waits for typing to pause.
   createEffect(
-    query,
-    () => {
-      clearTimeout(timer);
-      timer = window.setTimeout(() => load(false), SEARCH_DELAY_MS);
+    () => [provider(), query()] as const,
+    ([p, q], previous) => {
+      if (!p) return;
+      if (!previous || previous[0] !== p) {
+        void load(p, q, null);
+        return;
+      }
+      const timer = setTimeout(() => load(p, q, null), SEARCH_DELAY_MS);
+      return () => clearTimeout(timer);
     },
-    { defer: true },
   );
-  onCleanup(() => clearTimeout(timer));
 
   async function send(gif: Gif) {
     const p = provider();
@@ -342,7 +341,7 @@ export function GifPicker(props: {
                 {(p) => (
                   <button
                     type="button" class={{ active: provider() === p }}
-                    onClick={() => provider() !== p && (setGifs([]), setProvider(p))}
+                    onClick={() => provider() !== p && (setGifs([]), setChosen(p))}
                   >
                     {PROVIDER_NAMES[p]}
                   </button>
@@ -384,7 +383,7 @@ export function GifPicker(props: {
           </Show>
           <Show when={!loading() && next() !== null && gifs().length > 0}>
             <div class="center pad-y">
-              <button type="button" onClick={() => load(true)}>
+              <button type="button" onClick={() => load(provider()!, query(), next())}>
                 Load more
               </button>
             </div>
