@@ -104,6 +104,8 @@
     update_room_settings: () => undefined,
     room_aliases: () => state.aliases,
     room_requirements: () => ({ ...requirements, can_edit: true, my_level: 100 }),
+    update_room_permissions: () => ({ ...requirements, can_edit: true, my_level: 100 }),
+    set_room_tag: () => undefined,
     room_push_mode: () => ({ custom: null, effective: "all" }),
     push_settings: () => pushSettings,
     invite_details: () => ({ inviter_id: "@maya:matrix.org", inviter_name: "Maya", is_dm: false }),
