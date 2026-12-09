@@ -5,6 +5,9 @@ import android.content.Intent
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import org.json.JSONArray
+import org.json.JSONObject
+import org.unifiedpush.android.connector.UnifiedPush
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -62,6 +65,47 @@ object HearthBridge {
     } catch (_: java.io.IOException) {
       null
     }
+
+  /** What push can do now, as JSON: installed UnifiedPush apps, the one chosen, our address, any failure. */
+  @JvmStatic
+  fun pushState(context: Context): String {
+    val prefs = PushReceiver.prefs(context)
+    return JSONObject()
+      .put("distributors", JSONArray(UnifiedPush.getDistributors(context)))
+      .put("saved", UnifiedPush.getSavedDistributor(context))
+      .put("endpoint", prefs.getString("endpoint", null))
+      .put("error", prefs.getString("error", null))
+      .toString()
+  }
+
+  /** Sign up for push with `distributor` (or the only one installed). Returns "" or what went wrong. */
+  @JvmStatic
+  fun enablePush(context: Context, distributor: String?): String {
+    return try {
+      if (!distributor.isNullOrEmpty()) {
+        UnifiedPush.saveDistributor(context, distributor)
+      } else if (UnifiedPush.getSavedDistributor(context) == null) {
+        val all = UnifiedPush.getDistributors(context)
+        if (all.isEmpty()) return "No UnifiedPush app is installed."
+        UnifiedPush.saveDistributor(context, all[0])
+      }
+      PushReceiver.prefs(context).edit().remove("error").apply()
+      UnifiedPush.register(context)
+      ""
+    } catch (e: Exception) {
+      e.message ?: "Could not turn push on."
+    }
+  }
+
+  @JvmStatic
+  fun disablePush(context: Context) {
+    try {
+      UnifiedPush.unregister(context)
+      UnifiedPush.removeDistributor(context)
+    } catch (_: Exception) {
+    }
+    PushReceiver.prefs(context).edit().clear().apply()
+  }
 
   /** Keep the process (and so the Matrix sync) alive in the background. */
   @JvmStatic

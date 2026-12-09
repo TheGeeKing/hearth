@@ -146,7 +146,8 @@ impl Default for Settings {
             muted_users: BTreeSet::new(),
             // Many Linux desktops (stock GNOME) show no tray icon, so a hidden
             // window would have no visible way back.
-            close_to_tray: !cfg!(target_os = "linux"),
+            // A phone shows a permanent notification to stay connected: opt in.
+            close_to_tray: !cfg!(any(target_os = "linux", target_os = "android")),
             gif_provider: GifProvider::default(),
             gif_send_mode: GifSendMode::default(),
             gif_rating: GifRating::default(),

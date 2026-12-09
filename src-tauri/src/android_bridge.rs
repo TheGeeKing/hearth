@@ -103,3 +103,64 @@ pub fn start_sync_service() -> Result<()> {
 pub fn stop_sync_service() -> Result<()> {
     service_call("stopSyncService")
 }
+
+/// What the Kotlin side knows about push (see `HearthBridge.pushState`).
+#[derive(serde::Deserialize, Default)]
+pub struct PushState {
+    /// Installed UnifiedPush apps.
+    pub distributors: Vec<String>,
+    /// The one in use.
+    pub saved: Option<String>,
+    /// Where pushes for this install are sent, once the UnifiedPush app has made one.
+    pub endpoint: Option<String>,
+    pub error: Option<String>,
+}
+
+fn string_of(env: &mut JNIEnv, value: JObject) -> jni::errors::Result<String> {
+    let jstr = jni::objects::JString::from(value);
+    let text: String = env.get_string(&jstr)?.into();
+    Ok(text)
+}
+
+pub fn push_state() -> Result<PushState> {
+    let json = with_bridge(|env, context, class| {
+        let out = env
+            .call_static_method(
+                class,
+                "pushState",
+                "(Landroid/content/Context;)Ljava/lang/String;",
+                &[JValue::Object(context)],
+            )?
+            .l()?;
+        string_of(env, out)
+    })?;
+    serde_json::from_str(&json).context("push state")
+}
+
+/// Sign up for push with the named UnifiedPush app, or the only one installed.
+pub fn enable_push(distributor: Option<&str>) -> Result<()> {
+    let problem = with_bridge(|env, context, class| {
+        let distributor = match distributor {
+            Some(name) => JObject::from(env.new_string(name)?),
+            None => JObject::null(),
+        };
+        let out = env
+            .call_static_method(
+                class,
+                "enablePush",
+                "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;",
+                &[JValue::Object(context), JValue::Object(&distributor)],
+            )?
+            .l()?;
+        string_of(env, out)
+    })?;
+    if problem.is_empty() {
+        Ok(())
+    } else {
+        Err(anyhow!(problem))
+    }
+}
+
+pub fn disable_push() -> Result<()> {
+    service_call("disablePush")
+}

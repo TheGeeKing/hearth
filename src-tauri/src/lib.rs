@@ -22,6 +22,7 @@ mod polls;
 mod presence;
 mod previews;
 mod profile;
+mod push;
 mod push_settings;
 mod room_aliases;
 mod room_permissions;
@@ -232,6 +233,9 @@ pub fn run() {
             settings::set_user_muted,
             tray::set_tray_unread,
             updates::can_self_update,
+            push::push_status,
+            push::enable_push,
+            push::disable_push,
             gifs::search_gifs,
             gifs::send_gif,
             stickers::sticker_packs,

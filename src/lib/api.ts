@@ -591,6 +591,18 @@ export const updateSettings = (s: {
   gifSendMode: GifSendMode;
   gifRating: GifRating;
 }) => invoke<Settings>("update_settings", s);
+/** Android: receiving messages while the app is closed, through a UnifiedPush app. */
+export type PushStatus = {
+  supported: boolean;
+  distributors: string[];
+  distributor: string | null;
+  /** Hearth has an address and told the homeservers about it. */
+  ready: boolean;
+  error: string | null;
+};
+export const pushStatus = () => invoke<PushStatus>("push_status");
+export const enablePush = (distributor?: string) => invoke<void>("enable_push", { distributor: distributor ?? null });
+export const disablePush = () => invoke<void>("disable_push");
 export const updateDesktopSettings = (s: { notifications: boolean; closeToTray: boolean }) =>
   invoke<Settings>("update_desktop_settings", s);
 /** Muted rooms and spaces -> end of the mute (ms since the epoch). */

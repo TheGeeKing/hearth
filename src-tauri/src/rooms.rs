@@ -519,6 +519,7 @@ pub async fn start_sync(
     let client = current_client(&auth).await?;
     crate::background::request_notification_permission(&app);
     crate::background::update_keep_alive(&app);
+    crate::push::register_all(&app).await;
     let mut sync = chat.sync.lock().await;
 
     let service = match sync.take() {

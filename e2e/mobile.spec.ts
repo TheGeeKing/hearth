@@ -117,6 +117,7 @@ test.describe("phone layout", () => {
     await app.locator(".tabbar").getByRole("button", { name: "Settings" }).click();
     await app.getByRole("button", { name: /^Notifications/ }).click();
     await expect(app.getByText("Stay connected in the background")).toBeVisible();
+    await expect(app.getByText("Get messages while Hearth is closed", { exact: true })).toBeVisible();
     await expect(app.getByText("system tray")).toHaveCount(0);
     await app.getByRole("button", { name: /About/ }).click();
     await expect(app.getByRole("button", { name: "Check for updates" })).toHaveCount(0);

@@ -78,6 +78,7 @@
     send_message: () => undefined, edit_message: () => undefined, delete_message: () => undefined,
     toggle_reaction: () => undefined, send_sticker: () => undefined, send_gif: () => undefined,
     get_settings: () => state.settings,
+    push_status: () => ({ supported: true, distributors: ["org.unifiedpush.distributor.ntfy"], distributor: null, ready: false, error: null }),
     update_desktop_settings: ({ notifications, closeToTray }) => (state.settings = { ...state.settings, notifications, close_to_tray: closeToTray }),
     update_settings: ({ gifProvider, gifSendMode, gifRating }) => (state.settings = { ...state.settings, gif_provider: gifProvider, gif_send_mode: gifSendMode, gif_rating: gifRating }),
     get_muted_rooms: () => ({}), get_muted_users: () => [], get_user_notes: () => state.notes,

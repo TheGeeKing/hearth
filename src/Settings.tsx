@@ -3,7 +3,10 @@ import { createMemo, createSignal, For, Loading, onSettled, Show } from "solid-j
 import type { JSX } from "@solidjs/web";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
+  disablePush,
+  enablePush,
   getSettings,
+  pushStatus,
   setGifKey,
   startSearchIndex,
   updateDesktopSettings,
@@ -134,6 +137,63 @@ function SettingsPage(props: { title: string; children: JSX.Element }) {
   );
 }
 
+/** Android: get messages while Hearth is closed, through a UnifiedPush app. */
+function BackgroundDelivery() {
+  const [status, setStatus] = createSignal(pushStatus);
+  const [chosen, setChosen] = createSignal("");
+  const { error, run } = useAction();
+
+  /** The push app answers a moment after we sign up. */
+  const refreshSoon = () => setTimeout(() => void pushStatus().then(setStatus), 2500);
+
+  return (
+    <Async loading={<p class="muted">Loading…</p>} failed="Could not load the push settings">
+      <Show when={status()}>
+        {(s) => (
+          <>
+            <Show when={s().distributors.length > 1 && !s().distributor}>
+              <label class="field">
+                <span class="muted small">Push app to use</span>
+                <select value={chosen()} onChange={(e) => setChosen(e.currentTarget.value)}>
+                  <option value="">{s().distributors[0]}</option>
+                  <For each={s().distributors.slice(1)}>{(d) => <option value={d}>{d}</option>}</For>
+                </select>
+              </label>
+            </Show>
+            <Toggle
+              title="Get messages while Hearth is closed"
+              description={
+                s().distributors.length === 0 && !s().distributor
+                  ? "Needs a UnifiedPush app such as ntfy: install one, then turn this on. Android then wakes Hearth for new messages, with no permanent notification. Notifications only say there is something new; the sender and text stay private, and the UnifiedPush project's public gateway only sees room and event ids."
+                  : s().distributor && !s().ready
+                    ? `Waiting for ${s().distributor}…`
+                    : s().ready
+                      ? `On, through ${s().distributor}. Notifications only say there is something new.`
+                      : "Android wakes Hearth for new messages, with no permanent notification. Notifications only say there is something new; the sender and text stay private."
+              }
+              checked={!!s().distributor}
+              onChange={(on) =>
+                run(async () => {
+                  if (on) await enablePush(chosen() || undefined);
+                  else await disablePush();
+                  setStatus(await pushStatus());
+                  refreshSoon();
+                })
+              }
+            />
+            <Show when={s().error}>
+              <p class="error small">Push problem: {s().error}</p>
+            </Show>
+            <Show when={error()}>
+              <p class="error small">{error()}</p>
+            </Show>
+          </>
+        )}
+      </Show>
+    </Async>
+  );
+}
+
 function DesktopSettings() {
   const [settings, setSettings] = createSignal(getSettings);
   const { error, run } = useAction();
@@ -158,11 +218,14 @@ function DesktopSettings() {
             checked={s().notifications}
             onChange={(v) => change({ notifications: v })}
           />
+          <Show when={isMobile}>
+            <BackgroundDelivery />
+          </Show>
           <Toggle
             title={isMobile ? "Stay connected in the background" : "Keep running in the system tray when closed"}
             description={
               isMobile
-                ? "Keeps Hearth connected while it's in the background so new messages notify you right away. Android shows a quiet \"Connected to receive messages\" notification while this is on. Turn it off to save battery: you'll then only get messages while the app is open."
+                ? "Another way to get messages while Hearth is closed, for phones without a push app: Hearth stays connected, and Android shows a quiet \"Connected to receive messages\" notification while this is on. It uses more battery."
                 : "Closing the window hides Hearth in the tray so notifications keep arriving. Reopen it from the tray icon (its menu has Open Hearth and Quit). Some Linux desktops show no tray icon without an extension, so this is off by default there."
             }
             checked={s().close_to_tray}
