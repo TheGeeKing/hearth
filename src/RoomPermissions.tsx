@@ -31,11 +31,19 @@ export default function RoomPermissionsSection(props: { roomId: string }) {
   const [data, setData] = createSignal(() => roomRequirements(props.roomId));
   const { busy, error, run } = useAction();
 
-  const change = (key: keyof RoomRequirements, level: number) =>
-    run(async () => {
+  // What was picked while the change is on its way: the box shows it, then
+  // goes back to what the room says (the new level, or the old one if refused).
+  const [picked, setPicked] = createSignal<Partial<Record<keyof RoomRequirements, number>>>({});
+
+  async function change(key: keyof RoomRequirements, level: number) {
+    setPicked({ ...picked(), [key]: level });
+    await run(async () => {
       setData(await updateRoomPermissions(props.roomId, { [key]: level }));
       return true;
     });
+    const { [key]: _done, ...rest } = picked();
+    setPicked(rest);
+  }
 
   const options = (d: RoomPermissionsView, current: number | null) => {
     const list = RANKS.filter(([level]) => d.my_level === null || level <= d.my_level);
@@ -65,7 +73,7 @@ export default function RoomPermissionsSection(props: { roomId: string }) {
                   >
                     <For each={options(d(), d()[row.key])}>
                       {([level, label]) => (
-                        <option value={level} selected={d()[row.key] === level}>
+                        <option value={level} selected={(picked()[row.key] ?? d()[row.key]) === level}>
                           {label}
                         </option>
                       )}
