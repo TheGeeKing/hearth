@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@fontsource/noto-color-emoji':
-        specifier: ^5.3.2
-        version: 5.3.2
+        specifier: ^5.3.4
+        version: 5.3.4
       '@solidjs/web':
         specifier: ^2.0.5
         version: 2.0.5(solid-js@2.0.5)
@@ -44,7 +44,7 @@ importers:
         version: 1.65.2
       '@solidjs/vite-plugin':
         specifier: ^3.0.1
-        version: 3.0.1(@solidjs/web@2.0.5(solid-js@2.0.5))(solid-js@2.0.5)(vite@8.4.0)
+        version: 3.0.1(@solidjs/web@2.0.5(solid-js@2.0.5))(solid-js@2.0.5)(vite@8.4.1)
       '@tauri-apps/cli':
         specifier: ^2
         version: 2.13.0
@@ -55,11 +55,11 @@ importers:
         specifier: ~7.0.2
         version: 7.0.2
       vite:
-        specifier: ^8.0.16
-        version: 8.4.0
+        specifier: ^8.4.1
+        version: 8.4.1
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(jsdom@31.0.1)(vite@8.4.0)
+        version: 5.1.2(jsdom@31.0.1)(vite@8.4.1)
 
 packages:
 
@@ -85,8 +85,8 @@ packages:
       '@noble/hashes':
         optional: true
 
-  '@fontsource/noto-color-emoji@5.3.2':
-    resolution: {integrity: sha512-rO15sQ45Dc28hMAMz1X1oSOWxcbqNL+CiHHJ7JPn1gmfiGIuR/QyLuHqBrXivSYHsHVTXGT/m6/DuQ42s5xQkw==}
+  '@fontsource/noto-color-emoji@5.3.4':
+    resolution: {integrity: sha512-SmpcRtZayq21607P1zXEY9YqaW+33RDIueZnObdkmtbhXoC1PMNAz3QNNoitUanPJiJdjOr095nrxsuGWIDn/w==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -828,8 +828,8 @@ packages:
     resolution: {integrity: sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ==}
     engines: {node: '>=22.19.0'}
 
-  vite@8.4.0:
-    resolution: {integrity: sha512-X2nUJg+9cutlz3hzqyO6p+WTwk9H257DjwAEf9EQYUFrQbDItmetadi9gYmb+l7VDy4r3VXLUnmLTwuPmzejDw==}
+  vite@8.4.1:
+    resolution: {integrity: sha512-2bl8n3+GkKBKQQR8CZC+t+3NvjWCBNh9S0Dbfu7hr7+Jjeg71jcZk7uKF6mo8GZXjIws+Nl6jhvAfHUO320VuQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
     peerDependencies:
@@ -973,7 +973,7 @@ snapshots:
 
   '@exodus/bytes@1.16.0': {}
 
-  '@fontsource/noto-color-emoji@5.3.2': {}
+  '@fontsource/noto-color-emoji@5.3.4': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
@@ -1087,7 +1087,7 @@ snapshots:
 
   '@solidjs/signals@2.0.5': {}
 
-  '@solidjs/vite-plugin@3.0.1(@solidjs/web@2.0.5(solid-js@2.0.5))(solid-js@2.0.5)(vite@8.4.0)':
+  '@solidjs/vite-plugin@3.0.1(@solidjs/web@2.0.5(solid-js@2.0.5))(solid-js@2.0.5)(vite@8.4.1)':
     dependencies:
       '@ampproject/remapping': 2.3.0
       '@solidjs/compiler': 2.0.4
@@ -1095,8 +1095,8 @@ snapshots:
       magic-string: 0.30.21
       merge-anything: 5.1.7
       solid-js: 2.0.5
-      vite: 8.4.0
-      vitefu: 1.1.4(vite@8.4.0)
+      vite: 8.4.1
+      vitefu: 1.1.4(vite@8.4.1)
 
   '@solidjs/web@2.0.5(solid-js@2.0.5)':
     dependencies:
@@ -1240,14 +1240,14 @@ snapshots:
   '@typescript/typescript-win32-x64@7.0.2':
     optional: true
 
-  '@vitest/mocker@5.1.2(vite@8.4.0)':
+  '@vitest/mocker@5.1.2(vite@8.4.1)':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
       '@vitest/spy': 5.1.2
       estree-walker: 3.0.3
       magic-string: 1.4.5
     optionalDependencies:
-      vite: 8.4.0
+      vite: 8.4.1
 
   '@vitest/spy@5.1.2': {}
 
@@ -1538,7 +1538,7 @@ snapshots:
 
   undici@8.14.1: {}
 
-  vite@8.4.0:
+  vite@8.4.1:
     dependencies:
       lightningcss: 1.33.0
       picomatch: 4.0.7
@@ -1549,14 +1549,14 @@ snapshots:
       fsevents: 2.3.3
       napi-windows-process-start-time: 0.1.0
 
-  vitefu@1.1.4(vite@8.4.0):
+  vitefu@1.1.4(vite@8.4.1):
     optionalDependencies:
-      vite: 8.4.0
+      vite: 8.4.1
 
-  vitest@5.1.2(jsdom@31.0.1)(vite@8.4.0):
+  vitest@5.1.2(jsdom@31.0.1)(vite@8.4.1):
     dependencies:
       '@types/chai': 5.2.3
-      '@vitest/mocker': 5.1.2(vite@8.4.0)
+      '@vitest/mocker': 5.1.2(vite@8.4.1)
       chai: 6.3.0
       es-module-lexer: 2.3.2
       expect-type: 1.4.0
@@ -1567,7 +1567,7 @@ snapshots:
       tinybench: 6.2.5
       tinyexec: 1.5.1
       tinyglobby: 0.2.17
-      vite: 8.4.0
+      vite: 8.4.1
       why-is-node-running: 3.2.1
     optionalDependencies:
       jsdom: 31.0.1
