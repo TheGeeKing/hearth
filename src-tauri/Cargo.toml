@@ -53,7 +53,6 @@ imagesize = "0.15.0"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 percent-encoding = "2"
 tauri-plugin-dialog = "2"
-tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 tauri-plugin-notification = "2"
 
@@ -62,6 +61,8 @@ tauri-plugin-notification = "2"
 # Desktop only: a second launch focuses the running instance instead of opening a new one.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-single-instance = "2"
+# Updates itself (phones update through their store).
+tauri-plugin-updater = "2"
 
 # WebKitGTK bindings, for the call permissions and settings (linux_webview.rs).
 # Same version and feature as wry/tauri-runtime-wry, so nothing extra is compiled.

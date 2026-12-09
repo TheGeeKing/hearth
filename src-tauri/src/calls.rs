@@ -282,6 +282,10 @@ pub async fn start_call(
     intent: String,
     dark: bool,
 ) -> CmdResult<CallStart> {
+    if cfg!(target_os = "android") {
+        // The Element Call files can't be read from the APK like plain files yet.
+        return Err("Calls aren't available in the Android app yet.".to_owned());
+    }
     if call_dir(&app).is_none() {
         return Err("Element Call is not installed. Run `pnpm fetch:call`.".to_owned());
     }

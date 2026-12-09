@@ -28,11 +28,16 @@ mod room_upgrade;
 mod rooms;
 mod search;
 mod search_index;
+mod secrets;
 mod session;
 mod settings;
 mod spoilers;
 mod stickers;
 mod timeline_view;
+#[cfg(desktop)]
+mod tray;
+#[cfg(mobile)]
+#[path = "tray_mobile.rs"]
 mod tray;
 mod updates;
 mod vault;
@@ -65,13 +70,21 @@ pub fn run() {
     let builder = builder.register_uri_scheme_protocol("ecall", |ctx, request| {
         calls::serve(ctx.app_handle(), &request)
     });
-    builder
+    let builder = builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_notification::init());
+    // Android and iOS update through their stores.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    builder
         .setup(|app| {
+            #[cfg(target_os = "android")]
+            {
+                use tauri::Manager;
+                secrets::init(app.path().app_data_dir()?.join("secrets"));
+            }
             tray::init(app.handle())?;
             media::clear_opened_files(app.handle());
             #[cfg(windows)]
