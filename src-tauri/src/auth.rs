@@ -598,5 +598,6 @@ pub async fn logout(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()>
         }
     }
     forget(&app, &id);
+    crate::background::update_keep_alive(&app);
     Ok(())
 }

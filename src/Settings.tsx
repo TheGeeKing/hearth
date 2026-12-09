@@ -153,19 +153,21 @@ function DesktopSettings() {
       {(s) => (
         <>
           <Toggle
-            title="Desktop notifications"
+            title={isMobile ? "Notifications" : "Desktop notifications"}
             description="A pop-up for new messages and invites, following your account's notification rules (muted rooms stay silent). Nothing shows for the room you are looking at. Message text appears in the pop-up, including from encrypted rooms."
             checked={s().notifications}
             onChange={(v) => change({ notifications: v })}
           />
-          <Show when={!isMobile}>
           <Toggle
-            title="Keep running in the system tray when closed"
-            description="Closing the window hides Hearth in the tray so notifications keep arriving. Reopen it from the tray icon (its menu has Open Hearth and Quit). Some Linux desktops show no tray icon without an extension, so this is off by default there."
+            title={isMobile ? "Stay connected in the background" : "Keep running in the system tray when closed"}
+            description={
+              isMobile
+                ? "Keeps Hearth connected while it's in the background so new messages notify you right away. Android shows a quiet \"Connected to receive messages\" notification while this is on. Turn it off to save battery: you'll then only get messages while the app is open."
+                : "Closing the window hides Hearth in the tray so notifications keep arriving. Reopen it from the tray icon (its menu has Open Hearth and Quit). Some Linux desktops show no tray icon without an extension, so this is off by default there."
+            }
             checked={s().close_to_tray}
             onChange={(v) => change({ close_to_tray: v })}
           />
-          </Show>
           <Show when={error()}>
             <p class="error small">{error()}</p>
           </Show>
@@ -400,7 +402,7 @@ export default function SettingsDialog(props: {
           </Show>
 
           <Show when={page() === "notifications"}>
-            <SettingsPage title="Notifications & tray">
+            <SettingsPage title={isMobile ? "Notifications" : "Notifications & tray"}>
               <DesktopSettings />
               <PushSettingsPanel />
             </SettingsPage>

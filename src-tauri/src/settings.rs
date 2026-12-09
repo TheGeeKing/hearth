@@ -264,6 +264,7 @@ pub fn update_desktop_settings(
     settings.notifications = notifications;
     settings.close_to_tray = close_to_tray;
     save(&app, &settings).map_err(|e| format!("{e:#}"))?;
+    crate::background::update_keep_alive(&app);
     Ok(view(&settings))
 }
 

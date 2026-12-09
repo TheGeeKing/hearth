@@ -202,3 +202,41 @@ async fn count(app: &AppHandle, id: &str, client: &Client) -> AccountUnread {
         mentions,
     }
 }
+
+/// Android only: keep the app alive in the background (a foreground service
+/// with a quiet notification) while the "keep running" setting is on and an
+/// account is signed in, so messages keep arriving. Elsewhere the tray does this.
+pub fn update_keep_alive(app: &AppHandle) {
+    #[cfg(target_os = "android")]
+    {
+        let wanted = settings::load(app).close_to_tray
+            && session::load_index().is_ok_and(|index| !index.accounts.is_empty());
+        let result = if wanted {
+            crate::android_bridge::start_sync_service()
+        } else {
+            crate::android_bridge::stop_sync_service()
+        };
+        if let Err(e) = result {
+            tracing::warn!("could not update the background service: {e:#}");
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = app;
+}
+
+/// Android only: ask for the right to show notifications (Android 13+).
+pub fn request_notification_permission(app: &AppHandle) {
+    #[cfg(target_os = "android")]
+    {
+        use tauri_plugin_notification::NotificationExt;
+        let app = app.clone();
+        // The plugin call waits for the user's answer.
+        tauri::async_runtime::spawn_blocking(move || {
+            if let Err(e) = app.notification().request_permission() {
+                tracing::warn!("could not ask for notification permission: {e}");
+            }
+        });
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = app;
+}
