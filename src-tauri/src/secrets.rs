@@ -7,8 +7,6 @@
 
 use anyhow::{Context, Result};
 
-pub(crate) const SERVICE: &str = "io.github.thegeeking.hearth";
-
 /// The secret stored under `user`, if there is one.
 pub fn get(user: &str) -> Result<Option<String>> {
     imp::get(user)
@@ -32,6 +30,8 @@ pub fn init(dir: std::path::PathBuf) {
 #[cfg(not(target_os = "android"))]
 mod imp {
     use super::*;
+
+    const SERVICE: &str = "io.github.thegeeking.hearth";
 
     /// Turn a keyring error into a readable one; the usual cause is that no
     /// credential store is running (Linux without a Secret Service).
@@ -84,10 +84,6 @@ mod imp {
 
     static DIR: OnceLock<PathBuf> = OnceLock::new();
 
-    /// Marks a file encrypted with the Keystore key. Older test builds wrote
-    /// plain text, which is re-encrypted the first time it is read.
-    const MAGIC: &[u8] = b"HKS1";
-
     pub fn init(dir: PathBuf) {
         let _ = DIR.set(dir);
     }
@@ -101,24 +97,15 @@ mod imp {
     }
 
     pub fn get(user: &str) -> Result<Option<String>> {
-        let bytes = match std::fs::read(path(user)?) {
+        let sealed = match std::fs::read(path(user)?) {
             Ok(bytes) => bytes,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(e).context("read credential"),
         };
-        match bytes.strip_prefix(MAGIC) {
-            Some(sealed) => {
-                let plain = android_bridge::open(sealed).context("decrypt credential")?;
-                Ok(Some(
-                    String::from_utf8(plain).context("credential is not text")?,
-                ))
-            }
-            None => {
-                let value = String::from_utf8(bytes).context("credential is not text")?;
-                set(user, &value)?;
-                Ok(Some(value))
-            }
-        }
+        let plain = android_bridge::open(&sealed).context("decrypt credential")?;
+        Ok(Some(
+            String::from_utf8(plain).context("credential is not text")?,
+        ))
     }
 
     pub fn set(user: &str, value: &str) -> Result<()> {
@@ -126,8 +113,7 @@ mod imp {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let mut data = MAGIC.to_vec();
-        data.extend(android_bridge::seal(value.as_bytes()).context("encrypt credential")?);
+        let data = android_bridge::seal(value.as_bytes()).context("encrypt credential")?;
         // Write beside the target and rename, so a crash can't leave half a token.
         let tmp = path.with_extension("tmp");
         std::fs::write(&tmp, data).context("write credential")?;
