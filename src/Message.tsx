@@ -1,4 +1,6 @@
-import { createEffect, createMemo, createSignal, deep, For, Loading, Match, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, deep, For, Loading, Match, onCleanup, Show, Switch } from "solid-js";
+import { isNarrow } from "./lib/platform";
+import { swipe } from "./lib/swipe";
 import { Portal } from "@solidjs/web";
 import { prefs } from "./lib/prefs";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -949,12 +951,36 @@ export default function Message(props: {
     openContextMenu(e, items);
   }
 
+  /** Phones: drag a message sideways to reply to it. */
+  let stopReplySwipe: (() => void) | undefined;
+  onCleanup(() => stopReplySwipe?.());
+  function watchReplySwipe(el: HTMLElement) {
+    const REPLY_AT = 56;
+    stopReplySwipe = swipe(el, {
+        direction: "left",
+        canStart: () => isNarrow() && ev().can_reply && !!props.actions.onReply,
+        onMove: (d) => {
+          el.style.setProperty("--swipe", `${-Math.min(d, 88)}px`);
+          el.classList.toggle("swipe-armed", d >= REPLY_AT);
+        },
+        onEnd: (d, _v, cancelled) => {
+          el.style.removeProperty("--swipe");
+          el.classList.remove("swipe-armed");
+          if (!cancelled && d >= REPLY_AT) {
+            navigator.vibrate?.(10);
+            props.actions.onReply?.(ev());
+          }
+        },
+      });
+  }
+
   return (
     <Show
       when={kind() !== "state"}
       fallback={<StateEvent content={ev().content} onJump={props.actions.onJumpToEvent} onOpenProfile={props.actions.onOpenProfile} />}
     >
       <article
+        ref={watchReplySwipe}
         class={["message", { "group-start": props.showSender, "mentions-me": ev().mentions_me }]}
         onPointerEnter={() => setQuick(frequentEmoji(3))}
         onContextMenu={onContextMenu}

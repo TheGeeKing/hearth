@@ -27,6 +27,18 @@ export const ArrowLeftIcon = (p: P) => (
     <path d="M19 12H5M11 6l-6 6 6 6" />
   </Icon>
 );
+export const MoreVerticalIcon = (p: P) => (
+  <Icon size={p.size}>
+    <circle cx="12" cy="5" r="1.2" />
+    <circle cx="12" cy="12" r="1.2" />
+    <circle cx="12" cy="19" r="1.2" />
+  </Icon>
+);
+export const SendIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z" />
+  </Icon>
+);
 export const ArrowDownIcon = (p: P) => (
   <Icon size={p.size}>
     <path d="M12 5v14M6 13l6 6 6-6" />

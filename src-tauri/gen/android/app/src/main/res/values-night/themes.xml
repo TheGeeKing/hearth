@@ -1,6 +1,7 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Base application theme. -->
     <style name="Theme.hearth" parent="Theme.Material3.DayNight.NoActionBar">
-        <!-- Customize your theme here. -->
+        <!-- Behind the status and gesture bars: the app's own background, light or dark. -->
+        <item name="android:windowBackground">#FF2B2D31</item>
     </style>
 </resources>

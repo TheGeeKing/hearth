@@ -33,7 +33,7 @@ import {
 } from "./lib/emoji";
 import { displayName } from "./Message";
 import { ExpressionPanel } from "./Pickers";
-import { CloseIcon, MapPinIcon, PlusCircleIcon, PlusIcon, PollIcon, SmileIcon } from "./icons";
+import { CloseIcon, MapPinIcon, PlusCircleIcon, PlusIcon, PollIcon, SendIcon, SmileIcon } from "./icons";
 import PollDialog from "./PollDialog";
 import LocationDialog from "./LocationDialog";
 
@@ -64,6 +64,8 @@ export default function Composer(props: {
 }) {
   const [text, setText] = createSignal("");
   const [panelOpen, setPanelOpen] = createSignal(false);
+  /** Phones: the attach menu (files, poll, location) behind the + button. */
+  const [attachOpen, setAttachOpen] = createSignal(false);
   const [pollOpen, setPollOpen] = createSignal(false);
   const [locationOpen, setLocationOpen] = createSignal(false);
   const [staged, setStaged] = createSignal<Staged[]>([]);
@@ -508,33 +510,47 @@ export default function Composer(props: {
             e.currentTarget.value = "";
           }}
         />
-        <button
-          type="button"
-          class="attach"
-          title="Send pictures or files"
-          disabled={!!progress() || !!props.editing}
-          onClick={() => filePicker.click()}
-        >
-          <PlusCircleIcon size={22} />
-        </button>
-        <button
-          type="button"
-          class="attach"
-          title="Create a poll"
-          disabled={!!progress() || !!props.editing}
-          onClick={() => setPollOpen(true)}
-        >
-          <PollIcon size={22} />
-        </button>
-        <button
-          type="button"
-          class="attach"
-          title="Share a location"
-          disabled={!!progress() || !!props.editing}
-          onClick={() => setLocationOpen(true)}
-        >
-          <MapPinIcon size={22} />
-        </button>
+        <div class={["attach-group", { open: attachOpen() }]}>
+          <button
+            type="button"
+            class="attach attach-toggle"
+            title="Attach"
+            aria-label="Attach"
+            aria-expanded={attachOpen() ? "true" : "false"}
+            onClick={() => setAttachOpen(!attachOpen())}
+          >
+            <PlusCircleIcon size={26} />
+          </button>
+          <div class="attach-items" onClick={() => setAttachOpen(false)}>
+          <button
+            type="button"
+            class="attach"
+            title="Send pictures or files"
+            disabled={!!progress() || !!props.editing}
+            onClick={() => filePicker.click()}
+          >
+            <PlusCircleIcon size={22} />
+          </button>
+          <button
+            type="button"
+            class="attach"
+            title="Create a poll"
+            disabled={!!progress() || !!props.editing}
+            onClick={() => setPollOpen(true)}
+          >
+            <PollIcon size={22} />
+          </button>
+          <button
+            type="button"
+            class="attach"
+            title="Share a location"
+            disabled={!!progress() || !!props.editing}
+            onClick={() => setLocationOpen(true)}
+          >
+            <MapPinIcon size={22} />
+          </button>
+          </div>
+        </div>
         <textarea
           ref={input}
           rows={1}
@@ -625,6 +641,11 @@ export default function Composer(props: {
         >
           <SmileIcon size={22} />
         </button>
+        <Show when={text().trim() !== "" || staged().length > 0}>
+          <button type="submit" class="send-button" title="Send" aria-label="Send" disabled={!!progress()}>
+            <SendIcon size={20} />
+          </button>
+        </Show>
       </form>
       <Show when={locationOpen()}>
         <LocationDialog roomId={props.roomId} threadId={props.threadId} onClose={() => setLocationOpen(false)} />

@@ -7,6 +7,7 @@ import { isMutedNow, loadMutedUsers, loadMutes, mutedRoomIds, resetMutes } from 
 import { clearMentionRequest } from "./lib/mentions";
 import { onSettledAsync } from "./lib/lifecycle";
 import { isNarrow } from "./lib/platform";
+import { swipe } from "./lib/swipe";
 import { clearPreviewCache } from "./LinkPreview";
 import RoomMenu, { roomMenuHandler } from "./RoomMenu";
 import ContextMenu, { openContextMenuAt, type MenuItem } from "./ContextMenu";
@@ -86,8 +87,34 @@ export default function Chat(props: {
   }
   /** Back from a room to the room list (narrow screens). */
   function leaveRoom() {
+    setSelectedIdRaw(null);
     if (history.state?.room) history.back();
-    else setSelectedIdRaw(null);
+  }
+  let chatEl: HTMLDivElement | undefined;
+  /** A swipe from the left edge of the conversation: back, or close the open side panel. */
+  function backOrClosePanel() {
+    const close = chatEl?.querySelector<HTMLElement>('.thread-panel button[title^="Close"]');
+    if (close) close.click();
+    else leaveRoom();
+  }
+  /** Follow the finger while swiping back from a conversation. */
+  let stopBackSwipe: (() => void) | undefined;
+  onCleanup(() => stopBackSwipe?.());
+  function watchBackSwipe(el: HTMLElement) {
+    stopBackSwipe = swipe(el, {
+        direction: "right",
+        canStart: () => isNarrow() && !!selectedId(),
+        onMove: (d) => {
+          if (chatEl?.querySelector(".thread-panel")) return;
+          chatEl?.classList.add("dragging");
+          chatEl?.style.setProperty("--drag", `${d}px`);
+        },
+        onEnd: (d, v, cancelled) => {
+          chatEl?.classList.remove("dragging");
+          chatEl?.style.removeProperty("--drag");
+          if (!cancelled && (d > el.clientWidth * 0.3 || v > 0.55)) backOrClosePanel();
+        },
+      });
   }
   const [error, setError] = createSignal("");
   const [encryption, setEncryption] = createSignal<EncryptionStatus | null>(null);
@@ -361,12 +388,13 @@ export default function Chat(props: {
   });
 
   return (
-    <div class={["chat", { "room-open": !!selectedId() }]}>
+    <div ref={chatEl} class={["chat", { "room-open": !!selectedId() }]}>
       <RoomMenu />
       <ContextMenu />
       <ForwardDialog rooms={rooms} />
       <ViewSourceDialog />
       <ModerationDialog />
+      <div class="list-pane">
       <nav class="rail" aria-label="Views">
         <RailButton
           label="Direct messages"
@@ -501,9 +529,36 @@ export default function Chat(props: {
           </button>
         </footer>
       </aside>
+      {/* Phones: Discord-style tabs along the bottom instead of the user panel. */}
+      <nav class="tabbar" aria-label="Main">
+        <button class="tab active" aria-current="page">
+          <ChatIcon size={22} />
+          <span>Chats</span>
+        </button>
+        <button class="tab" onClick={() => setRoomDialog("explore")}>
+          <CompassIcon size={22} />
+          <span>Explore</span>
+        </button>
+        <button class="tab" onClick={() => setSettingsOpen(true)}>
+          <GearIcon size={22} />
+          <span>Settings</span>
+        </button>
+        <button class="tab" title="Your account" onClick={(e) => void openAccountMenu(e.currentTarget)}>
+          <span class="avatar tab-avatar" style={{ background: avatarColor(props.user.user_id) }}>
+            <Show when={ownAvatar()} fallback={initials(props.user.user_id.slice(1))}>
+              {(src) => <img class="avatar-fill" src={mediaUrl(src(), { thumb: 32 })} alt="" />}
+            </Show>
+          </span>
+          <span>You</span>
+          <Show when={elsewhere().notifications}>
+            <span class="count-badge tab-badge">{elsewhere().notifications > 99 ? "99+" : elsewhere().notifications}</span>
+          </Show>
+        </button>
+      </nav>
+      </div>
 
       <CallFrame />
-      <main class="main">
+      <main class="main" ref={watchBackSwipe}>
         <EncryptionBanner status={encryption()} onOpen={setDialog} />
         {/* Keyed on the room ID only: a new timeline per room, but unread or
             name updates of the same room must not remount it. */}

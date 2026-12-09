@@ -39,7 +39,7 @@ import { rememberEmoji } from "./lib/emoji";
 import { hasKnownName, openProfile, rememberNames, roomName } from "./lib/people";
 import { useAction } from "./ui";
 import { isAndroid } from "./lib/platform";
-import { ArrowDownIcon, ArrowLeftIcon, AtIcon, GearIcon, HashIcon, LogOutIcon, PinIcon, SearchIcon, UsersIcon, UserPlusIcon, VideoIcon } from "./icons";
+import { ArrowDownIcon, ArrowLeftIcon, MoreVerticalIcon, AtIcon, GearIcon, HashIcon, LogOutIcon, PinIcon, SearchIcon, UsersIcon, UserPlusIcon, VideoIcon } from "./icons";
 import { callProblem, callRoomId, openCall } from "./CallFrame";
 import MembersPanel from "./MembersPanel";
 import PinnedPanel from "./PinnedPanel";
@@ -111,6 +111,8 @@ export default function Timeline(props: {
   const [error, setError] = createSignal("");
   const [threadId, setThreadIdRaw] = createSignal<string | null>(null);
   const [showPins, setShowPins] = createSignal(false);
+  /** Phones: the rest of the header actions, in a sheet. */
+  const [moreOpen, setMoreOpen] = createSignal(false);
   // One side panel at a time.
   const [showSearch, setShowSearch] = createSignal(false);
   const [showMembers, setShowMembers] = createSignal(false);
@@ -768,10 +770,12 @@ export default function Timeline(props: {
             </h2>
           )}
         </Show>
-        <div class="header-actions">
-          <Show when={!isAndroid}>
+        <Show when={moreOpen()}>
+          <div class="more-backdrop" onClick={() => setMoreOpen(false)} />
+        </Show>
+        <div class={["header-actions", { "more-open": moreOpen() }]} onClick={() => setMoreOpen(false)}>
           <button
-            class={["icon-button", { active: callRoomId() === roomId }]}
+            class={["icon-button keep", { active: callRoomId() === roomId }]}
             title={callProblem() || "Start or join a call"}
             onClick={async () => {
               await openCall(roomId);
@@ -780,10 +784,9 @@ export default function Timeline(props: {
           >
             <VideoIcon size={20} />
           </button>
-          </Show>
           <button
-            class={["icon-button", { active: showSearch() }]}
-            title="Search messages (Ctrl+F)"
+            class={["icon-button keep", { active: showSearch() }]}
+            title={isAndroid ? "Search messages" : "Search messages (Ctrl+F)"}
             onClick={toggleSearch}
           >
             <SearchIcon size={20} />
@@ -832,6 +835,17 @@ export default function Timeline(props: {
             onClick={() => props.onLeave()}
           >
             <LogOutIcon />
+          </button>
+          <button
+            class="icon-button keep more-button"
+            title="More"
+            aria-label="More"
+            onClick={(e) => {
+              e.stopPropagation();
+              setMoreOpen(true);
+            }}
+          >
+            <MoreVerticalIcon size={22} />
           </button>
         </div>
       </header>
