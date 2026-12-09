@@ -526,11 +526,9 @@ pub async fn start_sync(
             handle.room_list_task.abort();
             handle.service
         }
-        None => {
-            let service = Arc::new(SyncService::builder(client).build().await.map_err(err)?);
-            service.start().await;
-            service
-        }
+        None => crate::background::start_service(client)
+            .await
+            .map_err(err)?,
     };
 
     let task = tauri::async_runtime::spawn(room_list_task(app, service.room_list_service()));

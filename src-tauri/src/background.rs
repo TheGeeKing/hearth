@@ -9,7 +9,7 @@
 use std::{sync::Arc, time::Duration};
 
 use matrix_sdk::Client;
-use matrix_sdk_ui::sync_service::SyncService;
+use matrix_sdk_ui::sync_service::{State, SyncService};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, async_runtime::JoinHandle};
 
@@ -49,6 +49,49 @@ struct AccountUnread {
     mentions: u64,
 }
 
+/// Build and start a sync service that heals itself: offline mode waits for
+/// the server to come back (sleep, lost network), and `keep_alive` restarts it
+/// when a sync fails for good, which would otherwise leave it dead until the
+/// app restarts.
+pub async fn start_service(
+    client: Client,
+) -> Result<Arc<SyncService>, matrix_sdk_ui::sync_service::Error> {
+    let service = Arc::new(
+        SyncService::builder(client)
+            .with_offline_mode()
+            .build()
+            .await?,
+    );
+    service.start().await;
+    keep_alive(&service);
+    Ok(service)
+}
+
+/// Restart the service whenever it ends up in a terminal state. It holds only
+/// a weak reference, so it ends with the service.
+fn keep_alive(service: &Arc<SyncService>) {
+    let weak = Arc::downgrade(service);
+    let mut states = service.state();
+    tauri::async_runtime::spawn(async move {
+        let mut delay = Duration::from_secs(2);
+        while let Some(state) = states.next().await {
+            let Some(service) = weak.upgrade() else { break };
+            match state {
+                State::Error(e) => {
+                    tracing::warn!("sync stopped ({e}), restarting in {delay:?}");
+                    tokio::time::sleep(delay).await;
+                    delay = (delay * 2).min(Duration::from_secs(60));
+                    service.start().await;
+                }
+                State::Running => delay = Duration::from_secs(2),
+                // Terminated also follows a deliberate `stop`, which goes
+                // through Idle: leave those alone.
+                _ => {}
+            }
+        }
+    });
+}
+
 /// Let the account sync in the background, unless it is the active one.
 pub async fn start(app: &AppHandle, id: &str) {
     let state = app.state::<AppState>();
@@ -59,14 +102,13 @@ pub async fn start(app: &AppHandle, id: &str) {
     let Some(loaded) = accounts.get_mut(id).filter(|l| l.sync.is_none()) else {
         return;
     };
-    let service = match SyncService::builder(loaded.client.clone()).build().await {
-        Ok(service) => Arc::new(service),
+    let service = match start_service(loaded.client.clone()).await {
+        Ok(service) => service,
         Err(e) => {
             tracing::warn!("could not sync account {id} in the background: {e}");
             return;
         }
     };
-    service.start().await;
     let counter = tauri::async_runtime::spawn(count_task(
         app.clone(),
         id.to_owned(),
