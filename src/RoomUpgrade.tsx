@@ -1,12 +1,13 @@
 // Moving a room to a newer room version, and the notice shown in a room that
 // was already replaced.
-import { createResource, createSignal, For, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
+import { createQuery } from "./lib/query";
 import { roomUpgradeInfo, upgradeRoom } from "./lib/api";
 import { useAction } from "./ui";
 
 /** Bar above a room that was replaced by another one. */
 export function ReplacedBanner(props: { roomId: string; onOpen: (roomId: string) => void }) {
-  const [info] = createResource(() => props.roomId, roomUpgradeInfo);
+  const [info] = createQuery(() => props.roomId, roomUpgradeInfo);
   return (
     <Show when={info()?.successor}>
       {(next) => (
@@ -24,7 +25,7 @@ export default function RoomUpgradeSection(props: {
   roomId: string;
   onUpgraded: (roomId: string) => void;
 }) {
-  const [info] = createResource(() => props.roomId, roomUpgradeInfo);
+  const [info] = createQuery(() => props.roomId, roomUpgradeInfo);
   const [confirming, setConfirming] = createSignal(false);
   const [version, setVersion] = createSignal<string | null>(null);
   const { busy, error, run } = useAction();

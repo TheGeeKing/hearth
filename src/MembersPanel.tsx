@@ -1,4 +1,5 @@
-import { createResource, For, Show } from "solid-js";
+import { For, Show } from "solid-js";
+import { createQuery } from "./lib/query";
 import { listRoomMembers, mediaUrl } from "./lib/api";
 import { avatarColor, initials } from "./lib/format";
 import { userName } from "./lib/people";
@@ -12,9 +13,9 @@ export default function MembersPanel(props: {
   onOpenProfile: (userId: string, anchor: Element) => void;
   onClose: () => void;
 }) {
-  const [data] = createResource(() => props.roomId, listRoomMembers);
+  const [data] = createQuery(() => props.roomId, listRoomMembers);
   const list = () =>
-    [...(data.latest?.members ?? [])].sort((a, b) =>
+    [...(data()?.members ?? [])].sort((a, b) =>
       userName(a.user_id, a.display_name).localeCompare(userName(b.user_id, b.display_name), undefined, {
         sensitivity: "base",
       }),
@@ -26,7 +27,7 @@ export default function MembersPanel(props: {
         <span class="header-icon">
           <UsersIcon size={20} />
         </span>
-        <strong class="thread-title">Members{data.latest ? ` — ${list().length}` : ""}</strong>
+        <strong class="thread-title">Members{data() ? ` — ${list().length}` : ""}</strong>
         <button class="icon-button" title="Close" onClick={props.onClose}>
           <CloseIcon />
         </button>

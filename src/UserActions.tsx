@@ -183,7 +183,7 @@ function Confirm(props: { moderation: Moderation }) {
       <Show when={copy.reason}>
         <label class="profile-field">
           <span class="profile-label">Reason (optional, they see it)</span>
-          <input value={reason()} maxLength={200} onInput={(e) => setReason(e.currentTarget.value)} />
+          <input value={reason()} maxlength={200} onInput={(e) => setReason(e.currentTarget.value)} />
         </label>
       </Show>
       <Show when={error()}>

@@ -19,6 +19,7 @@
   "license": "GPL-3.0-only",
   "dependencies": {
     "@fontsource/noto-color-emoji": "^5.3.2",
+    "@solidjs/web": "^2.0.5",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-opener": "^2",
     "@tauri-apps/plugin-process": "^2.4.0",
@@ -26,14 +27,14 @@
     "emojibase-data": "^18.0.0",
     "highlight.js": "^11.12.0",
     "katex": "^0.19.1",
-    "solid-js": "^1.9.3"
+    "solid-js": "^2.0.5"
   },
   "devDependencies": {
+    "@solidjs/vite-plugin": "^3.0.1",
     "@tauri-apps/cli": "^2",
     "jsdom": "^31.0.1",
     "typescript": "~7.0.2",
     "vite": "^8.0.16",
-    "vite-plugin-solid": "^2.11.12",
     "vitest": "^5.1.2"
   }
 }

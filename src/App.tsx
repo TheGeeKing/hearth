@@ -1,10 +1,11 @@
-import { createSignal, Match, Show, onCleanup, onMount, Switch } from "solid-js";
+import { createSignal, Match, Show, Switch } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
 import Chat from "./Chat";
 import Login from "./Login";
 import UpdateBanner from "./UpdateBanner";
 import { logout, restoreSession, switchAccount, type UserInfo } from "./lib/api";
 import { checkForUpdate } from "./lib/updater";
+import { onSettledAsync } from "./lib/lifecycle";
 import { clearAccountUnread, listenAccountUnread } from "./lib/accounts";
 // Bundled colour emoji, so emoji the OS font lacks still render.
 import "@fontsource/noto-color-emoji/emoji.css";
@@ -31,7 +32,7 @@ function App() {
     return s.kind === "signed-in" ? s.user : undefined;
   };
 
-  onMount(async () => {
+  onSettledAsync(async (cleanup) => {
     const unlisten = await listen("session-expired", async () => {
       // Drop the dead account (so it can be added again), then fall back to another one.
       const ended = "Your session has ended. Please sign in again.";
@@ -45,20 +46,20 @@ function App() {
         setScreen({ kind: "signed-out", notice: ended });
       }
     });
-    onCleanup(unlisten);
+    cleanup(unlisten);
 
     const unlistenUnread = await listenAccountUnread();
-    onCleanup(unlistenUnread);
+    cleanup(unlistenUnread);
     const unlistenExpired = await listen<string | null>("account-expired", (e) =>
       setNotice(`${e.payload ?? "An account"} was signed out: its session has ended.`),
     );
-    onCleanup(unlistenExpired);
+    cleanup(unlistenExpired);
 
     // Release builds only: the dev server has no signed update feed.
     if (import.meta.env.PROD) {
       void checkForUpdate(true);
       const timer = setInterval(() => void checkForUpdate(true), 6 * 60 * 60 * 1000);
-      onCleanup(() => clearInterval(timer));
+      cleanup(() => clearInterval(timer));
     }
 
     try {

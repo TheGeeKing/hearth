@@ -1,3 +1,4 @@
+import { flush } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 import { backend, callsTo, deferred } from "../test/backend";
 import type { RoomSummary } from "./api";
@@ -31,6 +32,7 @@ describe("room mutes", () => {
     backend({ set_room_mute: () => d.promise });
     const m = await fresh();
     m.muteRoom("!a:x", null);
+    flush();
     expect(m.isMutedNow("!a:x")).toBe(true);
     expect(m.muteEnd("!a:x")).toBe(m.MUTE_FOREVER);
     expect(callsTo("set_room_mute")).toEqual([{ roomId: "!a:x", until: m.MUTE_FOREVER }]);
@@ -43,7 +45,9 @@ describe("room mutes", () => {
     backend({ set_room_mute: {} });
     const m = await fresh();
     m.muteRoom("!a:x", 60_000);
+    flush();
     m.unmuteRoom("!a:x");
+    flush();
     expect(m.isMutedNow("!a:x")).toBe(false);
     expect(callsTo("set_room_mute").slice(-1)[0]).toEqual({ roomId: "!a:x", until: null });
   });
@@ -59,6 +63,7 @@ describe("room mutes", () => {
       room("!other"),
     ];
     m.muteRoom("!space", null);
+    flush();
     expect(m.mutedRoomIds(rooms)).toEqual(new Set(["!space", "!sub", "!r1", "!r2"]));
   });
 
@@ -66,6 +71,7 @@ describe("room mutes", () => {
     backend({ set_room_mute: {} });
     const m = await fresh();
     m.muteRoom("!s", null);
+    flush();
     expect(m.mutedRoomIds([room("!s", { is_space: true, children: ["!s"] })])).toEqual(new Set(["!s"]));
   });
 
@@ -73,7 +79,9 @@ describe("room mutes", () => {
     backend({ set_room_mute: {} });
     const m = await fresh();
     m.muteRoom("!a:x", null);
+    flush();
     m.resetMutes();
+    flush();
     expect(m.isMutedNow("!a:x")).toBe(false);
   });
 });
@@ -83,6 +91,7 @@ describe("user mutes", () => {
     backend({ set_user_muted: () => ["@a:x", "@b:x"] });
     const m = await fresh();
     m.muteUser("@a:x", true);
+    flush();
     expect(m.isUserMuted("@a:x")).toBe(true);
     await new Promise((r) => setTimeout(r, 0));
     expect(m.isUserMuted("@b:x")).toBe(true);
@@ -92,8 +101,11 @@ describe("user mutes", () => {
     backend({ set_user_muted: () => ["@a:x"] });
     const m = await fresh();
     m.muteUser("@a:x", true);
+    flush();
     m.muteUser("@b:x", true);
+    flush();
     m.muteUser("@b:x", false);
+    flush();
     expect(m.isUserMuted("@a:x")).toBe(true);
     expect(m.isUserMuted("@b:x")).toBe(false);
   });

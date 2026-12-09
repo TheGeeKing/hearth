@@ -2,8 +2,7 @@
 // homeserver about them, a minute apart, and only while the window is visible.
 // Servers with presence turned off answer with errors: after two empty rounds
 // the lookups stop until the account changes.
-import { createEffect, onCleanup } from "solid-js";
-import { createStore, reconcile } from "solid-js/store";
+import { createEffect, createStore, reconcile } from "solid-js";
 import { userPresence, type Presence } from "./api";
 
 const REFRESH_MS = 60_000;
@@ -38,7 +37,9 @@ async function refresh() {
     const answers = await userPresence(due);
     if (Object.keys(answers).length === 0) emptyRounds += 1;
     else emptyRounds = 0;
-    setKnown(answers);
+    setKnown((s) => {
+      Object.assign(s, answers);
+    });
   } catch (e) {
     emptyRounds += 1;
     console.warn("presence", e);
@@ -50,19 +51,21 @@ async function refresh() {
 
 /** Show presence for these people for as long as the calling component lives. */
 export function watchPresence(ids: () => string[]) {
-  createEffect(() => {
-    const mine = [...new Set(ids())];
-    for (const id of mine) wanted.set(id, (wanted.get(id) ?? 0) + 1);
-    // Newly wanted people are fetched soon, not at the next minute.
-    schedule(400);
-    onCleanup(() => {
-      for (const id of mine) {
-        const n = (wanted.get(id) ?? 1) - 1;
-        if (n <= 0) wanted.delete(id);
-        else wanted.set(id, n);
-      }
-    });
-  });
+  createEffect(
+    () => [...new Set(ids())],
+    (mine) => {
+      for (const id of mine) wanted.set(id, (wanted.get(id) ?? 0) + 1);
+      // Newly wanted people are fetched soon, not at the next minute.
+      schedule(400);
+      return () => {
+        for (const id of mine) {
+          const n = (wanted.get(id) ?? 1) - 1;
+          if (n <= 0) wanted.delete(id);
+          else wanted.set(id, n);
+        }
+      };
+    },
+  );
 }
 
 export const presenceOf = (userId: string | null | undefined): Presence | undefined =>
@@ -74,7 +77,9 @@ export function resetPresence() {
   wanted.clear();
   fetchedAt.clear();
   emptyRounds = 0;
-  setKnown(reconcile({}));
+  setKnown((s) => {
+    reconcile({})(s);
+  });
 }
 
 /** "5 minutes ago", for a last-active age in milliseconds. */

@@ -1,6 +1,7 @@
 // The addresses (#name:server) of a room, inside the room settings dialog.
 // Changes apply at once; they don't wait for the dialog's Save button.
-import { createResource, createSignal, For, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
+import { createQuery } from "./lib/query";
 import {
   addRoomAlias,
   removeRoomAlias,
@@ -11,7 +12,7 @@ import {
 import { useAction } from "./ui";
 
 export default function RoomAliasesSection(props: { roomId: string }) {
-  const [data, { mutate }] = createResource(() => roomAliases(props.roomId));
+  const [data, { mutate }] = createQuery(() => roomAliases(props.roomId));
   const [name, setName] = createSignal("");
   const { busy, error, run } = useAction();
 
@@ -75,7 +76,7 @@ export default function RoomAliasesSection(props: { roomId: string }) {
             >
               <input
                 placeholder="new-address"
-                maxLength={100}
+                maxlength={100}
                 value={name()}
                 onInput={(e) => setName(e.currentTarget.value)}
               />

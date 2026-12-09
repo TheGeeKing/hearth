@@ -1,6 +1,7 @@
 // "View source": a message's raw event. The dialog is mounted once (in Chat);
 // any message opens it with `openSource`.
-import { createResource, createSignal, Show } from "solid-js";
+import { createSignal, Show } from "solid-js";
+import { createQuery } from "./lib/query";
 import { eventSource } from "./lib/api";
 import { Modal } from "./ui";
 
@@ -23,7 +24,7 @@ export default function ViewSourceDialog() {
 }
 
 function Source(props: { target: Target; onClose: () => void }) {
-  const [source] = createResource(() =>
+  const [source] = createQuery(() =>
     eventSource(props.target.roomId, props.target.eventId, props.target.threadId),
   );
   const [copied, setCopied] = createSignal(false);

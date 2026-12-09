@@ -49,9 +49,7 @@ describe("PushSettingsPanel", () => {
     expect($(host, ".toggle-row")).not.toBeNull();
   });
 
-  // Solid 1: a rejected createResource throws on read and the app has no
-  // ErrorBoundary, so this message never shows. Enabled by the Solid 2 migration.
-  it.skip("says why the rules could not be loaded", async () => {
+  it("says why the rules could not be loaded", async () => {
     const d = deferred<PushSettings>();
     backend({ push_settings: () => d.promise });
     const host = mount(() => <PushSettingsPanel />);

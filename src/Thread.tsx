@@ -1,4 +1,5 @@
-import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
+import { onSettledAsync } from "./lib/lifecycle";
 import { listen } from "@tauri-apps/api/event";
 import {
   closeThread,
@@ -70,12 +71,12 @@ export default function Thread(props: {
   const events = () => items().filter((i): i is EventItem => i.type === "event");
   const replies = () => events().filter((e) => e.event_id !== props.threadId);
 
-  onMount(async () => {
+  onSettledAsync(async (cleanup) => {
     const unlisten = await listen<ThreadUpdate>("thread-timeline", (e) => {
       if (e.payload.room_id !== props.roomId || e.payload.thread_id !== props.threadId) return;
       setItems((old) => applyDiffsPlain(old, e.payload.diffs));
     });
-    onCleanup(unlisten);
+    cleanup(unlisten);
     try {
       await openThread(props.roomId, props.threadId);
     } catch (e) {
@@ -88,10 +89,10 @@ export default function Thread(props: {
 
   // Newest at the bottom: follow new replies.
   createEffect(
-    on(
-      () => items().length,
-      () => requestAnimationFrame(() => (scroller.scrollTop = scroller.scrollHeight)),
-    ),
+    () => items().length,
+    () => {
+      requestAnimationFrame(() => (scroller.scrollTop = scroller.scrollHeight));
+    },
   );
 
   function startsGroup(index: number) {

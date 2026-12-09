@@ -1,6 +1,6 @@
 // Dev server for the README screenshots: serves the real UI with a fake backend.
 import { defineConfig } from "vite";
-import solid from "vite-plugin-solid";
+import solid from "@solidjs/vite-plugin";
 import { fileURLToPath } from "node:url";
 
 export default defineConfig({

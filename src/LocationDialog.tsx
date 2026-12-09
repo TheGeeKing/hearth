@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, Show } from "solid-js";
 import { readCoordinates, sendLocation, type GeoPoint } from "./lib/api";
 import { formatPoint } from "./lib/geo";
 import { Modal, useAction } from "./ui";
@@ -20,19 +20,21 @@ export default function LocationDialog(props: {
   const [minutes, setMinutes] = createSignal(60);
 
   // Read the typed text after a short pause.
-  createEffect(() => {
-    const text = typed().trim();
-    if (!text) {
-      setUnreadable(false);
-      return;
-    }
-    const timer = setTimeout(async () => {
-      const found = await readCoordinates(text).catch(() => null);
-      setUnreadable(!found);
-      if (found) setPoint(found);
-    }, 250);
-    onCleanup(() => clearTimeout(timer));
-  });
+  createEffect(
+    () => typed().trim(),
+    (text) => {
+      if (!text) {
+        setUnreadable(false);
+        return;
+      }
+      const timer = setTimeout(async () => {
+        const found = await readCoordinates(text).catch(() => null);
+        setUnreadable(!found);
+        if (found) setPoint(found);
+      }, 250);
+      return () => clearTimeout(timer);
+    },
+  );
 
   function locate() {
     if (!("geolocation" in navigator)) {
@@ -101,7 +103,7 @@ export default function LocationDialog(props: {
         <span class="profile-label">Name (optional)</span>
         <input
           value={label()}
-          maxLength={120}
+          maxlength={120}
           placeholder="The office, meeting point…"
           onInput={(e) => setLabel(e.currentTarget.value)}
         />

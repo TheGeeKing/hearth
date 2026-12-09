@@ -49,7 +49,7 @@ export default function PollDialog(props: {
         <span class="profile-label">Question</span>
         <input
           value={question()}
-          maxLength={340}
+          maxlength={340}
           placeholder="What do you want to ask?"
           ref={(el) => queueMicrotask(() => el.focus())}
           onInput={(e) => setQuestion(e.currentTarget.value)}
@@ -62,7 +62,7 @@ export default function PollDialog(props: {
             <div class="poll-answer-input">
               <input
                 value={answer}
-                maxLength={340}
+                maxlength={340}
                 placeholder={`Answer ${i() + 1}`}
                 onInput={(e) => setAnswer(i(), e.currentTarget.value)}
               />

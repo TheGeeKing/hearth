@@ -117,9 +117,7 @@ describe("App", () => {
     expect(listenerCount("account-unread")).toBe(1);
   });
 
-  // Solid 1 loses the owner after the first `await` in onMount, so these
-  // cleanups never run. Enabled by the Solid 2 migration, which fixes it.
-  it.skip("stops listening when the app is torn down", async () => {
+  it("stops listening when the app is torn down", async () => {
     backend({ restore_session: null });
     mount(() => <App />);
     await settle();

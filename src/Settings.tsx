@@ -1,5 +1,7 @@
 // Settings: a full-screen, Discord-style menu with a category list on the left.
-import { createResource, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createSignal, For, onSettled, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createQuery } from "./lib/query";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   getSettings,
@@ -85,7 +87,7 @@ function KeyRow(props: {
     <div class="settings-key">
       <div class="settings-key-head">
         <strong>{props.provider.name}</strong>
-        <span class="small" classList={{ muted: !props.hasKey }}>
+        <span class={["small", { muted: !props.hasKey }]}>
           {props.hasKey ? "✓ Key saved" : "No key"}
         </span>
         <button type="button" class="link small" onClick={() => openUrl(props.provider.signup)}>
@@ -133,7 +135,7 @@ function SettingsPage(props: { title: string; children: JSX.Element }) {
 }
 
 function DesktopSettings() {
-  const [settings, { mutate }] = createResource(getSettings);
+  const [settings, { mutate }] = createQuery(getSettings);
   const { error, run } = useAction();
 
   function change(patch: Partial<Pick<Settings, "notifications" | "close_to_tray">>) {
@@ -171,7 +173,7 @@ function DesktopSettings() {
 }
 
 function GifSettings() {
-  const [settings, { mutate }] = createResource(getSettings);
+  const [settings, { mutate }] = createQuery(getSettings);
   const { error, run } = useAction();
 
   function change(patch: Partial<Pick<Settings, "gif_provider" | "gif_send_mode" | "gif_rating">>) {
@@ -268,7 +270,7 @@ function GifSettings() {
 }
 
 function AboutSettings() {
-  const [version] = createResource(getVersion);
+  const [version] = createQuery(getVersion);
   const state = updateState;
   return (
     <>
@@ -318,10 +320,10 @@ export default function SettingsDialog(props: {
 }) {
   const [page, setPage] = createSignal<PageId>("account");
 
-  onMount(() => {
+  onSettled(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && props.onClose();
     window.addEventListener("keydown", onKey);
-    onCleanup(() => window.removeEventListener("keydown", onKey));
+    return () => window.removeEventListener("keydown", onKey);
   });
 
   return (
@@ -335,8 +337,7 @@ export default function SettingsDialog(props: {
                 <For each={group.pages}>
                   {(p) => (
                     <button
-                      class="settings-nav-item"
-                      classList={{ active: page() === p.id }}
+                      class={["settings-nav-item", { active: page() === p.id }]}
                       onClick={() => setPage(p.id)}
                     >
                       {p.label}

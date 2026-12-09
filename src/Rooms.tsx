@@ -1,5 +1,6 @@
 // Invites, joining, creating and leaving rooms.
-import { createResource, createSignal, For, onMount, Show } from "solid-js";
+import { createSignal, For, onSettled, Show } from "solid-js";
+import { createQuery } from "./lib/query";
 import {
   acceptInvite,
   cancelKnock,
@@ -23,7 +24,7 @@ export type RoomDialog = "start-chat" | "explore" | "new-room" | null;
 
 /** Shown instead of the timeline for rooms we're invited to. */
 export function InviteView(props: { room: RoomSummary; onDeclined: () => void }) {
-  const [info] = createResource(() => props.room.room_id, inviteDetails);
+  const [info] = createQuery(() => props.room.room_id, inviteDetails);
   const { busy, error, run } = useAction();
   const inviter = () => info()?.inviter_name ?? info()?.inviter_id ?? "Someone";
 
@@ -178,7 +179,9 @@ export function ExploreDialog(props: { onClose: () => void; onOpened: (roomId: s
     if (roomId) props.onOpened(roomId);
   }
 
-  onMount(() => load(false));
+  onSettled(() => {
+    void load(false);
+  });
 
   return (
     <Modal title="Join or explore rooms" onClose={props.onClose}>
@@ -293,7 +296,7 @@ export function ExploreDialog(props: { onClose: () => void; onOpened: (roomId: s
                     value={reason()}
                     onInput={(e) => setReason(e.currentTarget.value)}
                     placeholder="Say why you'd like to join (optional)"
-                    maxLength={500}
+                    maxlength={500}
                     autofocus
                   />
                   <button type="submit" disabled={join.busy()}>

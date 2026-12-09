@@ -1,5 +1,6 @@
 // Small shared UI building blocks.
-import { createSignal, type JSX } from "solid-js";
+import { createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 /** Run an async action, tracking busy state and keeping its error message. */
 export function useAction() {

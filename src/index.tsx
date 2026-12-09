@@ -1,5 +1,5 @@
 /* @refresh reload */
-import { render } from "solid-js/web";
+import { render } from "@solidjs/web";
 import App from "./App";
 
 // A desktop app shouldn't show the webview's "Back / Reload / Inspect" menu.

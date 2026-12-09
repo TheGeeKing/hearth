@@ -1,5 +1,6 @@
 // Settings page listing the account's sessions (devices), with rename, verify and remote sign-out.
-import { createResource, createSignal, For, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
+import { createQuery } from "./lib/query";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   listDevices,
@@ -59,7 +60,7 @@ function SessionRow(props: {
             }}
           >
             <input
-              maxLength={100}
+              maxlength={100}
               value={name()}
               onInput={(e) => setName(e.currentTarget.value)}
               ref={(el) => queueMicrotask(() => el.select())}
@@ -108,7 +109,7 @@ function SessionRow(props: {
 }
 
 export default function SessionsSettings() {
-  const [list, { refetch }] = createResource(listDevices);
+  const [list, { refetch }] = createQuery(listDevices);
   const [pending, setPending] = createSignal<string[] | null>(null);
   const [password, setPassword] = createSignal("");
   const [needPassword, setNeedPassword] = createSignal(false);

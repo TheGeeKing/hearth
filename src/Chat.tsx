@@ -1,10 +1,11 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
-import { createStore } from "solid-js/store";
+import { createEffect, createMemo, createSignal, createStore, For, onCleanup, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { listen } from "@tauri-apps/api/event";
 import RoomList, { RoomAvatar, isSpaceView, roomsInSpaces, spaceRoomIds, type View } from "./RoomList";
 import { prefs, setPref, type RoomSort } from "./lib/prefs";
 import { isMutedNow, loadMutedUsers, loadMutes, mutedRoomIds, resetMutes } from "./lib/mute";
 import { clearMentionRequest } from "./lib/mentions";
+import { onSettledAsync } from "./lib/lifecycle";
 import { clearPreviewCache } from "./LinkPreview";
 import RoomMenu, { roomMenuHandler } from "./RoomMenu";
 import ContextMenu, { openContextMenuAt, type MenuItem } from "./ContextMenu";
@@ -174,7 +175,7 @@ export default function Chat(props: {
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const choice = (label: string, value: RoomSort): MenuItem => ({
       label,
-      icon: () => <span class="radio" classList={{ checked: prefs().roomSort === value }} />,
+      icon: () => <span class={["radio", { checked: prefs().roomSort === value }]} />,
       onClick: () => setPref("roomSort", value),
     });
     openContextMenuAt(rect.left, rect.bottom + 4, [
@@ -234,20 +235,25 @@ export default function Chat(props: {
 
   // The tray icon and taskbar icon show what needs attention: a dot for unread
   // rooms and invites, a number for mentions and unread DMs.
-  createEffect(() => {
-    const live = rooms.filter((r) => !r.is_space && !muted().has(r.room_id));
-    const count = live.filter(
-      (r) => r.is_invite || r.unread_notifications > 0 || r.marked_unread,
-    ).length;
-    const pings = live.reduce(
-      (n, r) =>
-        r.is_invite
-          ? n
-          : n + (r.is_dm ? Math.max(r.unread_notifications, r.unread_mentions) : r.unread_mentions),
-      0,
-    );
-    setTrayUnread(count, pings).catch(() => {});
-  });
+  createEffect(
+    () => {
+      const live = rooms.filter((r) => !r.is_space && !muted().has(r.room_id));
+      const count = live.filter(
+        (r) => r.is_invite || r.unread_notifications > 0 || r.marked_unread,
+      ).length;
+      const pings = live.reduce(
+        (n, r) =>
+          r.is_invite
+            ? n
+            : n + (r.is_dm ? Math.max(r.unread_notifications, r.unread_mentions) : r.unread_mentions),
+        0,
+      );
+      return [count, pings] as const;
+    },
+    ([count, pings]) => {
+      setTrayUnread(count, pings).catch(() => {});
+    },
+  );
   onCleanup(() => setTrayUnread(0, 0).catch(() => {}));
   // Module-level state belongs to the account: don't carry it over to the next one.
   onCleanup(() => {
@@ -301,7 +307,7 @@ export default function Chat(props: {
 
   const [ownAvatar, setOwnAvatar] = createSignal<string | null>(null);
 
-  onMount(async () => {
+  onSettledAsync(async (cleanup) => {
     loadMutes();
     loadMutedUsers();
     getUserProfile(props.user.user_id, null)
@@ -313,7 +319,7 @@ export default function Chat(props: {
       listen<EncryptionStatus>("encryption-status", (e) => setEncryption(e.payload)),
       listen<Verification>("verification", (e) => setVerification(e.payload)),
     ]);
-    onCleanup(() => unlisteners.forEach((unlisten) => unlisten()));
+    cleanup(() => unlisteners.forEach((unlisten) => unlisten()));
 
     loadUserNotes().catch((e) => console.warn("could not load user notes", e));
     try {
@@ -345,7 +351,7 @@ export default function Chat(props: {
         </RailButton>
         <For each={unreadDms()}>
           {(room) => (
-            <div class="rail-item rail-dm" classList={{ active: selectedId() === room.room_id }}>
+            <div class={["rail-item rail-dm", { active: selectedId() === room.room_id }]}>
               <button
                 class="rail-button rail-dm-button"
                 title={roomName(room)}
@@ -458,7 +464,7 @@ export default function Chat(props: {
             <strong>{localpart(props.user.user_id)}</strong>
             <span class="muted small">{props.user.user_id}</span>
             <Show when={elsewhere().notifications}>
-              <span class="count-badge panel-badge" classList={{ alert: !!elsewhere().mentions }}>
+              <span class={["count-badge panel-badge", { alert: !!elsewhere().mentions }]}>
                 {elsewhere().notifications > 99 ? "99+" : elsewhere().notifications}
               </span>
             </Show>
@@ -630,26 +636,24 @@ function RailButton(props: {
 }) {
   return (
     <div
-      class="rail-item"
-      classList={{
+      class={["rail-item", {
         active: props.active,
         unread: !!props.unread,
         muted: props.muted,
         dragging: props.dragging,
         "drop-before": props.dropMark === "before",
         "drop-after": props.dropMark === "after",
-      }}
+      }]}
       data-space-id={props.spaceId}
       // An <img> would start the browser's own image drag and cancel ours.
       onDragStart={(e) => e.preventDefault()}
       onPointerDown={props.onPointerDown}
     >
       <button
-        class="rail-button"
-        classList={{ action: props.variant === "action" }}
+        class={["rail-button", { action: props.variant === "action" }]}
         title={props.label}
         aria-label={props.label}
-        aria-pressed={props.active}
+        aria-pressed={props.active === undefined ? undefined : props.active ? "true" : "false"}
         onClick={props.onClick}
         onContextMenu={props.onContextMenu}
       >

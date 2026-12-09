@@ -1,6 +1,7 @@
 // Right-click menu of a room or space: mute its notifications.
-import { createResource, createSignal, For, onCleanup, onMount, Show } from "solid-js";
-import { Portal } from "solid-js/web";
+import { createSignal, For, onSettled, Show } from "solid-js";
+import { createQuery } from "./lib/query";
+import { Portal } from "@solidjs/web";
 import {
   roomPushMode,
   setRoomPushMode,
@@ -49,7 +50,7 @@ const PUSH_CHOICES: { mode: PushMode; label: string }[] = [
 
 /** What the account's push rules do for one room, changeable here. */
 function RoomPushChoices(props: { roomId: string; onDone: () => void }) {
-  const [mode, { mutate }] = createResource(() => props.roomId, roomPushMode);
+  const [mode, { mutate }] = createQuery(() => props.roomId, roomPushMode);
   const choose = (next: PushMode | null) =>
     setRoomPushMode(props.roomId, next)
       .then((m) => mutate(m))
@@ -84,7 +85,7 @@ export default function RoomMenu() {
   let menu: HTMLDivElement | undefined;
   const close = () => setOpen(null);
 
-  onMount(() => {
+  onSettled(() => {
     const onDown = (e: Event) => {
       if (!menu?.contains(e.target as Node)) close();
     };
@@ -94,12 +95,12 @@ export default function RoomMenu() {
     document.addEventListener("keydown", onKey);
     window.addEventListener("blur", close);
     window.addEventListener("resize", close);
-    onCleanup(() => {
+    return () => {
       document.removeEventListener("pointerdown", onDown, true);
       document.removeEventListener("keydown", onKey);
       window.removeEventListener("blur", close);
       window.removeEventListener("resize", close);
-    });
+    };
   });
 
   /** Keep the menu inside the window once it is measured. */
@@ -182,7 +183,7 @@ export default function RoomMenu() {
                   <button
                     role="menuitem"
                     aria-haspopup="menu"
-                    aria-expanded={muteOpen()}
+                    aria-expanded={muteOpen() ? "true" : "false"}
                     class="context-menu-submenu-toggle"
                     onClick={() => setMuteOpen(!muteOpen())}
                   >

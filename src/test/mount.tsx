@@ -1,7 +1,7 @@
 // The one place tests touch Solid's DOM renderer, so a renderer move is a
 // one-line change here instead of in every test.
-import type { JSX } from "solid-js";
-import { render } from "solid-js/web";
+import type { JSX } from "@solidjs/web";
+import { render } from "@solidjs/web";
 
 const disposers: (() => void)[] = [];
 

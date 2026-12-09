@@ -1,6 +1,6 @@
 // Presence polling is built on effects with cleanups and timers: exactly the
 // reactive plumbing a framework upgrade can break quietly.
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { backend, callsTo } from "../test/backend";
 import { mount, unmountAll } from "../test/mount";
@@ -111,6 +111,7 @@ describe("watchPresence", () => {
     await advance(400);
     expect(p.presenceOf("@a:x")).toBeDefined();
     p.resetPresence();
+    flush();
     expect(p.presenceOf("@a:x")).toBeUndefined();
   });
 });

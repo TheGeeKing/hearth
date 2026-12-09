@@ -1,6 +1,7 @@
 // Which rank each action in a room needs, inside the room settings dialog.
 // Changes apply at once; they don't wait for the dialog's Save button.
-import { createResource, For, Show } from "solid-js";
+import { For, Show } from "solid-js";
+import { createQuery } from "./lib/query";
 import {
   roomRequirements,
   updateRoomPermissions,
@@ -28,7 +29,7 @@ const RANKS: [number, string][] = [
 ];
 
 export default function RoomPermissionsSection(props: { roomId: string }) {
-  const [data, { mutate }] = createResource(() => roomRequirements(props.roomId));
+  const [data, { mutate }] = createQuery(() => roomRequirements(props.roomId));
   const { busy, error, run } = useAction();
 
   const change = (key: keyof RoomRequirements, level: number) =>

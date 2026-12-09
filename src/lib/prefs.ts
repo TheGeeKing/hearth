@@ -1,6 +1,6 @@
 // Interface preferences kept in this webview (localStorage). Preferences that
 // need the backend (GIF providers, keys) live in settings.rs instead.
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 
 /** When animated pictures (GIF, animated WebP) play in the timeline. */
 export type AnimatedImages = "always" | "hover" | "click";
@@ -78,10 +78,11 @@ const [prefs, setPrefs] = createSignal<Prefs>(load());
 export { prefs };
 
 export function setPref<K extends keyof Prefs>(key: K, value: Prefs[K]) {
-  const next = { ...prefs(), [key]: value };
-  setPrefs(next);
+  setPrefs((p) => ({ ...p, [key]: value }));
+  // Two changes in one tick must build on each other, and the stored copy is the committed one.
+  flush();
   try {
-    localStorage.setItem(KEY, JSON.stringify(next));
+    localStorage.setItem(KEY, JSON.stringify(prefs()));
   } catch {
     // Storage unavailable: the choice lasts until the app closes.
   }

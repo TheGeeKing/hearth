@@ -179,9 +179,7 @@ describe("Timeline", () => {
     expect(callsTo("send_message")[0]).toMatchObject({ roomId: ROOM, body: "hello room" });
   });
 
-  // Solid 1 loses the owner after the first `await` in onMount, so the cleanups
-  // registered there never run and listeners leak on every room switch.
-  it.skip("stops listening to the backend when the room view goes away", async () => {
+  it("stops listening to the backend when the room view goes away", async () => {
     await open();
     expect(listenerCount("timeline")).toBe(1);
     expect(listenerCount("typing")).toBe(1);

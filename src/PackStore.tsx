@@ -1,7 +1,7 @@
 // The pack store: browse sticker/emoji packs collected in public spaces,
 // preview them, and add or remove them.
-import { createResource, createSignal, For, Show } from "solid-js";
-import { createStore, produce } from "solid-js/store";
+import { createSignal, createStore, For, onSettled, Show } from "solid-js";
+import { createQuery } from "./lib/query";
 import {
   addPack,
   browsePackStore,
@@ -177,7 +177,7 @@ function JoinSpace(props: { space: string; onJoined: () => void }) {
 }
 
 function SpacesEditor(props: { onSaved: () => void }) {
-  const [spaces, { mutate }] = createResource(getPackSpaces);
+  const [spaces, { mutate }] = createQuery(getPackSpaces);
   const [draft, setDraft] = createSignal("");
   const { busy, error, run } = useAction();
 
@@ -255,14 +255,20 @@ export default function PackStore(props: { onClose: () => void }) {
     setSearchingDirectory(true);
     try {
       const result = await searchPackDirectory(q);
-      if (id === directoryRequest) setDirectory(result);
+      if (id === directoryRequest)
+        setDirectory((d) => {
+          Object.assign(d, result);
+        });
     } catch (e) {
-      if (id === directoryRequest) setDirectory({ error: String(e), packs: [] });
+      if (id === directoryRequest)
+        setDirectory((d) => {
+          Object.assign(d, { error: String(e), packs: [] });
+        });
     } finally {
       if (id === directoryRequest) setSearchingDirectory(false);
     }
   }
-  searchDirectory("");
+  onSettled(() => void searchDirectory(""));
 
   function onQuery(value: string) {
     setQuery(value);
@@ -284,14 +290,15 @@ export default function PackStore(props: { onClose: () => void }) {
     setLoading(true);
     setError("");
     try {
-      setSections(await browsePackStore());
+      const all = await browsePackStore();
+      setSections(() => all);
     } catch (e) {
       setError(String(e));
     } finally {
       setLoading(false);
     }
   }
-  load();
+  onSettled(() => void load());
 
   function matches(p: StorePack) {
     if (addedOnly() && !p.enabled) return false;
@@ -305,8 +312,12 @@ export default function PackStore(props: { onClose: () => void }) {
     const update = (packs: StorePack[]) => {
       for (const p of packs) if (p.room_id === roomId) Object.assign(p, change);
     };
-    setSections(produce((all) => all.forEach((section) => update(section.packs))));
-    setDirectory(produce((d) => update(d.packs)));
+    setSections((all) => {
+      all.forEach((section) => update(section.packs));
+    });
+    setDirectory((d) => {
+      update(d.packs);
+    });
   }
 
   return (

@@ -8,8 +8,7 @@ export default function PresenceDot(props: { userId: string }) {
   return (
     <Show when={state() === "online" || state() === "away"}>
       <span
-        class="presence-dot"
-        classList={{ away: state() === "away" }}
+        class={["presence-dot", { away: state() === "away" }]}
         title={state() === "online" ? "Online" : "Away"}
       />
     </Show>

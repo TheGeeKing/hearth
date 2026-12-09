@@ -1,5 +1,5 @@
 // Small stroke icons (24×24 grid), sized by CSS via `.icon`.
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 function Icon(props: { children: JSX.Element; size?: number }) {
   return (

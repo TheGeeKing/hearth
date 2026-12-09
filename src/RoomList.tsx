@@ -146,8 +146,7 @@ function Section(props: Props & { title: string; filter: (r: RoomSummary) => boo
           const usesAvatar = () => room.is_dm || room.is_invite;
           return (
             <button
-              class="room-item"
-              classList={{
+              class={["room-item", {
                 selected: props.selected === room.room_id,
                 unread: unread() > 0 || room.is_invite,
                 channel: !usesAvatar(),
@@ -158,13 +157,15 @@ function Section(props: Props & { title: string; filter: (r: RoomSummary) => boo
                   roomDrag()?.section === props.title &&
                   roomDrag()?.over === rooms().length &&
                   index() === rooms().length - 1,
-              }}
+              }]}
               data-room-id={room.room_id}
               data-section={props.title}
               onPointerDown={(e) => startRoomDrag(e, room.room_id, props.title, () => rooms().map((r) => r.room_id))}
               onDragStart={(e) => e.preventDefault()}
               onClick={() => !justDragged && props.onSelect(room.room_id)}
-              onContextMenu={room.is_invite ? undefined : roomMenuHandler(room.room_id, roomName(room), room)}
+              onContextMenu={(e) => {
+                if (!room.is_invite) roomMenuHandler(room.room_id, roomName(room), room)(e);
+              }}
               title={room.room_id}
             >
               <Show

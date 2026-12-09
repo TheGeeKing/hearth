@@ -1,4 +1,5 @@
-import { createResource, createSignal, Show } from "solid-js";
+import { createSignal, Show } from "solid-js";
+import { createQuery } from "./lib/query";
 import {
   mediaUrl,
   removeRoomAvatar,
@@ -34,7 +35,7 @@ export default function RoomSettingsDialog(props: {
   onUpgraded: (roomId: string) => void;
 }) {
   const roomId = props.room.room_id;
-  const [settings, { refetch }] = createResource(() => roomSettings(roomId));
+  const [settings, { refetch }] = createQuery(() => roomSettings(roomId));
   const { busy, error, setError, run } = useAction();
   const [name, setName] = createSignal<string | null>(null);
   const [topic, setTopic] = createSignal<string | null>(null);
@@ -119,7 +120,7 @@ export default function RoomSettingsDialog(props: {
               <span class="profile-label">Name</span>
               <input
                 value={name() ?? s().name}
-                maxLength={255}
+                maxlength={255}
                 disabled={!s().can_edit_name || busy()}
                 onInput={(e) => setName(e.currentTarget.value === s().name ? null : e.currentTarget.value)}
               />

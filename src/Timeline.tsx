@@ -1,4 +1,5 @@
-import { batch, createEffect, createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Match, Show, Switch, untrack } from "solid-js";
+import { onSettledAsync } from "./lib/lifecycle";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
@@ -90,7 +91,8 @@ export default function Timeline(props: {
   onOpenSettings: () => void;
   onOpenStore: () => void;
 }) {
-  const roomId = props.room.room_id;
+  // The Timeline is keyed by room in Chat, so these are fixed for its lifetime.
+  const roomId = untrack(() => props.room.room_id);
   const name = () => roomName(props.room);
   // A plain array in a signal, replaced on every update: a store would wrap
   // every item and field in a reactive proxy, which is a lot of memory for a
@@ -159,7 +161,7 @@ export default function Timeline(props: {
   // --- Unread state -------------------------------------------------------
   // The summary's count as of opening. The SDK's own marker moves as soon as
   // the room is marked read, so the divider and the bar keep their own copy.
-  const initialUnread = props.room.unread_messages || props.room.unread_notifications;
+  const initialUnread = untrack(() => props.room.unread_messages || props.room.unread_notifications);
   /** ID of the first unread event: the "New" divider is drawn above it. */
   const [firstUnreadId, setFirstUnreadId] = createSignal<string | null>(null);
   const [barDismissed, setBarDismissed] = createSignal(initialUnread === 0);
@@ -200,30 +202,39 @@ export default function Timeline(props: {
 
   // Follow the SDK's read marker to the first unread event. Once found it stays
   // put, until a receipt we sent makes the marker move to somewhere new.
-  createEffect(() => {
-    const at = items().findIndex((i) => i.type === "readMarker");
-    if (at < 0) return;
-    // Our own messages are never "new": sending one must not bring the divider
-    // and the bar back.
-    const next = items()
-      .slice(at + 1)
-      .find((i) => i.type === "event" && !i.is_own);
-    if (!next || next.id === firstUnreadId()) return;
-    if (firstUnreadId() === null) {
-      setFirstUnreadId(next.id);
-    } else if (receiptSent) {
-      // A receipt we sent moved the marker. Only ever follow it forwards: it
-      // can briefly report an older spot (sending a message, reopening the
-      // room), and the "first unread" target must not jump back hours.
-      const current = untrack(firstUnreadIndex);
-      const target = items().findIndex((i) => i.id === next.id);
-      if (current < 0 || target > current) {
-        setFirstUnreadId(next.id);
-        setBarDismissed(false);
+  createEffect(
+    () => {
+      const at = items().findIndex((i) => i.type === "readMarker");
+      if (at < 0) return null;
+      // Our own messages are never "new": sending one must not bring the divider
+      // and the bar back.
+      const next = items()
+        .slice(at + 1)
+        .find((i) => i.type === "event" && !i.is_own);
+      if (!next || next.id === firstUnreadId()) return null;
+      return {
+        id: next.id,
+        noneYet: firstUnreadId() === null,
+        current: untrack(firstUnreadIndex),
+        target: items().findIndex((i) => i.id === next.id),
+      };
+    },
+    (found) => {
+      if (!found) return;
+      if (found.noneYet) {
+        setFirstUnreadId(found.id);
+      } else if (receiptSent) {
+        // A receipt we sent moved the marker. Only ever follow it forwards: it
+        // can briefly report an older spot (sending a message, reopening the
+        // room), and the "first unread" target must not jump back hours.
+        if (found.current < 0 || found.target > found.current) {
+          setFirstUnreadId(found.id);
+          setBarDismissed(false);
+        }
+        receiptSent = false;
       }
-      receiptSent = false;
-    }
-  });
+    },
+  );
 
   // The scroller uses `flex-direction: column-reverse`, so scrollTop is 0 at
   // the bottom and goes negative upwards. This keeps the view pinned to the
@@ -579,9 +590,9 @@ export default function Timeline(props: {
   // don't know yet (each user once per timeline).
   const requestedNames = new Set<string>();
   const scanned = new WeakSet<object>();
-  createEffect(() => {
+  createEffect(items, (list) => {
     const missing = new Set<string>();
-    for (const item of items()) {
+    for (const item of list) {
       if (item.type !== "event" || scanned.has(item)) continue;
       scanned.add(item);
       for (const r of item.reactions)
@@ -624,9 +635,9 @@ export default function Timeline(props: {
     }
   };
 
-  onMount(async () => {
+  onSettledAsync(async (cleanup) => {
     window.addEventListener("keydown", onFind);
-    onCleanup(() => window.removeEventListener("keydown", onFind));
+    cleanup(() => window.removeEventListener("keydown", onFind));
     // Arrived from a search result in another room.
     const target = takeJump(roomId);
     if (target) setTimeout(() => goToMessage(target), 600);
@@ -639,10 +650,8 @@ export default function Timeline(props: {
       if (e.payload.room_id !== roomId) return;
       const old = items();
       captureAnchor();
-      batch(() => {
-        setSpan(shiftSpan(span(), old.length, e.payload.diffs, MAX_ROWS));
-        setItems(applyDiffsPlain(old, e.payload.diffs));
-      });
+      setSpan(shiftSpan(span(), old.length, e.payload.diffs, MAX_ROWS));
+      setItems(applyDiffsPlain(old, e.payload.diffs));
       restoreAnchor();
       // Someone (un)pinned a message: room state events are rare, so refresh.
       if (JSON.stringify(e.payload.diffs).includes('"kind":"state"'))
@@ -692,7 +701,7 @@ export default function Timeline(props: {
     if (!document.hasFocus()) onBlur();
     window.addEventListener("blur", onBlur);
     window.addEventListener("focus", onFocus);
-    onCleanup(() => {
+    cleanup(() => {
       window.removeEventListener("blur", onBlur);
       window.removeEventListener("focus", onFocus);
       unlistenTimeline();
@@ -735,7 +744,7 @@ export default function Timeline(props: {
 
   return (
     <div class="timeline-split">
-    <section class="timeline" classList={{ dragging: dragging() }}>
+    <section class={["timeline", { dragging: dragging() }]}>
       <header class="timeline-header">
         <span class="header-icon">
           <Show when={props.room.is_dm} fallback={<HashIcon size={22} />}>
@@ -753,8 +762,7 @@ export default function Timeline(props: {
         </Show>
         <div class="header-actions">
           <button
-            class="icon-button"
-            classList={{ active: callRoomId() === roomId }}
+            class={["icon-button", { active: callRoomId() === roomId }]}
             title={callProblem() || "Start or join a call"}
             onClick={async () => {
               await openCall(roomId);
@@ -764,16 +772,14 @@ export default function Timeline(props: {
             <VideoIcon size={20} />
           </button>
           <button
-            class="icon-button"
-            classList={{ active: showSearch() }}
+            class={["icon-button", { active: showSearch() }]}
             title="Search messages (Ctrl+F)"
             onClick={toggleSearch}
           >
             <SearchIcon size={20} />
           </button>
           <button
-            class="icon-button"
-            classList={{ active: showPins() }}
+            class={["icon-button", { active: showPins() }]}
             title="Pinned messages"
             onClick={() => {
               setShowPins(!showPins());
@@ -787,8 +793,7 @@ export default function Timeline(props: {
             <PinIcon size={20} />
           </button>
           <button
-            class="icon-button"
-            classList={{ active: showMembers() }}
+            class={["icon-button", { active: showMembers() }]}
             title="Member list"
             onClick={() => {
               setShowMembers(!showMembers());
@@ -1031,15 +1036,14 @@ function ImageViewer(props: { media: Media; onClose: () => void }) {
       class="lightbox"
       onClick={(e) => e.target === e.currentTarget && props.onClose()}
       onKeyDown={(e) => e.key === "Escape" && props.onClose()}
-      tabIndex={-1}
+      tabindex={-1}
       ref={(el) => queueMicrotask(() => el.focus())}
     >
       <div
         class="lightbox-stage"
         onClick={(e) => e.target === e.currentTarget && props.onClose()}
       >
-        <img
-          classList={{ zoomed: full(), zoomable: !animated() }}
+        <img class={{ zoomed: full(), zoomable: !animated() }}
           src={src()}
           alt={props.media.filename}
           title={animated() ? undefined : full() ? "Click to fit the window" : "Click for full size"}

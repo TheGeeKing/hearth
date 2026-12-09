@@ -3,8 +3,9 @@
 // hands them to the backend's widget driver, and the driver's replies are
 // posted back to the frame. The frame is mounted once (in Chat).
 import { listen } from "@tauri-apps/api/event";
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import { callFromWidget, startCall, stopCall } from "./lib/api";
+import { onSettledAsync } from "./lib/lifecycle";
 
 type Call = { roomId: string; url: string; origin: string };
 
@@ -57,7 +58,7 @@ export default function CallFrame() {
 function Frame(props: { call: Call }) {
   let frame!: HTMLIFrameElement;
 
-  onMount(async () => {
+  onSettledAsync(async (cleanup) => {
     const fromFrame = (e: MessageEvent) => {
       if (e.origin !== props.call.origin || e.source !== frame.contentWindow) return;
       const msg = e.data as { api?: string; action?: string } | null;
@@ -70,6 +71,7 @@ function Frame(props: { call: Call }) {
       callFromWidget(JSON.stringify(msg)).catch((err) => console.warn("call relay", err));
     };
     window.addEventListener("message", fromFrame);
+    cleanup(() => window.removeEventListener("message", fromFrame));
     const unlisten = await listen<string>("call-to-widget", (e) => {
       try {
         frame.contentWindow?.postMessage(JSON.parse(e.payload), props.call.origin);
@@ -77,10 +79,7 @@ function Frame(props: { call: Call }) {
         console.warn("call relay", err);
       }
     });
-    onCleanup(() => {
-      window.removeEventListener("message", fromFrame);
-      unlisten();
-    });
+    cleanup(unlisten);
   });
 
   return (

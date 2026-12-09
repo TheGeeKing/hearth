@@ -51,9 +51,7 @@ describe("MembersPanel", () => {
     expect(names()).toEqual(["A"]);
   });
 
-  // Solid 1: a rejected createResource throws on read and the app has no
-  // ErrorBoundary, so this message never shows. Enabled by the Solid 2 migration.
-  it.skip("says so when the list cannot be loaded", async () => {
+  it("says so when the list cannot be loaded", async () => {
     backend({
       list_room_members: () => {
         throw "boom";

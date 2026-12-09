@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createRoot } from "solid-js";
-import { createStore } from "solid-js/store";
+import { createRoot, createStore, flush } from "solid-js";
 import { applyDiffs, applyDiffsPlain, type ListDiff } from "./listDiff";
 
 const everyOp: ListDiff<number>[] = [
@@ -17,13 +16,17 @@ const everyOp: ListDiff<number>[] = [
 ];
 
 function viaStore(initial: number[], diffs: ListDiff<number>[]) {
-  return createRoot((dispose) => {
-    const [list, setList] = createStore<number[]>(initial);
-    applyDiffs(setList, diffs);
-    const out = [...list];
-    dispose();
-    return out;
+  // The store lives in a root; the write happens outside it, like a backend event would.
+  let dispose!: () => void;
+  const [list, setList] = createRoot((d) => {
+    dispose = d;
+    return createStore<number[]>(initial);
   });
+  applyDiffs(setList, diffs);
+  flush();
+  const out = [...list];
+  dispose();
+  return out;
 }
 
 describe("applyDiffsPlain", () => {
@@ -105,23 +108,26 @@ describe("applyDiffs (store)", () => {
   it("is one update: an observer runs once for a whole batch", async () => {
     const { createEffect } = await import("solid-js");
     const runs: number[][] = [];
-    await new Promise<void>((done) => {
-      createRoot((dispose) => {
-        const [list, setList] = createStore<number[]>([1]);
-        createEffect(() => runs.push([...list]));
-        queueMicrotask(() => {
-          applyDiffs(setList, [
-            { op: "pushBack", value: 2 },
-            { op: "pushBack", value: 3 },
-            { op: "popFront" },
-          ]);
-          setTimeout(() => {
-            dispose();
-            done();
-          }, 0);
-        });
-      });
+    let dispose!: () => void;
+    const setList = createRoot((d) => {
+      dispose = d;
+      const [list, setList] = createStore<number[]>([1]);
+      createEffect(
+        () => [...list],
+        (v) => {
+          runs.push([...v]);
+        },
+      );
+      return setList;
     });
+    await new Promise((r) => setTimeout(r, 0));
+    applyDiffs(setList, [
+      { op: "pushBack", value: 2 },
+      { op: "pushBack", value: 3 },
+      { op: "popFront" },
+    ]);
+    await new Promise((r) => setTimeout(r, 0));
+    dispose();
     expect(runs).toEqual([[1], [2, 3]]);
   });
 });

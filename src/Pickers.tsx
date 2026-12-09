@@ -1,15 +1,7 @@
 // Emoji, GIF and sticker pickers, and the composer panel that holds them.
-import {
-  createEffect,
-  createResource,
-  createSignal,
-  For,
-  on,
-  onCleanup,
-  onMount,
-  Show,
-  type JSX,
-} from "solid-js";
+import { createEffect, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createQuery } from "./lib/query";
 import {
   getSettings,
   canThumbnail,
@@ -37,7 +29,7 @@ import {
 
 /** Close on Escape or on a click outside `el`. */
 function useDismiss(el: () => HTMLElement | undefined, onClose: () => void) {
-  onMount(() => {
+  onSettled(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     const onDown = (e: PointerEvent) => {
       const node = el();
@@ -46,11 +38,11 @@ function useDismiss(el: () => HTMLElement | undefined, onClose: () => void) {
     document.addEventListener("keydown", onKey);
     // Next tick, so the click that opened the picker doesn't close it.
     const timer = setTimeout(() => document.addEventListener("pointerdown", onDown));
-    onCleanup(() => {
+    return () => {
       clearTimeout(timer);
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("pointerdown", onDown);
-    });
+    };
   });
 }
 
@@ -63,7 +55,7 @@ const TONES = ["✋", "✋🏻", "✋🏼", "✋🏽", "✋🏾", "✋🏿"];
 const FREQUENT_ROWS = 2;
 
 export function EmojiPicker(props: { onPick: (emoji: string) => void; autofocus?: boolean }) {
-  const [all] = createResource(loadEmoji);
+  const [all] = createQuery(loadEmoji);
   const [query, setQuery] = createSignal("");
   const [tone, setTone] = createSignal(skinTone());
   /** Columns in the emoji grid, which depends on the picker's width. */
@@ -91,7 +83,9 @@ export function EmojiPicker(props: { onPick: (emoji: string) => void; autofocus?
     );
   }
 
-  onMount(() => props.autofocus && search.focus());
+  onSettled(() => {
+    if (props.autofocus) search.focus();
+  });
 
   /** Track how many columns the (auto-fill) grid has, to fill exactly 2 rows. */
   function measureColumns(el: HTMLDivElement) {
@@ -99,10 +93,13 @@ export function EmojiPicker(props: { onPick: (emoji: string) => void; autofocus?
       const n = getComputedStyle(el).gridTemplateColumns.split(" ").filter(Boolean).length;
       if (n > 0 && n !== columns()) setColumns(n);
     };
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    onCleanup(() => observer.disconnect());
+    gridObserver?.disconnect();
+    gridObserver = new ResizeObserver(measure);
+    gridObserver.observe(el);
   }
+  // Registered here, not in the ref callback, where cleanups are not allowed.
+  let gridObserver: ResizeObserver | undefined;
+  onCleanup(() => gridObserver?.disconnect());
 
   const Cell = (p: { emoji: Emoji }) => {
     const value = () => withTone(p.emoji, tone());
@@ -249,7 +246,7 @@ export function GifPicker(props: {
   onSent: () => void;
   onOpenSettings: () => void;
 }) {
-  const [settings] = createResource(getSettings);
+  const [settings] = createQuery(getSettings);
   const [provider, setProvider] = createSignal<GifProvider | null>(null);
   const [query, setQuery] = createSignal("");
   const [gifs, setGifs] = createSignal<Gif[]>([]);
@@ -268,10 +265,12 @@ export function GifPicker(props: {
     return list.sort((a, b) => Number(b === s.gif_provider) - Number(a === s.gif_provider));
   };
 
-  createEffect(() => {
-    const s = settings();
-    if (s && provider() === null) setProvider(available(s)[0] ?? null);
-  });
+  createEffect(
+    () => [settings(), provider()] as const,
+    ([s, p]) => {
+      if (s && p === null) setProvider(available(s)[0] ?? null);
+    },
+  );
 
   async function load(append: boolean) {
     const p = provider();
@@ -292,16 +291,16 @@ export function GifPicker(props: {
   }
 
   // New provider: load right away. New query: wait for typing to pause.
-  createEffect(on(provider, () => load(false)));
+  createEffect(provider, () => {
+    load(false);
+  });
   createEffect(
-    on(
-      query,
-      () => {
-        clearTimeout(timer);
-        timer = window.setTimeout(() => load(false), SEARCH_DELAY_MS);
-      },
-      { defer: true },
-    ),
+    query,
+    () => {
+      clearTimeout(timer);
+      timer = window.setTimeout(() => load(false), SEARCH_DELAY_MS);
+    },
+    { defer: true },
   );
   onCleanup(() => clearTimeout(timer));
 
@@ -347,8 +346,7 @@ export function GifPicker(props: {
               <For each={available(settings()!)}>
                 {(p) => (
                   <button
-                    type="button"
-                    classList={{ active: provider() === p }}
+                    type="button" class={{ active: provider() === p }}
                     onClick={() => provider() !== p && (setGifs([]), setProvider(p))}
                   >
                     {PROVIDER_NAMES[p]}
@@ -367,8 +365,7 @@ export function GifPicker(props: {
               {(gif) => (
                 <button
                   type="button"
-                  class="gif-cell"
-                  classList={{ sending: sending() === gif.id }}
+                  class={["gif-cell", { sending: sending() === gif.id }]}
                   title={gif.title}
                   disabled={!!sending()}
                   onClick={() => send(gif)}
@@ -379,7 +376,7 @@ export function GifPicker(props: {
                         : "1",
                   }}
                 >
-                  <img src={gif.preview.url} alt={gif.title} loading="lazy" referrerPolicy="no-referrer" />
+                  <img src={gif.preview.url} alt={gif.title} loading="lazy" referrerpolicy="no-referrer" />
                 </button>
               )}
             </For>
@@ -419,7 +416,7 @@ export function StickerPicker(props: {
   onSent: () => void;
   onOpenStore: () => void;
 }) {
-  const [packs] = createResource(() => props.roomId, stickerPacks);
+  const [packs] = createQuery(() => props.roomId, stickerPacks);
   const [error, setError] = createSignal("");
   const [sending, setSending] = createSignal(false);
   let scroller!: HTMLDivElement;
@@ -539,8 +536,8 @@ export function ExpressionPanel(props: {
     <button
       type="button"
       role="tab"
-      aria-selected={lastTab() === p.tab}
-      classList={{ active: lastTab() === p.tab }}
+      aria-selected={lastTab() === p.tab ? "true" : "false"}
+      class={{ active: lastTab() === p.tab }}
       onClick={() => setLastTab(p.tab)}
     >
       {p.children}

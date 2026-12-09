@@ -1,4 +1,5 @@
-import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, For, Show } from "solid-js";
+import { onSettledAsync } from "./lib/lifecycle";
 import { listen } from "@tauri-apps/api/event";
 import {
   searchMessages,
@@ -59,39 +60,40 @@ export default function SearchPanel(props: {
     }
   }
 
-  onMount(async () => {
+  onSettledAsync(async (cleanup) => {
     input.focus();
     refreshStatus();
     const unlisten = await listen<SearchIndexProgress>("search-index", (e) => {
       setReading(e.payload.running ? e.payload : null);
       setIndexed(e.payload.indexed);
     });
-    onCleanup(unlisten);
+    cleanup(unlisten);
   });
 
   // Search as the user types, after a short pause; the newest request wins.
-  createEffect(() => {
-    const q = query().trim();
-    const scope = everywhere() ? null : props.roomId;
-    if (!q) {
-      setHits([]);
-      setError("");
-      return;
-    }
-    const timer = setTimeout(async () => {
-      const mine = ++latest;
-      try {
-        const found = await searchMessages(q, scope);
-        if (mine === latest) {
-          setHits(found);
-          setError("");
-        }
-      } catch (e) {
-        if (mine === latest) setError(String(e));
+  createEffect(
+    () => ({ q: query().trim(), scope: everywhere() ? null : props.roomId }),
+    ({ q, scope }) => {
+      if (!q) {
+        setHits([]);
+        setError("");
+        return;
       }
-    }, 150);
-    onCleanup(() => clearTimeout(timer));
-  });
+      const timer = setTimeout(async () => {
+        const mine = ++latest;
+        try {
+          const found = await searchMessages(q, scope);
+          if (mine === latest) {
+            setHits(found);
+            setError("");
+          }
+        } catch (e) {
+          if (mine === latest) setError(String(e));
+        }
+      }, 150);
+      return () => clearTimeout(timer);
+    },
+  );
 
   return (
     <aside class="thread-panel search-panel" aria-label="Search messages">

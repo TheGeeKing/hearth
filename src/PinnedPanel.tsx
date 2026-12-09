@@ -1,4 +1,5 @@
-import { createResource, For, Show } from "solid-js";
+import { For, Show } from "solid-js";
+import { createQuery } from "./lib/query";
 import { pinnedMessages } from "./lib/api";
 import { userName } from "./lib/people";
 import { formatStamp } from "./lib/format";
@@ -17,12 +18,12 @@ export default function PinnedPanel(props: {
   onUnpin: (eventId: string) => void;
   onClose: () => void;
 }) {
-  const [messages] = createResource(
+  const [messages] = createQuery(
     () => [props.roomId, props.pinned.join(",")] as const,
     ([roomId]) => pinnedMessages(roomId),
   );
   // The previous list stays visible while a changed one loads.
-  const list = () => messages.latest ?? [];
+  const list = () => messages() ?? [];
   return (
     <aside class="thread-panel" aria-label="Pinned messages">
       <header class="thread-header">
@@ -51,7 +52,7 @@ export default function PinnedPanel(props: {
                     <time class="muted small">{formatStamp(m.timestamp!)}</time>
                   </Show>
                 </span>
-                <span class="pinned-body" classList={{ muted: m.body === null }}>
+                <span class={["pinned-body", { muted: m.body === null }]}>
                   {m.body ?? "Message unavailable"}
                 </span>
               </button>

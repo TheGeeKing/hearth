@@ -1,5 +1,5 @@
 // Mirrors src-tauri/src/diff.rs: list changes sent by the Rust side.
-import { produce, type SetStoreFunction } from "solid-js/store";
+import type { StoreSetter } from "solid-js";
 
 export type ListDiff<T> =
   | { op: "append"; values: T[] }
@@ -15,9 +15,9 @@ export type ListDiff<T> =
   | { op: "reset"; values: T[] };
 
 /** Apply a batch of diffs to a Solid store array in one update. */
-export function applyDiffs<T>(setList: SetStoreFunction<T[]>, diffs: ListDiff<T>[]) {
+export function applyDiffs<T>(setList: StoreSetter<T[]>, diffs: ListDiff<T>[]) {
   setList(
-    produce((list) => {
+    (list) => {
       for (const d of diffs) {
         switch (d.op) {
           case "append":
@@ -55,7 +55,7 @@ export function applyDiffs<T>(setList: SetStoreFunction<T[]>, diffs: ListDiff<T>
             break;
         }
       }
-    }),
+    },
   );
 }
 

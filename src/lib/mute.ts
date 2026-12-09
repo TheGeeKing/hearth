@@ -43,7 +43,7 @@ export function loadMutedUsers() {
 export const isUserMuted = (userId: string) => mutedUsers().includes(userId);
 
 export function muteUser(userId: string, muted: boolean) {
-  setMutedUsers(muted ? [...mutedUsers(), userId] : mutedUsers().filter((u) => u !== userId));
+  setMutedUsers((all) => (muted ? [...all, userId] : all.filter((u) => u !== userId)));
   setUserMuted(userId, muted).then(setMutedUsers, (e) => console.warn("could not mute user", e));
 }
 
@@ -56,13 +56,15 @@ export function resetMutes() {
 /** Mute for `ms` milliseconds, for good with null. */
 export function muteRoom(roomId: string, ms: number | null) {
   const until = ms === null ? MUTE_FOREVER : Date.now() + ms;
-  setMutes({ ...mutes(), [roomId]: until });
+  setMutes((all) => ({ ...all, [roomId]: until }));
   setRoomMute(roomId, until).then(setMutes, (e) => console.warn("could not mute", e));
 }
 
 export function unmuteRoom(roomId: string) {
-  const { [roomId]: _gone, ...rest } = mutes();
-  setMutes(rest);
+  setMutes((all) => {
+    const { [roomId]: _gone, ...rest } = all;
+    return rest;
+  });
   setRoomMute(roomId, null).then(setMutes, (e) => console.warn("could not unmute", e));
 }
 

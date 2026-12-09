@@ -1,6 +1,7 @@
 // What notifies you on this account. These are the account's push rules on the
 // homeserver, so Element and other clients follow the same settings.
-import { createResource, createSignal, For, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
+import { createQuery } from "./lib/query";
 import {
   addPushKeyword,
   pushSettings,
@@ -29,7 +30,7 @@ const SWITCHES: { key: PushSwitch; title: string; description: string }[] = [
 ];
 
 export default function PushSettingsPanel() {
-  const [settings, { mutate }] = createResource(pushSettings);
+  const [settings, { mutate }] = createQuery(pushSettings);
   const [keyword, setKeyword] = createSignal("");
   const { busy, error, run } = useAction();
 
@@ -114,7 +115,7 @@ export default function PushSettingsPanel() {
                 >
                   <input
                     placeholder="Add a keyword"
-                    maxLength={100}
+                    maxlength={100}
                     value={keyword()}
                     onInput={(e) => setKeyword(e.currentTarget.value)}
                   />

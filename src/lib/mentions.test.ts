@@ -1,3 +1,4 @@
+import { flush } from "solid-js";
 import { beforeEach, describe, expect, it } from "vitest";
 import { backend } from "../test/backend";
 import type { RoomMember } from "./api";
@@ -20,6 +21,7 @@ async function load(aliases: Record<string, { alias?: string }> = {}) {
 beforeEach(() => {
   people.resetPeople();
   mentions.clearMentionRequest();
+  flush();
 });
 
 describe("tokenAt", () => {
@@ -150,8 +152,10 @@ describe("mention requests", () => {
     const { mentions } = await load();
     expect(mentions.mentionRequest()).toBeNull();
     mentions.requestMention({ userId: "@a:x", label: "A", realName: "A" });
+    flush();
     expect(mentions.mentionRequest()).toEqual({ userId: "@a:x", label: "A", realName: "A" });
     mentions.clearMentionRequest();
+    flush();
     expect(mentions.mentionRequest()).toBeNull();
   });
 });

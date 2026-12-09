@@ -94,6 +94,7 @@ describe("RoomUpgradeSection", () => {
     const select = $<HTMLSelectElement>(host, "select")!;
     select.value = "12";
     select.dispatchEvent(new Event("change", { bubbles: true }));
+    await settle();
     await click(byText(host, "Upgrade", "button"));
     expect(callsTo("upgrade_room")).toEqual([{ roomId: "!r:hs.org", version: "12" }]);
     expect(onUpgraded).toHaveBeenCalledWith("!new:hs.org");

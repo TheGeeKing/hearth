@@ -1,5 +1,6 @@
 // Settings page for key backup and the recovery key.
-import { createResource, createSignal, Show } from "solid-js";
+import { createSignal, Show } from "solid-js";
+import { createQuery } from "./lib/query";
 import {
   enableKeyBackup,
   keyBackupStatus,
@@ -10,7 +11,7 @@ import { RecoveryKeyDialog, SetupRecoveryDialog } from "./Encryption";
 import { Modal, useAction } from "./ui";
 
 export default function EncryptionSettings() {
-  const [status, { refetch }] = createResource(keyBackupStatus);
+  const [status, { refetch }] = createQuery(keyBackupStatus);
   const [dialog, setDialog] = createSignal<"setup" | "unlock" | "reset" | "off" | null>(null);
   const [newKey, setNewKey] = createSignal<string | null>(null);
   const [copied, setCopied] = createSignal(false);

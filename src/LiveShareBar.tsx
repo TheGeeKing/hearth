@@ -17,9 +17,12 @@ export default function LiveShareBar(props: { roomId: string }) {
   const timer = setInterval(() => setNow(Date.now()), 15_000);
   onCleanup(() => clearInterval(timer));
 
-  createEffect(() => {
-    refreshShare(props.roomId);
-  });
+  createEffect(
+    () => props.roomId,
+    (roomId) => {
+      refreshShare(roomId);
+    },
+  );
 
   const endsAt = () => {
     const t = shareEndsAt(props.roomId);

@@ -39,7 +39,7 @@ export default function ReportDialog(props: {
           <span class="profile-label">Reason (optional)</span>
           <textarea
             rows={3}
-            maxLength={500}
+            maxlength={500}
             value={reason()}
             onInput={(e) => setReason(e.currentTarget.value)}
             ref={(el) => queueMicrotask(() => el.focus())}

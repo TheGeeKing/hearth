@@ -1,5 +1,6 @@
-import { createEffect, createResource, createSignal, For, Match, Show, Switch } from "solid-js";
-import { Portal } from "solid-js/web";
+import { createEffect, createSignal, deep, For, Match, Show, Switch } from "solid-js";
+import { createQuery } from "./lib/query";
+import { Portal } from "@solidjs/web";
 import { prefs } from "./lib/prefs";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
@@ -23,7 +24,7 @@ import {
   formatTime,
   initials,
 } from "./lib/format";
-import { avatarOf, ensureRoomMembers, userName } from "./lib/people";
+import { avatarOf, ensureRoomMembers, notes, userName } from "./lib/people";
 import { formatPoint, mapUrl } from "./lib/geo";
 import { highlightHtml, splitFences } from "./lib/code";
 import { frequentEmoji } from "./lib/emoji";
@@ -110,7 +111,7 @@ export function firstLinks(body: string): string[] {
 /** A fenced code block: monospace, highlighted when the language is known, copyable. */
 function CodeBlock(props: { lang: string; code: string }) {
   const [copied, setCopied] = createSignal(false);
-  const [html] = createResource(() => [props.code, props.lang] as const, ([c, l]) => highlightHtml(c, l));
+  const [html] = createQuery(() => [props.code, props.lang] as const, ([c, l]) => highlightHtml(c, l));
   return (
     <div class="code-block">
       <div class="code-block-bar">
@@ -184,7 +185,7 @@ function LiveLocationCard(props: {
     return l.updated_at ? `Ended. Last seen ${describeAgo(Date.now() - l.updated_at)}` : "Ended";
   };
   return (
-    <div class="location-card" classList={{ "is-live": props.live.live }}>
+    <div class={["location-card", { "is-live": props.live.live }]}>
       <span class="location-pin">
         <MapPinIcon size={20} />
       </span>
@@ -272,7 +273,7 @@ function PollCard(props: { poll: Poll; eventId: string | null; isOwn: boolean; a
   }
 
   return (
-    <div class="poll" classList={{ ended: props.poll.ended }}>
+    <div class={["poll", { ended: props.poll.ended }]}>
       <strong class="poll-question">{props.poll.question}</strong>
       <span class="muted small">
         {props.poll.ended
@@ -285,13 +286,12 @@ function PollCard(props: { poll: Poll; eventId: string | null; isOwn: boolean; a
         {(a) => (
           <button
             type="button"
-            class="poll-answer"
-            classList={{
+            class={["poll-answer", {
               chosen: a.mine,
               winner: props.poll.ended && a.votes > 0 && a.votes === top(),
-            }}
+            }]}
             disabled={!open() || busy()}
-            aria-pressed={a.mine}
+            aria-pressed={a.mine ? "true" : "false"}
             onClick={() => choose(a.id)}
           >
             <Show when={!props.poll.hidden}>
@@ -379,8 +379,7 @@ function ReadBy(props: { roomId: string; ids: string[] }) {
 
   return (
     <div
-      class="read-by"
-      classList={{ text: prefs().readByStyle === "text" }}
+      class={["read-by", { text: prefs().readByStyle === "text" }]}
       style={{ "--read-by-size": `${prefs().readByAvatarSize}px` }}
     >
       <button
@@ -449,8 +448,14 @@ function matrixToUser(href: string | null): string | null {
  */
 function FormattedBody(props: { html: string; onOpenProfile: MessageActions["onOpenProfile"] }) {
   let el!: HTMLDivElement;
-  createEffect(() => {
-    el.innerHTML = props.html;
+  // Rebuilt when the text changes, and when an alias does (pills show aliases).
+  createEffect(
+    () => {
+      deep(notes);
+      return props.html;
+    },
+    (html) => {
+    el.innerHTML = html;
     for (const a of el.querySelectorAll<HTMLAnchorElement>("a[href]")) {
       const user = matrixToUser(a.getAttribute("href"));
       if (!user) continue;
@@ -506,7 +511,8 @@ function FormattedBody(props: { html: string; onOpenProfile: MessageActions["onO
         code.classList.add("hljs");
       });
     }
-  });
+    },
+  );
   return (
     <div
       class="formatted"
@@ -688,8 +694,7 @@ function MediaContent(props: {
           onMouseLeave={() => mode() === "hover" && setActive(false)}
         >
           <button
-            class="image-button"
-            classList={{ sticker: props.kind === "sticker" }}
+            class={["image-button", { sticker: props.kind === "sticker" }]}
             onClick={() => props.kind === "image" && props.onOpenImage(m())}
             title={m().filename}
           >
@@ -703,8 +708,7 @@ function MediaContent(props: {
           </button>
           <Show when={animatable() && mode() !== "always"}>
             <button
-              class="gif-badge"
-              classList={{ playing: playing() }}
+              class={["gif-badge", { playing: playing() }]}
               title={mode() === "click" ? "Play or pause" : "Plays while hovered"}
               onClick={(e) => {
                 e.stopPropagation();
@@ -943,8 +947,7 @@ export default function Message(props: {
       fallback={<StateEvent content={ev().content} onJump={props.actions.onJumpToEvent} onOpenProfile={props.actions.onOpenProfile} />}
     >
       <article
-        class="message"
-        classList={{ "group-start": props.showSender, "mentions-me": ev().mentions_me }}
+        class={["message", { "group-start": props.showSender, "mentions-me": ev().mentions_me }]}
         onPointerEnter={() => setQuick(frequentEmoji(3))}
         onContextMenu={onContextMenu}
       >
@@ -1018,13 +1021,12 @@ export default function Message(props: {
             </Show>
 
             <div
-              class="message-body"
-              classList={{
+              class={["message-body", {
                 muted: ["redacted", "utd", "other"].includes(kind()),
                 "is-notice": kind() === "notice",
                 pending: ev().send_state === "sending",
                 failed: ev().send_state === "failed",
-              }}
+              }]}
             >
               <Show when={ev().content.media && MEDIA_KINDS.includes(kind())}>
                 <MediaContent
@@ -1117,8 +1119,7 @@ export default function Message(props: {
                 <For each={ev().reactions}>
                   {(r) => (
                     <button
-                      class="reaction"
-                      classList={{ mine: r.mine }}
+                      class={["reaction", { mine: r.mine }]}
                       title={r.senders.map((id) => userName(id)).join(", ")}
                       onClick={() => props.actions.onReact(ev(), r.key)}
                     >

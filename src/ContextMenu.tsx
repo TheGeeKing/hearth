@@ -1,6 +1,7 @@
 // A right-click menu made of actions, opened with `openContextMenu`.
-import { createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
-import { Portal } from "solid-js/web";
+import { createSignal, For, onSettled, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { Portal } from "@solidjs/web";
 
 export type MenuItem =
   | "separator"
@@ -38,7 +39,7 @@ export default function ContextMenu() {
   let menu: HTMLDivElement | undefined;
   const close = () => setOpen(null);
 
-  onMount(() => {
+  onSettled(() => {
     const onDown = (e: Event) => {
       if (!menu?.contains(e.target as Node)) close();
     };
@@ -48,12 +49,12 @@ export default function ContextMenu() {
     document.addEventListener("keydown", onKey);
     window.addEventListener("blur", close);
     window.addEventListener("resize", close);
-    onCleanup(() => {
+    return () => {
       document.removeEventListener("pointerdown", onDown, true);
       document.removeEventListener("keydown", onKey);
       window.removeEventListener("blur", close);
       window.removeEventListener("resize", close);
-    });
+    };
   });
 
   /** Keep the menu inside the window once it is measured. */
@@ -84,8 +85,7 @@ export default function ContextMenu() {
                 ) : (
                   <button
                     role="menuitem"
-                    class="context-menu-item"
-                    classList={{ danger: item.danger }}
+                    class={["context-menu-item", { danger: item.danger }]}
                     onClick={() => {
                       close();
                       item.onClick();
@@ -94,7 +94,7 @@ export default function ContextMenu() {
                     <span class="context-menu-icon">{item.icon?.()}</span>
                     <span class="context-menu-label">{item.label}</span>
                     <Show when={item.badge}>
-                      <span class="count-badge" classList={{ alert: item.badgeAlert }}>
+                      <span class={["count-badge", { alert: item.badgeAlert }]}>
                         {item.badge! > 99 ? "99+" : item.badge}
                       </span>
                     </Show>

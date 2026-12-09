@@ -1,5 +1,6 @@
 // People asking to join the open room, for those who may let them in.
-import { createResource, createSignal, For, onCleanup, Show } from "solid-js";
+import { createSignal, For, onCleanup, Show } from "solid-js";
+import { createQuery } from "./lib/query";
 import { answerKnock, knockRequests } from "./lib/api";
 import { localpart } from "./lib/people";
 import { useAction } from "./ui";
@@ -7,7 +8,7 @@ import { useAction } from "./ui";
 const REFRESH_MS = 30_000;
 
 export default function JoinRequests(props: { roomId: string }) {
-  const [list, { refetch }] = createResource(
+  const [list, { refetch }] = createQuery(
     () => props.roomId,
     (id) => knockRequests(id).catch(() => null),
   );

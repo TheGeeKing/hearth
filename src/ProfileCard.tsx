@@ -1,4 +1,5 @@
-import { createResource, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, For, onSettled, Show } from "solid-js";
+import { createQuery } from "./lib/query";
 import { getUserProfile, mediaUrl, setUserRank, userPermissions } from "./lib/api";
 import { avatarColor, initials } from "./lib/format";
 import { describeAgo, presenceOf, watchPresence } from "./lib/presence";
@@ -19,9 +20,9 @@ export default function ProfileCard(props: {
   onOpenRoom: (roomId: string) => void;
 }) {
   const userId = props.target.userId;
-  const [profile] = createResource(() => getUserProfile(userId, props.target.roomId));
+  const [profile] = createQuery(() => getUserProfile(userId, props.target.roomId));
   const roomId = props.target.roomId;
-  const [perms, { refetch: refetchPerms }] = createResource(async () =>
+  const [perms, { refetch: refetchPerms }] = createQuery(async () =>
     roomId ? userPermissions(roomId, userId).catch(() => null) : null,
   );
   watchPresence(() => [userId]);
@@ -45,16 +46,16 @@ export default function ProfileCard(props: {
     card.style.left = `${left}px`;
     card.style.top = `${top}px`;
   }
-  onMount(() => {
+  onSettled(() => {
     place();
     const observer = new ResizeObserver(place);
     observer.observe(card);
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && closeProfile();
     window.addEventListener("keydown", onKey);
-    onCleanup(() => {
+    return () => {
       observer.disconnect();
       window.removeEventListener("keydown", onKey);
-    });
+    };
   });
 
   async function saveNotes() {
@@ -103,7 +104,7 @@ export default function ProfileCard(props: {
           <Show when={presenceOf(userId)}>
             {(p) => (
               <div class="profile-presence small">
-                <span class="presence-dot inline" classList={{ away: p().state === "away", off: p().state === "offline" }} />
+                <span class={["presence-dot inline", { away: p().state === "away", off: p().state === "offline" }]} />
                 {p().state === "online"
                   ? "Online"
                   : p().state === "away"
@@ -126,7 +127,7 @@ export default function ProfileCard(props: {
             <input
               value={alias()}
               placeholder={displayName()}
-              maxLength={64}
+              maxlength={64}
               onInput={(e) => setAlias(e.currentTarget.value)}
               onBlur={saveNotes}
               onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
@@ -138,7 +139,7 @@ export default function ProfileCard(props: {
               value={note()}
               placeholder="Click to add a note"
               rows={3}
-              maxLength={1000}
+              maxlength={1000}
               onInput={(e) => setNote(e.currentTarget.value)}
               onBlur={saveNotes}
             />
@@ -170,7 +171,7 @@ export default function ProfileCard(props: {
                 ) : "heading" in item ? (
                   <div class="context-menu-title">{item.heading}</div>
                 ) : (
-                  <button class="context-menu-item" classList={{ danger: item.danger }} onClick={item.onClick}>
+                  <button class={["context-menu-item", { danger: item.danger }]} onClick={item.onClick}>
                     <span class="context-menu-icon">{item.icon?.()}</span>
                     {item.label}
                   </button>

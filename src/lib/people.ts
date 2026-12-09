@@ -1,8 +1,7 @@
 // How users are named across the UI: private aliases and notes (kept by the
 // backend in user_notes.json), display names learned from rooms, and which
 // profile card is open.
-import { createSignal } from "solid-js";
-import { createStore, reconcile } from "solid-js/store";
+import { createSignal, createStore, reconcile } from "solid-js";
 import { getUserNotes, listRoomMembers, setUserNote, type RoomSummary, type UserNote } from "./api";
 
 const [notes, setNotes] = createStore<Record<string, UserNote>>({});
@@ -12,24 +11,38 @@ const [knownNames, setKnownNames] = createStore<Record<string, string>>({});
 export { notes };
 
 export async function loadUserNotes() {
-  setNotes(reconcile(await getUserNotes()));
+  const all = await getUserNotes();
+  setNotes((s) => {
+    reconcile(all)(s);
+  });
 }
 
 export async function saveUserNote(userId: string, alias: string, note: string) {
-  setNotes(reconcile(await setUserNote(userId, alias, note)));
+  const all = await setUserNote(userId, alias, note);
+  setNotes((s) => {
+    reconcile(all)(s);
+  });
 }
 
 /** Forget everything learned for the signed-in account (when switching account). */
 export function resetPeople() {
-  setNotes(reconcile({}));
-  setKnownNames(reconcile({}));
-  setKnownAvatars(reconcile({}));
+  setNotes((s) => {
+    reconcile({})(s);
+  });
+  setKnownNames((s) => {
+    reconcile({})(s);
+  });
+  setKnownAvatars((s) => {
+    reconcile({})(s);
+  });
   loadedRooms.clear();
   setProfileTarget(null);
 }
 
 export function rememberNames(names: Record<string, string>) {
-  setKnownNames(names);
+  setKnownNames((s) => {
+    Object.assign(s, names);
+  });
 }
 
 /** Member avatars (mxc URLs) by user ID, loaded per room for read receipts. */
@@ -50,8 +63,12 @@ export function ensureRoomMembers(roomId: string) {
         if (m.display_name) names[m.user_id] = m.display_name;
         if (m.avatar) avatars[m.user_id] = m.avatar;
       }
-      setKnownNames(names);
-      setKnownAvatars(avatars);
+      setKnownNames((s) => {
+        Object.assign(s, names);
+      });
+      setKnownAvatars((s) => {
+        Object.assign(s, avatars);
+      });
     },
     () => loadedRooms.delete(roomId),
   );

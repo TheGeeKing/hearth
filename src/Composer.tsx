@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
+import { createEffect, createSignal, flush, For, onCleanup, onSettled, Show, untrack } from "solid-js";
 import {
   editMessage,
   listRoomMembers,
@@ -87,33 +87,35 @@ export default function Composer(props: {
 
   // Entering edit mode loads the message text; leaving it clears the box.
   createEffect(
-    on(
-      () => props.editing,
-      (editing, previous) => {
-        if (editing) setText(editing.content.body);
-        else if (previous) setText(loadDraft(props.roomId, props.threadId));
-        input.focus();
-      },
-      { defer: true },
-    ),
+    () => props.editing,
+    (editing, previous) => {
+      // The room as it is now, not a dependency of this effect.
+      if (editing) setText(editing.content.body);
+      else if (previous) setText(untrack(() => loadDraft(props.roomId, props.threadId)));
+      input.focus();
+    },
+    { defer: true },
   );
   // Another room or thread: show its unsent text, if any.
   createEffect(
-    on(
-      () => [props.roomId, props.threadId],
-      () => {
-        if (!props.editing) setText(loadDraft(props.roomId, props.threadId));
-      },
-      { defer: true },
-    ),
+    () => [props.roomId, props.threadId] as const,
+    ([roomId, threadId]) => {
+      if (!untrack(() => props.editing)) setText(loadDraft(roomId, threadId));
+    },
+    { defer: true },
   );
   // Keep what is typed so it survives leaving the room.
-  createEffect(
-    on(text, (t) => {
+  createEffect(text, (t) => {
+    // Saved under the room and thread as they are when the text changes.
+    untrack(() => {
       if (!props.editing) saveDraft(props.roomId, props.threadId, t);
-    }),
+    });
+  });
+  createEffect(
+    () => props.replyTo,
+    () => input.focus(),
+    { defer: true },
   );
-  createEffect(on(() => props.replyTo, () => input.focus(), { defer: true }));
 
   const candidates = (): Candidate[] => {
     const t = token();
@@ -125,7 +127,12 @@ export default function Composer(props: {
     if (!t || t.start === dismissedAt()) return [];
     return matchEmoji(allEmoji(), t.query);
   };
-  createEffect(on(() => [token()?.query, emojiToken()?.query], () => setActive(0)));
+  createEffect(
+    () => [token()?.query, emojiToken()?.query],
+    () => {
+      setActive(0);
+    },
+  );
 
   function ensureMembers() {
     if (membersFor === props.roomId) return;
@@ -179,26 +186,24 @@ export default function Composer(props: {
 
   // Someone asked to tag a person: only the room's own composer answers.
   createEffect(
-    on(
-      mentionRequest,
-      (req) => {
-        if (!req || props.threadId || props.editing) return;
-        let label = req.label;
-        const clash = chosen.find((m) => m.label === label && m.userId !== req.userId);
-        if (clash) label = `${label} (${req.userId.replace(/^@/, "").split(":")[0]})`;
-        if (!chosen.some((m) => m.userId === req.userId && m.label === label)) {
-          chosen.push({ userId: req.userId, label, realName: req.realName });
-        }
-        const before = text();
-        const pad = before && !/\s$/.test(before) ? " " : "";
-        setText(`${before}${pad}@${label} `);
-        queueMicrotask(() => {
-          input.focus();
-          input.setSelectionRange(text().length, text().length);
-        });
-      },
-      { defer: true },
-    ),
+    mentionRequest,
+    (req) => {
+      if (!req || props.threadId || props.editing) return;
+      let label = req.label;
+      const clash = chosen.find((m) => m.label === label && m.userId !== req.userId);
+      if (clash) label = `${label} (${req.userId.replace(/^@/, "").split(":")[0]})`;
+      if (!chosen.some((m) => m.userId === req.userId && m.label === label)) {
+        chosen.push({ userId: req.userId, label, realName: req.realName });
+      }
+      const before = text();
+      const pad = before && !/\s$/.test(before) ? " " : "";
+      setText(`${before}${pad}@${label} `);
+      queueMicrotask(() => {
+        input.focus();
+        input.setSelectionRange(text().length, text().length);
+      });
+    },
+    { defer: true },
   );
 
   function pickEmoji(e: Emoji) {
@@ -227,6 +232,7 @@ export default function Composer(props: {
     const glyph = withTone(e, skinTone());
     rememberEmoji(glyph);
     setText(text().slice(0, start) + glyph + text().slice(caret));
+    flush();
     const cursor = start + glyph.length;
     setEmojiToken(null);
     queueMicrotask(() => input.setSelectionRange(cursor, cursor));
@@ -290,11 +296,15 @@ export default function Composer(props: {
     if (staged().length === 0) input.focus();
   }
 
-  function clearStaged() {
+  function revokePreviews() {
     for (const s of staged()) if (s.preview) URL.revokeObjectURL(s.preview);
+  }
+  function clearStaged() {
+    revokePreviews();
     setStaged([]);
   }
-  onCleanup(clearStaged);
+  // Disposal may not write signals: only release the thumbnails.
+  onCleanup(() => untrack(revokePreviews));
 
   /**
    * Upload every staged file in order. The caption and the reply go on the
@@ -348,7 +358,7 @@ export default function Composer(props: {
     queueMicrotask(() => input.setSelectionRange(cursor, cursor));
   }
 
-  onMount(() => input.focus());
+  onSettled(() => input.focus());
 
   return (
     <div class="composer-wrap">
@@ -368,7 +378,7 @@ export default function Composer(props: {
         )}
       </Show>
       <Show when={staged().length > 0}>
-        <div class="staging-tray" classList={{ busy: !!progress() }}>
+        <div class={["staging-tray", { busy: !!progress() }]}>
           <div class="staging-files">
             <For each={staged()}>
               {(item) => (
@@ -436,9 +446,8 @@ export default function Composer(props: {
               <button
                 type="button"
                 role="option"
-                class="mention-option"
-                classList={{ active: i() === active() }}
-                aria-selected={i() === active()}
+                class={["mention-option", { active: i() === active() }]}
+                aria-selected={i() === active() ? "true" : "false"}
                 // mousedown, not click: the textarea must keep focus.
                 onMouseDown={(e) => {
                   e.preventDefault();
@@ -469,9 +478,8 @@ export default function Composer(props: {
               <button
                 type="button"
                 role="option"
-                class="mention-option"
-                classList={{ active: i() === active() }}
-                aria-selected={i() === active()}
+                class={["mention-option", { active: i() === active() }]}
+                aria-selected={i() === active() ? "true" : "false"}
                 // mousedown, not click: the textarea must keep focus.
                 onMouseDown={(ev) => {
                   ev.preventDefault();
@@ -537,6 +545,8 @@ export default function Composer(props: {
           placeholder={props.editing ? "Edit your message… (Esc to cancel)" : props.placeholder}
           onInput={(e) => {
             setText(e.currentTarget.value);
+            // updateToken() and completeShortcode() read the text just written.
+            flush();
             setTyping(!props.editing && e.currentTarget.value.trim() !== "");
             if ((e as InputEvent).data === ":" && completeShortcode()) {
               updateToken();
@@ -610,10 +620,9 @@ export default function Composer(props: {
         />
         <button
           type="button"
-          class="attach"
-          classList={{ active: panelOpen() }}
+          class={["attach", { active: panelOpen() }]}
           title="Emoji, GIFs and stickers"
-          aria-expanded={panelOpen()}
+          aria-expanded={panelOpen() ? "true" : "false"}
           onClick={() => setPanelOpen(!panelOpen())}
         >
           <SmileIcon size={22} />
