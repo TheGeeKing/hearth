@@ -32,7 +32,7 @@ export default function MembersPanel(props: {
             <Loading fallback="Members">Members — {list().length}</Loading>
           </Errored>
         </strong>
-        <button class="icon-button" title="Close" onClick={props.onClose}>
+        <button class="icon-button" title="Close" onClick={() => props.onClose()}>
           <CloseIcon />
         </button>
       </header>

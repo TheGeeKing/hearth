@@ -62,7 +62,7 @@ export default function Login(props: {
       <h1>Hearth</h1>
       <p class="muted tagline">A warm place to gather on Matrix.</p>
       <Show when={props.onCancel}>
-        <button class="link" onClick={props.onCancel} disabled={!!busy()}>
+        <button class="link" onClick={() => props.onCancel?.()} disabled={!!busy()}>
           ← Back to your account
         </button>
       </Show>

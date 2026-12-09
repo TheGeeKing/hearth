@@ -27,7 +27,7 @@ export default function PinnedPanel(props: {
           <PinIcon size={20} />
         </span>
         <strong class="thread-title">Pinned messages</strong>
-        <button class="icon-button" title="Close" onClick={props.onClose}>
+        <button class="icon-button" title="Close" onClick={() => props.onClose()}>
           <CloseIcon />
         </button>
       </header>

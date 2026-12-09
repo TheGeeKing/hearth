@@ -215,7 +215,7 @@ export function FloatingEmojiPicker(props: {
   onClose: () => void;
 }) {
   let el: HTMLDivElement | undefined;
-  useDismiss(() => el, props.onClose);
+  useDismiss(() => el, () => props.onClose());
   const WIDTH = 340;
   const HEIGHT = 400;
   const style = () => {
@@ -445,7 +445,7 @@ export function StickerPicker(props: {
           }
         >
           <nav class="emoji-groups">
-            <button type="button" title="Browse and add packs" onClick={props.onOpenStore}>
+            <button type="button" title="Browse and add packs" onClick={() => props.onOpenStore()}>
               ＋
             </button>
             <For each={packs()}>
@@ -522,7 +522,7 @@ export function ExpressionPanel(props: {
   onOpenStore: () => void;
 }) {
   let el: HTMLDivElement | undefined;
-  useDismiss(() => el, props.onClose);
+  useDismiss(() => el, () => props.onClose());
 
   const TabButton = (p: { tab: Tab; children: JSX.Element }) => (
     <button

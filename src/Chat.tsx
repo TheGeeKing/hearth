@@ -647,15 +647,15 @@ function RailButton(props: {
       data-space-id={props.spaceId}
       // An <img> would start the browser's own image drag and cancel ours.
       onDragStart={(e) => e.preventDefault()}
-      onPointerDown={props.onPointerDown}
+      onPointerDown={(e) => props.onPointerDown?.(e)}
     >
       <button
         class={["rail-button", { action: props.variant === "action" }]}
         title={props.label}
         aria-label={props.label}
         aria-pressed={props.active === undefined ? undefined : props.active ? "true" : "false"}
-        onClick={props.onClick}
-        onContextMenu={props.onContextMenu}
+        onClick={() => props.onClick?.()}
+        onContextMenu={(e) => props.onContextMenu?.(e)}
       >
         {props.children}
       </button>

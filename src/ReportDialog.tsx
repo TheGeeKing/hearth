@@ -49,7 +49,7 @@ export default function ReportDialog(props: {
           <p class="error small">{error()}</p>
         </Show>
         <div class="modal-actions">
-          <button class="link" onClick={props.onClose} disabled={busy()}>
+          <button class="link" onClick={() => props.onClose()} disabled={busy()}>
             Cancel
           </button>
           <button class="danger" onClick={report} disabled={busy()}>

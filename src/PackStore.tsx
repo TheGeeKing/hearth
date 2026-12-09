@@ -334,7 +334,7 @@ export default function PackStore(props: { onClose: () => void }) {
           <button class="link small" onClick={() => setEditingSpaces(!editingSpaces())}>
             {editingSpaces() ? "Done" : "Sources"}
           </button>
-          <button onClick={props.onClose}>Close</button>
+          <button onClick={() => props.onClose()}>Close</button>
         </header>
 
         <Show when={editingSpaces()}>

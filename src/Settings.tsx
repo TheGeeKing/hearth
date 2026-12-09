@@ -351,7 +351,7 @@ export default function SettingsDialog(props: {
               </>
             )}
           </For>
-          <button class="settings-nav-item danger" onClick={props.onSignOut}>
+          <button class="settings-nav-item danger" onClick={() => props.onSignOut()}>
             Sign out
           </button>
         </div>
@@ -376,7 +376,7 @@ export default function SettingsDialog(props: {
                 <dt>Device ID</dt>
                 <dd>{props.user.device_id}</dd>
               </dl>
-              <button class="danger" onClick={props.onSignOut}>
+              <button class="danger" onClick={() => props.onSignOut()}>
                 Sign out
               </button>
             </SettingsPage>
@@ -517,7 +517,7 @@ export default function SettingsDialog(props: {
           <Show when={page() === "stickers"}>
             <SettingsPage title="Stickers & emoji">
               <p class="muted">Browse, add and remove sticker and emoji packs.</p>
-              <button onClick={props.onOpenStore}>Open the pack store</button>
+              <button onClick={() => props.onOpenStore()}>Open the pack store</button>
             </SettingsPage>
           </Show>
         </div>
@@ -526,7 +526,7 @@ export default function SettingsDialog(props: {
           class="settings-close"
           title="Close (Esc)"
           aria-label="Close settings"
-          onClick={props.onClose}
+          onClick={() => props.onClose()}
         >
           <span class="settings-close-circle">
             <CloseIcon size={18} />

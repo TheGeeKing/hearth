@@ -64,7 +64,7 @@ function Source(props: { target: Target; onClose: () => void }) {
       </Show>
       </Async>
       <div class="modal-actions">
-        <button type="button" class="link" onClick={props.onClose}>
+        <button type="button" class="link" onClick={() => props.onClose()}>
           Close
         </button>
         <Errored fallback={null}>

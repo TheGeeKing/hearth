@@ -809,17 +809,17 @@ export default function Timeline(props: {
             <UsersIcon size={20} />
           </button>
           <Show when={!props.room.is_dm}>
-            <button class="icon-button" title="Room settings" onClick={props.onRoomSettings}>
+            <button class="icon-button" title="Room settings" onClick={() => props.onRoomSettings()}>
               <GearIcon size={20} />
             </button>
-            <button class="icon-button" title="Invite people" onClick={props.onInvite}>
+            <button class="icon-button" title="Invite people" onClick={() => props.onInvite()}>
               <UserPlusIcon />
             </button>
           </Show>
           <button
             class="icon-button"
             title={props.room.is_dm ? "Leave conversation" : "Leave room"}
-            onClick={props.onLeave}
+            onClick={() => props.onLeave()}
           >
             <LogOutIcon />
           </button>
@@ -1070,7 +1070,7 @@ function ImageViewer(props: { media: Media; onClose: () => void }) {
         >
           {busy() ? "Working…" : "Save"}
         </button>
-        <button onClick={props.onClose}>Close</button>
+        <button onClick={() => props.onClose()}>Close</button>
       </div>
     </div>
   );

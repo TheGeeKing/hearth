@@ -136,7 +136,7 @@ export default function LocationDialog(props: {
         </span>
       </div>
       <div class="modal-actions">
-        <button class="link" onClick={props.onClose} disabled={busy()}>
+        <button class="link" onClick={() => props.onClose()} disabled={busy()}>
           Cancel
         </button>
         <button onClick={send} disabled={busy() || !point()}>
