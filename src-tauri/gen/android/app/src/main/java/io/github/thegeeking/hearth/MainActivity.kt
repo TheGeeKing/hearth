@@ -1,5 +1,6 @@
 package io.github.thegeeking.hearth
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
@@ -9,6 +10,7 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    handleSignInRedirect(intent)
 
     // Keep the web page clear of the status bar and gesture bar, and shrink it
     // when the keyboard opens so the message box stays visible.
@@ -21,6 +23,19 @@ class MainActivity : TauriActivity() {
       )
       view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
       WindowInsetsCompat.CONSUMED
+    }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    handleSignInRedirect(intent)
+  }
+
+  // The browser sends the user back with io.github.thegeeking.hearth:/oauth?code=...
+  private fun handleSignInRedirect(intent: Intent?) {
+    val data = intent?.data ?: return
+    if (data.scheme == "io.github.thegeeking.hearth") {
+      HearthBridge.deliverOauth(data.toString())
     }
   }
 }

@@ -181,3 +181,17 @@ pub fn init_tls() {
         eprintln!("TLS verifier init failed: {e}");
     }
 }
+
+/// The sign-in redirect the browser sent back to the app, if one arrived.
+pub fn take_oauth_redirect() -> Result<Option<String>> {
+    with_bridge(|env, _context, class| {
+        let out = env
+            .call_static_method(class, "takeOauth", "()Ljava/lang/String;", &[])?
+            .l()?;
+        if out.is_null() {
+            Ok(None)
+        } else {
+            string_of(env, out).map(Some)
+        }
+    })
+}

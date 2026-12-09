@@ -20,6 +20,22 @@ import javax.crypto.spec.GCMParameterSpec
  * foreground service that keeps syncing while the app is in the background.
  */
 object HearthBridge {
+  /** The sign-in redirect the browser handed back (see MainActivity), until Rust picks it up. */
+  @Volatile private var oauthUrl: String? = null
+
+  @JvmStatic
+  fun deliverOauth(url: String) {
+    oauthUrl = url
+  }
+
+  /** Returns the pending sign-in redirect once, or null. */
+  @JvmStatic
+  fun takeOauth(): String? {
+    val url = oauthUrl
+    oauthUrl = null
+    return url
+  }
+
   private const val KEY_ALIAS = "hearth-secrets"
   private const val GCM_TAG_BITS = 128
   private const val IV_LEN = 12

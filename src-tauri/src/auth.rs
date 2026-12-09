@@ -2,6 +2,8 @@
 
 use std::{collections::HashMap, time::Duration};
 
+#[cfg(not(target_os = "android"))]
+use matrix_sdk::utils::local_server::{LocalServerBuilder, LocalServerResponse};
 use matrix_sdk::{
     Client, SessionChange, SqliteStoreConfig,
     authentication::oauth::{
@@ -11,7 +13,7 @@ use matrix_sdk::{
     encryption::{BackupDownloadStrategy, EncryptionSettings},
     reqwest::Url,
     ruma::{api::client::session::get_login_types::v3::LoginType, serde::Raw},
-    utils::local_server::{LocalServerBuilder, LocalServerResponse},
+    utils::UrlOrQuery,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -27,6 +29,10 @@ use crate::{
 const CLIENT_NAME: &str = "Hearth";
 /// Home page advertised to the OAuth server during client registration, shown
 /// on the consent screen so users can tell which app they are authorizing.
+// On Android the redirect scheme must be the reverse of this host (io.github.thegeeking.*).
+#[cfg(target_os = "android")]
+const CLIENT_URI: &str = "https://thegeeking.github.io/hearth";
+#[cfg(not(target_os = "android"))]
 const CLIENT_URI: &str = "https://github.com/TheGeeKing/hearth";
 /// How long we wait for the user to finish signing in in the browser.
 const OAUTH_TIMEOUT: Duration = Duration::from_secs(5 * 60);
@@ -453,6 +459,7 @@ pub(crate) fn client_metadata(redirect_uri: Url) -> anyhow::Result<ClientRegistr
     Ok(Raw::new(&metadata)?.into())
 }
 
+#[cfg(not(target_os = "android"))]
 const OAUTH_DONE_PAGE: &str = "<!doctype html><meta charset=utf-8><title>Signed in</title>\
 <body style=\"font-family:system-ui;text-align:center;padding-top:4rem\">\
 <h1>You can close this tab</h1><p>Return to the app to continue.</p></body>";
@@ -477,11 +484,7 @@ pub async fn login_oauth(
 async fn oauth_flow(app: &AppHandle, client: &Client) -> CmdResult<()> {
     let oauth = client.oauth();
 
-    let (redirect_uri, redirect) = LocalServerBuilder::new()
-        .response(LocalServerResponse::Html(OAUTH_DONE_PAGE.to_owned()))
-        .spawn()
-        .await
-        .map_err(err)?;
+    let (redirect_uri, redirect) = oauth_redirect().await?;
 
     let registration = client_metadata(redirect_uri.clone()).map_err(err)?;
     let auth_data = oauth
@@ -507,9 +510,43 @@ async fn oauth_flow(app: &AppHandle, client: &Client) -> CmdResult<()> {
     };
 
     oauth
-        .finish_login(query.into())
+        .finish_login(query)
         .await
         .map_err(|e| format!("Sign-in failed: {e}"))
+}
+
+type Redirect = std::pin::Pin<Box<dyn std::future::Future<Output = Option<UrlOrQuery>> + Send>>;
+
+/// Where the browser sends the user back: a temporary localhost server on desktop.
+#[cfg(not(target_os = "android"))]
+async fn oauth_redirect() -> CmdResult<(Url, Redirect)> {
+    let (uri, handle) = LocalServerBuilder::new()
+        .response(LocalServerResponse::Html(OAUTH_DONE_PAGE.to_owned()))
+        .spawn()
+        .await
+        .map_err(err)?;
+    Ok((uri, Box::pin(async move { handle.await.map(Into::into) })))
+}
+
+/// On Android the browser sits in front of the app, which a loopback server
+/// cannot serve reliably, so the user comes back through a custom link that
+/// MainActivity hands to the bridge.
+#[cfg(target_os = "android")]
+async fn oauth_redirect() -> CmdResult<(Url, Redirect)> {
+    let uri = Url::parse("io.github.thegeeking.hearth:/oauth").map_err(err)?;
+    // Forget a stale redirect from an earlier attempt.
+    let _ = crate::android_bridge::take_oauth_redirect();
+    Ok((
+        uri,
+        Box::pin(async {
+            loop {
+                if let Ok(Some(url)) = crate::android_bridge::take_oauth_redirect() {
+                    return Url::parse(&url).ok().map(UrlOrQuery::Url);
+                }
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            }
+        }),
+    ))
 }
 
 /// Called at startup: rebuild the active account's client from its stored
