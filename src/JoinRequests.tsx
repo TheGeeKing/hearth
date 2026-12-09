@@ -1,5 +1,5 @@
 // People asking to join the open room, for those who may let them in.
-import { createMemo, createSignal, For, Loading, onCleanup, refresh, Show } from "solid-js";
+import { createMemo, createSignal, For, Loading, onSettled, refresh, Show } from "solid-js";
 import { answerKnock, knockRequests } from "./lib/api";
 import { localpart } from "./lib/people";
 import { useAction } from "./ui";
@@ -9,8 +9,10 @@ const REFRESH_MS = 30_000;
 export default function JoinRequests(props: { roomId: string }) {
   const list = createMemo(() => knockRequests(props.roomId).catch(() => null));
   const refetch = () => refresh(list);
-  const timer = setInterval(() => !document.hidden && refetch(), REFRESH_MS);
-  onCleanup(() => clearInterval(timer));
+  onSettled(() => {
+    const timer = setInterval(() => !document.hidden && refetch(), REFRESH_MS);
+    return () => clearInterval(timer);
+  });
   const [open, setOpen] = createSignal(false);
   const { busy, error, run } = useAction();
 

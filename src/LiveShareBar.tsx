@@ -1,5 +1,5 @@
 // Bar above a room where we are sharing our live location.
-import { createEffect, createSignal, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, onSettled, Show } from "solid-js";
 import { formatTime } from "./lib/format";
 import {
   isUpdating,
@@ -14,8 +14,10 @@ import { useAction } from "./ui";
 export default function LiveShareBar(props: { roomId: string }) {
   const { busy, error, run } = useAction();
   const [now, setNow] = createSignal(Date.now());
-  const timer = setInterval(() => setNow(Date.now()), 15_000);
-  onCleanup(() => clearInterval(timer));
+  onSettled(() => {
+    const timer = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  });
 
   createEffect(
     () => props.roomId,
