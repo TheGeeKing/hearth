@@ -19,3 +19,6 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+# Called from Rust over JNI by name, so nothing references them from Kotlin or Java.
+-keep class io.github.thegeeking.hearth.HearthBridge { *; }
+-keep class io.github.thegeeking.hearth.SyncService { *; }

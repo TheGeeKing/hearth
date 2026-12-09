@@ -1,0 +1,105 @@
+//! Calls into the Kotlin side of the Android app (`HearthBridge.kt`) over JNI:
+//! Keystore encryption, files bundled in the APK, and the background service.
+
+use anyhow::{Context, Result, anyhow};
+use jni::{
+    JNIEnv, JavaVM,
+    objects::{JByteArray, JClass, JObject, JValue},
+};
+
+const BRIDGE: &str = "io.github.thegeeking.hearth.HearthBridge";
+
+/// Run `f` on a thread attached to the JVM, with the app context and the bridge class.
+fn with_bridge<T>(
+    f: impl FnOnce(&mut JNIEnv, &JObject, &JClass) -> jni::errors::Result<T>,
+) -> Result<T> {
+    let android = ndk_context::android_context();
+    // SAFETY: the VM and context pointers come from Android and live as long as the app.
+    let vm = unsafe { JavaVM::from_raw(android.vm().cast()) }.context("java vm")?;
+    let mut env = vm
+        .attach_current_thread()
+        .context("attach to the java vm")?;
+    let context = unsafe { JObject::from_raw(android.context().cast()) };
+
+    let result = (|| {
+        // Native threads can't see app classes through `FindClass`: ask the app's loader.
+        let loader = env
+            .call_method(&context, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?
+            .l()?;
+        let name = env.new_string(BRIDGE)?;
+        let class = env
+            .call_method(
+                &loader,
+                "loadClass",
+                "(Ljava/lang/String;)Ljava/lang/Class;",
+                &[JValue::Object(&name)],
+            )?
+            .l()?;
+        f(&mut env, &context, &JClass::from(class))
+    })();
+    if result.is_err() {
+        // A Kotlin exception stays pending until cleared, and would poison the next call.
+        let _ = env.exception_clear();
+    }
+    result.map_err(|e| anyhow!("android bridge: {e}"))
+}
+
+fn bytes_call(method: &str, input: &[u8]) -> Result<Vec<u8>> {
+    with_bridge(|env, _, class| {
+        let input = env.byte_array_from_slice(input)?;
+        let out = env
+            .call_static_method(class, method, "([B)[B", &[JValue::Object(&input)])?
+            .l()?;
+        env.convert_byte_array(JByteArray::from(out))
+    })
+}
+
+/// Encrypt with the Android Keystore key.
+pub fn seal(plain: &[u8]) -> Result<Vec<u8>> {
+    bytes_call("seal", plain)
+}
+
+/// Decrypt what [`seal`] produced.
+pub fn open(sealed: &[u8]) -> Result<Vec<u8>> {
+    bytes_call("open", sealed)
+}
+
+/// A file bundled in the APK's assets.
+pub fn read_asset(path: &str) -> Result<Option<Vec<u8>>> {
+    with_bridge(|env, context, class| {
+        let path = env.new_string(path)?;
+        let out = env
+            .call_static_method(
+                class,
+                "readAsset",
+                "(Landroid/content/Context;Ljava/lang/String;)[B",
+                &[JValue::Object(context), JValue::Object(&path)],
+            )?
+            .l()?;
+        if out.is_null() {
+            return Ok(None);
+        }
+        env.convert_byte_array(JByteArray::from(out)).map(Some)
+    })
+}
+
+fn service_call(method: &str) -> Result<()> {
+    with_bridge(|env, context, class| {
+        env.call_static_method(
+            class,
+            method,
+            "(Landroid/content/Context;)V",
+            &[JValue::Object(context)],
+        )
+        .map(|_| ())
+    })
+}
+
+/// Keep the app alive in the background so messages keep arriving.
+pub fn start_sync_service() -> Result<()> {
+    service_call("startSyncService")
+}
+
+pub fn stop_sync_service() -> Result<()> {
+    service_call("stopSyncService")
+}

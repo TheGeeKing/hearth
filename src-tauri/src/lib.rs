@@ -1,3 +1,5 @@
+#[cfg(target_os = "android")]
+mod android_bridge;
 mod auth;
 mod background;
 mod calls;

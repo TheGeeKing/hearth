@@ -3,8 +3,7 @@
 //!
 //! On desktop that is the system credential store (`keyring`). Android has no
 //! such backend in `keyring`, so there the secrets are files in the app's
-//! private storage, which Android keeps unreadable to other apps. They are not
-//! encrypted at rest: moving them behind the Android Keystore is the next step.
+//! private storage, encrypted with a hardware-backed Android Keystore key.
 
 use anyhow::{Context, Result};
 
@@ -81,8 +80,13 @@ mod imp {
     use std::{path::PathBuf, sync::OnceLock};
 
     use super::*;
+    use crate::android_bridge;
 
     static DIR: OnceLock<PathBuf> = OnceLock::new();
+
+    /// Marks a file encrypted with the Keystore key. Older test builds wrote
+    /// plain text, which is re-encrypted the first time it is read.
+    const MAGIC: &[u8] = b"HKS1";
 
     pub fn init(dir: PathBuf) {
         let _ = DIR.set(dir);
@@ -97,10 +101,23 @@ mod imp {
     }
 
     pub fn get(user: &str) -> Result<Option<String>> {
-        match std::fs::read_to_string(path(user)?) {
-            Ok(value) => Ok(Some(value)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e).context("read credential"),
+        let bytes = match std::fs::read(path(user)?) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e).context("read credential"),
+        };
+        match bytes.strip_prefix(MAGIC) {
+            Some(sealed) => {
+                let plain = android_bridge::open(sealed).context("decrypt credential")?;
+                Ok(Some(
+                    String::from_utf8(plain).context("credential is not text")?,
+                ))
+            }
+            None => {
+                let value = String::from_utf8(bytes).context("credential is not text")?;
+                set(user, &value)?;
+                Ok(Some(value))
+            }
         }
     }
 
@@ -109,9 +126,11 @@ mod imp {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
+        let mut data = MAGIC.to_vec();
+        data.extend(android_bridge::seal(value.as_bytes()).context("encrypt credential")?);
         // Write beside the target and rename, so a crash can't leave half a token.
         let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, value).context("write credential")?;
+        std::fs::write(&tmp, data).context("write credential")?;
         std::fs::rename(&tmp, &path).context("write credential")
     }
 

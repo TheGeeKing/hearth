@@ -64,6 +64,12 @@ tauri-plugin-single-instance = "2"
 # Updates itself (phones update through their store).
 tauri-plugin-updater = "2"
 
+# Calls into the Kotlin side (Keystore, assets, background service). Same
+# versions as wry's, so nothing extra is compiled.
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+ndk-context = "0.1"
+
 # WebKitGTK bindings, for the call permissions and settings (linux_webview.rs).
 # Same version and feature as wry/tauri-runtime-wry, so nothing extra is compiled.
 [target.'cfg(target_os = "linux")'.dependencies]
