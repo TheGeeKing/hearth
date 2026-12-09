@@ -292,8 +292,9 @@ export default function Composer(props: {
   function unstage(id: number) {
     const item = staged().find((s) => s.id === id);
     if (item?.preview) URL.revokeObjectURL(item.preview);
-    setStaged(staged().filter((s) => s.id !== id));
-    if (staged().length === 0) input.focus();
+    const left = staged().filter((s) => s.id !== id);
+    setStaged(left);
+    if (left.length === 0) input.focus();
   }
 
   function revokePreviews() {

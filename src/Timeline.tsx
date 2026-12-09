@@ -782,8 +782,9 @@ export default function Timeline(props: {
             class={["icon-button", { active: showPins() }]}
             title="Pinned messages"
             onClick={() => {
-              setShowPins(!showPins());
-              if (showPins()) {
+              const open = !showPins();
+              setShowPins(open);
+              if (open) {
                 setThreadIdRaw(null);
                 setShowSearch(false);
                 setShowMembers(false);
@@ -796,8 +797,9 @@ export default function Timeline(props: {
             class={["icon-button", { active: showMembers() }]}
             title="Member list"
             onClick={() => {
-              setShowMembers(!showMembers());
-              if (showMembers()) {
+              const open = !showMembers();
+              setShowMembers(open);
+              if (open) {
                 setThreadIdRaw(null);
                 setShowSearch(false);
                 setShowPins(false);

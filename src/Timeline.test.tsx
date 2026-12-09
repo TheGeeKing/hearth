@@ -168,6 +168,19 @@ describe("Timeline", () => {
     expect($(host, 'aside[aria-label="Members"]')).toBeNull();
   });
 
+  it("shows one side panel at a time: opening the member list closes the pinned messages", async () => {
+    backend({ list_room_members: { members: [], can_mention_room: false }, pinned_messages: [] });
+    const host = await open();
+    await click($(host, 'button[title="Pinned messages"]'));
+    expect($(host, 'aside[aria-label="Pinned messages"]')).not.toBeNull();
+    await click($(host, 'button[title="Member list"]'));
+    expect($(host, 'aside[aria-label="Members"]')).not.toBeNull();
+    expect($(host, 'aside[aria-label="Pinned messages"]')).toBeNull();
+    await click($(host, 'button[title="Pinned messages"]'));
+    expect($(host, 'aside[aria-label="Pinned messages"]')).not.toBeNull();
+    expect($(host, 'aside[aria-label="Members"]')).toBeNull();
+  });
+
   it("the composer is there and sends into this room", async () => {
     backend({ send_message: undefined, typing_notice: undefined });
     const host = await open();
