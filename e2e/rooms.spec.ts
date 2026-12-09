@@ -16,6 +16,8 @@ test.describe("rooms and the live timeline", () => {
   test("a new message, an edit and a removal show up without reloading", async ({ app }) => {
     await openApp(app);
     await openRoom(app, "Garden Club", "general");
+    // The fake backend resets the timeline shortly after open_room; an update sent before that is wiped.
+    await expect(app.getByText("I'll bring the mint.")).toBeVisible();
     await timeline(app, "!general:x", [
       { op: "pushBack", value: message("$new", "@maya:matrix.org", "Maya", "Fresh from the backend") },
     ]);
