@@ -18,21 +18,22 @@ export default function ProfileCard(props: {
   ownUserId: string;
   onOpenRoom: (roomId: string) => void;
 }) {
-  const userId = props.target.userId;
+  // Read where they are used, so a card re-aimed at someone else follows.
+  const userId = () => props.target.userId;
+  const roomId = () => props.target.roomId;
   // A profile that cannot be read leaves the card usable, with the user ID as the name.
-  const profile = createMemo(() => getUserProfile(userId, props.target.roomId).catch(() => null));
-  const roomId = props.target.roomId;
-  const perms = createMemo(async () => (roomId ? userPermissions(roomId, userId).catch(() => null) : null));
+  const profile = createMemo(() => getUserProfile(userId(), roomId()).catch(() => null));
+  const perms = createMemo(async () => (roomId() ? userPermissions(roomId()!, userId()).catch(() => null) : null));
   const refetchPerms = () => refresh(perms);
-  watchPresence(() => [userId]);
-  const saved = () => notes[userId] ?? {};
-  const [alias, setAlias] = createSignal(saved().alias ?? "");
-  const [note, setNote] = createSignal(saved().note ?? "");
+  watchPresence(() => [userId()]);
+  const saved = () => notes[userId()] ?? {};
+  const [alias, setAlias] = createSignal(() => saved().alias ?? "");
+  const [note, setNote] = createSignal(() => saved().note ?? "");
   const save = useAction();
   const rank = useAction();
   let card!: HTMLDivElement;
 
-  const displayName = () => profile()?.display_name ?? localpart(userId);
+  const displayName = () => profile()?.display_name ?? localpart(userId());
   const dirty = () => alias().trim() !== (saved().alias ?? "") || note().trim() !== (saved().note ?? "");
 
   // Beside the anchor (right side, or left when there's no room), kept on screen.
@@ -58,11 +59,11 @@ export default function ProfileCard(props: {
   });
 
   async function saveNotes() {
-    if (dirty()) await save.run(() => saveUserNote(userId, alias(), note()));
+    if (dirty()) await save.run(() => saveUserNote(userId(), alias(), note()));
   }
 
   async function changeRank(value: number) {
-    await rank.run(() => setUserRank(roomId!, userId, value));
+    await rank.run(() => setUserRank(roomId()!, userId(), value));
     refetchPerms();
   }
 
@@ -80,13 +81,13 @@ export default function ProfileCard(props: {
       class="profile-backdrop"
       onClick={(e) => e.target === e.currentTarget && closeProfile()}
     >
-      <div class="profile-card" ref={card} role="dialog" aria-label={`Profile of ${userId}`} style={{ width: `${CARD_WIDTH}px` }}>
+      <div class="profile-card" ref={card} role="dialog" aria-label={`Profile of ${userId()}`} style={{ width: `${CARD_WIDTH}px` }}>
         <Loading fallback={<p class="muted small pad">Loading…</p>}>
-        <div class="profile-banner" style={{ background: avatarColor(userId) }} />
+        <div class="profile-banner" style={{ background: avatarColor(userId()) }} />
         <Show
           when={profile()?.avatar}
           fallback={
-            <span class="avatar profile-avatar" style={{ background: avatarColor(userId) }}>
+            <span class="avatar profile-avatar" style={{ background: avatarColor(userId()) }}>
               {initials(displayName())}
             </span>
           }
@@ -99,9 +100,9 @@ export default function ProfileCard(props: {
             <div class="profile-sub">{displayName()}</div>
           </Show>
           <div class="profile-mxid muted small" title="User ID">
-            {userId}
+            {userId()}
           </div>
-          <Show when={presenceOf(userId)}>
+          <Show when={presenceOf(userId())}>
             {(p) => (
               <div class="profile-presence small">
                 <span class={["presence-dot inline", { away: p().state === "away", off: p().state === "offline" }]} />
@@ -161,7 +162,7 @@ export default function ProfileCard(props: {
           </Show>
 
           <div class="profile-actions context-menu">
-            <For each={userMenuItems({ userId, roomId, name: displayName() }, perms() ?? null)}>
+            <For each={userMenuItems({ userId: userId(), roomId: roomId(), name: displayName() }, perms() ?? null)}>
               {(item) =>
                 item === "separator" ? (
                   <div class="context-menu-separator" role="separator" />

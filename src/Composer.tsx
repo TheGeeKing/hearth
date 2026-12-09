@@ -442,30 +442,30 @@ export default function Composer(props: {
       <Show when={candidates().length > 0}>
         <div class="mention-popup" role="listbox">
           <div class="mention-popup-title small muted">Members</div>
-          <For each={candidates()}>
+          <For each={candidates()} keyed={false}>
             {(c, i) => (
               <button
                 type="button"
                 role="option"
-                class={["mention-option", { active: i() === active() }]}
-                aria-selected={i() === active() ? "true" : "false"}
+                class={["mention-option", { active: i === active() }]}
+                aria-selected={i === active() ? "true" : "false"}
                 // mousedown, not click: the textarea must keep focus.
                 onMouseDown={(e) => {
                   e.preventDefault();
-                  pick(c);
+                  pick(c());
                 }}
-                onMouseEnter={() => setActive(i())}
+                onMouseEnter={() => setActive(i)}
               >
                 <span
                   class="avatar mention-avatar"
-                  style={{ background: avatarColor(c.userId ?? "@room") }}
+                  style={{ background: avatarColor(c().userId ?? "@room") }}
                 >
-                  <Show when={c.avatar} fallback={c.userId ? initials(c.label) : "@"}>
-                    <img src={mediaUrl(c.avatar!, { thumb: 24 })} alt="" />
+                  <Show when={c().avatar} fallback={c().userId ? initials(c().label) : "@"}>
+                    <img src={mediaUrl(c().avatar!, { thumb: 24 })} alt="" />
                   </Show>
                 </span>
-                <span class="mention-label">{c.label}</span>
-                <span class="mention-detail small muted">{c.detail}</span>
+                <span class="mention-label">{c().label}</span>
+                <span class="mention-detail small muted">{c().detail}</span>
               </button>
             )}
           </For>
@@ -474,22 +474,22 @@ export default function Composer(props: {
       <Show when={emojiCandidates().length > 0}>
         <div class="mention-popup" role="listbox">
           <div class="mention-popup-title small muted">Emoji matching :{emojiToken()?.query}</div>
-          <For each={emojiCandidates()}>
+          <For each={emojiCandidates()} keyed={false}>
             {(e, i) => (
               <button
                 type="button"
                 role="option"
-                class={["mention-option", { active: i() === active() }]}
-                aria-selected={i() === active() ? "true" : "false"}
+                class={["mention-option", { active: i === active() }]}
+                aria-selected={i === active() ? "true" : "false"}
                 // mousedown, not click: the textarea must keep focus.
                 onMouseDown={(ev) => {
                   ev.preventDefault();
-                  pickEmoji(e);
+                  pickEmoji(e());
                 }}
-                onMouseEnter={() => setActive(i())}
+                onMouseEnter={() => setActive(i)}
               >
-                <span class="emoji-option-glyph">{withTone(e, skinTone())}</span>
-                <span class="mention-label">:{e.codes[0] ?? e.label}:</span>
+                <span class="emoji-option-glyph">{withTone(e(), skinTone())}</span>
+                <span class="mention-label">:{e().codes[0] ?? e().label}:</span>
               </button>
             )}
           </For>
@@ -624,6 +624,7 @@ export default function Composer(props: {
           class={["attach", { active: panelOpen() }]}
           title="Emoji, GIFs and stickers"
           aria-expanded={panelOpen() ? "true" : "false"}
+          data-keeps-open
           onClick={() => setPanelOpen(!panelOpen())}
         >
           <SmileIcon size={22} />

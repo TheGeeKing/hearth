@@ -72,7 +72,14 @@ export function Toggle(props: {
         role="switch"
         class="switch"
         checked={props.checked}
-        onChange={(e) => props.onChange(e.currentTarget.checked)}
+        onChange={(e) => {
+          // The box shows what is saved: it flips when `checked` does, not before.
+          // A refused change then leaves it where it was.
+          const el = e.currentTarget;
+          const next = el.checked;
+          el.checked = props.checked;
+          props.onChange(next);
+        }}
       />
     </label>
   );
