@@ -1,0 +1,170 @@
+// A stateful stand-in for the Rust side, injected before the app loads.
+// Tests reach it through window.__fake: set answers, push events, read calls.
+// A command nobody answers rejects loudly, so a missing answer is a test failure,
+// not a component stuck on a promise.
+(() => {
+  const NOW = Date.now();
+  const MIN = 60_000;
+  const me = { account_id: "a1", user_id: "@alex:matrix.org", device_id: "HEARTH", homeserver: "https://matrix.org" };
+  const people = {
+    "@alex:matrix.org": "Alex", "@maya:matrix.org": "Maya", "@jules:matrix.org": "Jules",
+    "@sam:matrix.org": "Sam", "@priya:matrix.org": "Priya",
+  };
+  const room = (o) => ({
+    room_id: "", name: "", is_dm: false, dm_user: null, is_invite: false, is_knocked: false, is_space: false,
+    encrypted: false, unread_messages: 0, unread_notifications: 0, unread_mentions: 0, marked_unread: false,
+    last_activity: NOW, avatar: null, children: [], ...o,
+  });
+  const rooms = [
+    room({ room_id: "!garden:x", name: "Garden Club", is_space: true, children: ["!general:x", "!photos:x"] }),
+    room({ room_id: "!general:x", name: "general", last_activity: NOW - 2 * MIN }),
+    room({ room_id: "!photos:x", name: "photos", unread_messages: 3, unread_notifications: 3, last_activity: NOW - 20 * MIN }),
+    room({ room_id: "!lonely:x", name: "lonely", last_activity: NOW - 900 * MIN }),
+    room({ room_id: "!dm-maya:x", name: "Maya", is_dm: true, dm_user: "@maya:matrix.org", last_activity: NOW - 5 * MIN }),
+    room({ room_id: "!invited:x", name: "Book club", is_invite: true, last_activity: NOW - 60 * MIN }),
+  ];
+  let seq = 0;
+  const msg = (who, mins, body, extra = {}) => ({
+    type: "event", id: `$e${++seq}`, item_ref: `$e${seq}`, event_id: `$e${seq}`,
+    sender: who, sender_name: people[who], sender_avatar: null, is_own: who === me.user_id,
+    timestamp: NOW - mins * MIN, content: { kind: "text", body, media: null }, edited: false, send_state: "sent",
+    reactions: [], in_reply_to: null, thread: null, can_edit: who === me.user_id, can_reply: true,
+    mentions: [], mentions_me: false, read_by: [], ...extra,
+  });
+  const timelines = {
+    "!general:x": [
+      msg("@jules:matrix.org", 49, "Send a photo of the bed!"),
+      msg("@sam:matrix.org", 30, "The swap is on Saturday.", { edited: true }),
+      msg("@alex:matrix.org", 14, "I'll bring the mint.", { reactions: [{ key: "🍵", count: 2, mine: false, senders: [] }] }),
+    ],
+    "!photos:x": [msg("@maya:matrix.org", 20, "Look at these tomatoes")],
+    "!dm-maya:x": [msg("@maya:matrix.org", 8, "Everything is encrypted now")],
+    "!lonely:x": [],
+  };
+  const requirements = { send_messages: 0, invite: 0, kick: 50, ban: 50, delete_messages: 50, room_name: 50, room_avatar: 50, room_topic: 50, other_settings: 100 };
+  const pushSettings = {
+    enabled: true, mentions: true, room_mentions: true, invites: true, reactions: false, room_upgrades: true, bot_notices: false,
+    one_to_one: "all", group: "mentions", keywords: ["hearth"],
+  };
+  const stickers = ["sun", "tomato"].map((n) => ({ shortcode: n, body: n, src: `st-${n}`, mime: "image/svg+xml", width: 128, height: 128 }));
+  const state = {
+    settings: { gif_provider: "giphy", gif_send_mode: "upload", gif_rating: "g", has_giphy_key: true, has_klipy_key: false, notifications: true, close_to_tray: false },
+    pins: [],
+    notes: {},
+    aliases: { main: "#general:matrix.org", local: ["#general:matrix.org"], other: [], server: "matrix.org", can_set_main: true },
+  };
+
+  const calls = [];
+  const listeners = new Map();
+  const callbacks = new Map();
+  let nextId = 1;
+  const emit = (event, payload) =>
+    (listeners.get(event) || []).forEach((l) => callbacks.get(l.handler)?.({ event, id: l.id, payload }));
+
+  const handlers = {
+    restore_session: () => me,
+    list_accounts: () => [{ account_id: "a1", user_id: me.user_id, active: true }],
+    start_encryption: () => ({ verified: true, recovery: "enabled" }),
+    start_sync: () => { setTimeout(() => emit("room-list", [{ op: "reset", values: rooms }]), 20); },
+    start_search_index: () => undefined,
+    set_tray_unread: () => undefined,
+    open_room: ({ roomId }) => {
+      setTimeout(() => emit("timeline", { room_id: roomId, diffs: [{ op: "reset", values: timelines[roomId] || [] }] }), 20);
+    },
+    close_thread: () => undefined, open_thread: () => undefined,
+    paginate_back: () => true,
+    mark_read: () => undefined, set_room_unread: () => undefined, mark_unread_from: () => undefined,
+    typing_notice: () => undefined,
+    send_message: () => undefined, edit_message: () => undefined, delete_message: () => undefined,
+    toggle_reaction: () => undefined, send_sticker: () => undefined, send_gif: () => undefined,
+    get_settings: () => state.settings,
+    update_desktop_settings: ({ notifications, closeToTray }) => (state.settings = { ...state.settings, notifications, close_to_tray: closeToTray }),
+    update_settings: ({ gifProvider, gifSendMode, gifRating }) => (state.settings = { ...state.settings, gif_provider: gifProvider, gif_send_mode: gifSendMode, gif_rating: gifRating }),
+    get_muted_rooms: () => ({}), get_muted_users: () => [], get_user_notes: () => state.notes,
+    set_user_note: ({ userId, alias, note }) => (state.notes = { ...state.notes, [userId]: { alias, note } }),
+    set_room_mute: ({ roomId, until }) => (until == null ? {} : { [roomId]: until }),
+    get_user_profile: ({ userId }) => ({ user_id: userId, display_name: people[userId] ?? null, avatar: null }),
+    user_presence: () => ({}),
+    member_names: ({ userIds }) => Object.fromEntries(userIds.filter((u) => people[u]).map((u) => [u, people[u]])),
+    list_room_members: () => ({ members: Object.entries(people).map(([user_id, display_name]) => ({ user_id, display_name, avatar: null })), can_mention_room: true }),
+    room_permissions: () => ({ can_redact_others: true, can_pin: true }),
+    user_permissions: () => ({ rank: 0, can_kick: true, can_ban: true, assignable_ranks: [0, 50], ignored: false }),
+    pinned_events: () => state.pins,
+    pinned_messages: () => state.pins.map((id) => ({ event_id: id, sender: "@sam:matrix.org", sender_name: "Sam", timestamp: NOW - 30 * MIN, body: "The swap is on Saturday." })),
+    set_pinned: ({ eventIds }) => (state.pins = eventIds),
+    sticker_packs: () => [{ id: "garden", name: "Garden friends", avatar: null, stickers }],
+    search_gifs: () => ({ provider: "giphy", gifs: [], next: null }),
+    search_messages: () => [],
+    search_status: () => ({ enabled: false, indexed: 0 }),
+    link_preview: () => null,
+    knock_requests: () => ({ requests: [], can_answer: false }),
+    live_share_status: () => null,
+    room_upgrade_info: () => ({ version: "10", default_version: "11", available: [{ version: "11", stable: true }], can_upgrade: true, successor: null, predecessor: null }),
+    room_settings: () => ({ name: "general", topic: "Everything garden", avatar: null, join_rule: "public", history: "shared", can_edit_name: true, can_edit_topic: true, can_edit_avatar: true, can_edit_join_rule: true, can_edit_history: true }),
+    update_room_settings: () => undefined,
+    room_aliases: () => state.aliases,
+    room_requirements: () => ({ ...requirements, can_edit: true, my_level: 100 }),
+    room_push_mode: () => ({ custom: null, effective: "all" }),
+    push_settings: () => pushSettings,
+    invite_details: () => ({ inviter_id: "@maya:matrix.org", inviter_name: "Maya", is_dm: false }),
+    accept_invite: () => undefined, decline_invite: () => undefined,
+    key_backup_status: () => ({ recovery: "enabled", backup_active: true, backup_on_server: true, busy: false }),
+    list_devices: () => ({
+      oauth: false, management_url: null,
+      devices: [
+        { device_id: "HEARTH", name: "Hearth on Windows", last_seen_ip: "10.0.0.2", last_seen: NOW, current: true, verified: true },
+        { device_id: "OLD", name: "Old phone", last_seen_ip: "10.0.0.9", last_seen: NOW - 900 * MIN, current: false, verified: false },
+      ],
+    }),
+    get_pack_spaces: () => ["#packs:matrix.org"],
+    browse_pack_store: () => [],
+    event_source: () => ({ original: '{"type":"m.room.message"}', edit: null }),
+    current_call: () => null,
+    get_version: () => "1.11.0",
+  };
+
+  window.__fake = {
+    calls,
+    rooms,
+    emit,
+    answer(cmd, value) { handlers[cmd] = typeof value === "function" ? value : () => value; },
+    fail(cmd, reason) { handlers[cmd] = () => { throw reason; }; },
+    callsTo: (cmd) => calls.filter((c) => c.cmd === cmd).map((c) => c.args),
+    listenerCount: (event) => (listeners.get(event) || []).length,
+    unanswered: [],
+  };
+
+  window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+    unregisterListener(event, id) {
+      const list = listeners.get(event);
+      if (list) listeners.set(event, list.filter((l) => l.id !== id));
+    },
+  };
+  window.__TAURI_INTERNALS__ = {
+    metadata: { currentWindow: { label: "main" }, currentWebview: { windowLabel: "main", label: "main" } },
+    convertFileSrc: (src) => `data:image/gif;base64,R0lGODlhAQABAAAAACw=#${encodeURIComponent(src)}`,
+    transformCallback(cb, once) {
+      const id = nextId++;
+      callbacks.set(id, (...a) => { if (once) callbacks.delete(id); return cb(...a); });
+      return id;
+    },
+    async invoke(cmd, args) {
+      if (cmd === "plugin:event|listen") {
+        const id = nextId++;
+        if (!listeners.has(args.event)) listeners.set(args.event, []);
+        listeners.get(args.event).push({ id, handler: args.handler });
+        return id;
+      }
+      if (cmd === "plugin:event|unlisten") {
+        window.__TAURI_EVENT_PLUGIN_INTERNALS__.unregisterListener(args.event, args.eventId);
+        return null;
+      }
+      if (cmd === "plugin:app|version") return "1.11.0";
+      if (cmd.startsWith("plugin:")) return null;
+      calls.push({ cmd, args: args || {} });
+      const h = handlers[cmd];
+      if (!h) { window.__fake.unanswered.push(cmd); throw `unanswered backend command: ${cmd}`; }
+      return h(args || {});
+    },
+  };
+})();

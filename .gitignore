@@ -5,3 +5,5 @@ dist
 
 # Local call-testing server data (secrets, database)
 /dev/calls/.data
+test-results
+playwright-report

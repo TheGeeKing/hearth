@@ -10,6 +10,7 @@
     "build": "vite build",
     "serve": "vite preview",
     "test": "vitest run",
+    "e2e": "playwright test",
     "tauri": "tauri",
     "fetch:call": "node scripts/fetch-element-call.mjs",
     "app:dev": "tauri dev -- --config .cargo/dev.toml",
@@ -30,6 +31,7 @@
     "solid-js": "^2.0.5"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@solidjs/vite-plugin": "^3.0.1",
     "@tauri-apps/cli": "^2",
     "jsdom": "^31.0.1",
