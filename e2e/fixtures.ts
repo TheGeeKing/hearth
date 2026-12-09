@@ -72,6 +72,11 @@ export const message = (id: string, who: string, name: string, body: string, ext
   mentions: [], mentions_me: false, read_by: [], ...extra,
 });
 
-/** A timeline update for the room that is open. */
-export const timeline = (page: Page, roomId: string, diffs: unknown[]) =>
-  fake.emit(page, "timeline", { room_id: roomId, diffs });
+/**
+ * A timeline update for the room that is open. The room view subscribes a
+ * moment after its heading shows, so wait for that before emitting.
+ */
+export const timeline = async (page: Page, roomId: string, diffs: unknown[]) => {
+  await expect.poll(() => fake.listeners(page, "timeline")).toBeGreaterThan(0);
+  return fake.emit(page, "timeline", { room_id: roomId, diffs });
+};
