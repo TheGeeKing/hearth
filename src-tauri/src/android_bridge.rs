@@ -164,3 +164,20 @@ pub fn enable_push(distributor: Option<&str>) -> Result<()> {
 pub fn disable_push() -> Result<()> {
     service_call("disablePush")
 }
+
+/// Gives rustls-platform-verifier the JVM so HTTPS can check certificates against
+/// Android's trust store. Without this the first request (the server picker's
+/// "Continue") panics and the app dies. Call once at startup, before any network.
+pub fn init_tls() {
+    use jni22::{JavaVM, errors::Error, objects::JObject};
+    let ctx = ndk_context::android_context();
+    // SAFETY: both pointers come from Tauri's own initialisation and live as long as the process.
+    let vm = unsafe { JavaVM::from_raw(ctx.vm().cast()) };
+    let result: Result<(), Error> = vm.attach_current_thread(|env| {
+        let context = unsafe { JObject::from_raw(env, ctx.context().cast()) };
+        rustls_platform_verifier::android::init_with_env(env, context)
+    });
+    if let Err(e) = result {
+        eprintln!("TLS verifier init failed: {e}");
+    }
+}

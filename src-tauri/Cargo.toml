@@ -69,6 +69,11 @@ tauri-plugin-updater = "2"
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
 ndk-context = "0.1"
+# TLS (reqwest) verifies certificates through Android's trust store, which needs
+# a one-time hand of the JVM; see android_bridge::init_tls. jni 0.22 is this
+# crate's own requirement, the 0.21 above is wry's.
+rustls-platform-verifier = "0.7"
+jni22 = { package = "jni", version = "0.22" }
 
 # WebKitGTK bindings, for the call permissions and settings (linux_webview.rs).
 # Same version and feature as wry/tauri-runtime-wry, so nothing extra is compiled.

@@ -22,3 +22,4 @@
 # Called from Rust over JNI by name, so nothing references them from Kotlin or Java.
 -keep class io.github.thegeeking.hearth.HearthBridge { *; }
 -keep class io.github.thegeeking.hearth.SyncService { *; }
+-keep class org.rustls.platformverifier.** { *; }

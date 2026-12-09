@@ -86,6 +86,7 @@ pub fn run() {
             #[cfg(target_os = "android")]
             {
                 use tauri::Manager;
+                android_bridge::init_tls();
                 secrets::init(app.path().app_data_dir()?.join("secrets"));
             }
             tray::init(app.handle())?;
