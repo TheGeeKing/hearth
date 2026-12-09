@@ -14,11 +14,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
-use crate::{
-    auth::AppState,
-    gifs,
-    session::{KEYRING_SERVICE, keyring_error},
-};
+use crate::{auth::AppState, gifs, secrets};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -210,14 +206,8 @@ pub fn save(app: &AppHandle, settings: &Settings) -> Result<()> {
     std::fs::write(&path, serde_json::to_string_pretty(settings)?).context("write settings")
 }
 
-fn key_entry(provider: GifProvider) -> Result<keyring::Entry> {
-    keyring::Entry::new(KEYRING_SERVICE, provider.keyring_user())
-        .map_err(keyring_error)
-        .context("open credential store")
-}
-
 pub fn api_key(provider: GifProvider) -> Option<String> {
-    key_entry(provider).ok()?.get_password().ok()
+    secrets::get(provider.keyring_user()).ok().flatten()
 }
 
 /// What the Settings screen shows.
@@ -365,19 +355,13 @@ pub async fn set_gif_key(
     provider: GifProvider,
     key: Option<String>,
 ) -> CmdResult<SettingsView> {
-    let entry = key_entry(provider).map_err(|e| format!("{e:#}"))?;
     match key.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
         Some(key) => {
             let settings = load(&app);
             gifs::check_key(provider, key, &settings).await?;
-            entry
-                .set_password(key)
-                .map_err(|e| format!("{:#}", keyring_error(e)))?;
+            secrets::set(provider.keyring_user(), key).map_err(|e| format!("{e:#}"))?;
         }
-        None => match entry.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => {}
-            Err(e) => return Err(format!("{:#}", keyring_error(e))),
-        },
+        None => secrets::delete(provider.keyring_user()).map_err(|e| format!("{e:#}"))?,
     }
     Ok(view(&load(&app)))
 }
