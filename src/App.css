@@ -1682,3 +1682,49 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 .member-avatar { position: relative; flex: none; width: 32px; height: 32px; }
 .member-text { display: flex; flex-direction: column; min-width: 0; }
 .member-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* --- Phones ----------------------------------------------------------- */
+/* One pane at a time: the rail and room list, then the conversation. Keep the
+   width in sync with NARROW_QUERY in lib/platform.ts. */
+
+.mobile-back { display: none; }
+
+@media (max-width: 700px) {
+  /* The Android shell pads the page for the status bar, gesture bar and keyboard. */
+  #root { background: var(--rail); }
+
+  .mobile-back { display: inline-flex; flex-shrink: 0; }
+
+  .chat { position: relative; }
+  .chat .rail { width: 64px; }
+  .chat .rail-item { width: 64px; }
+  .chat .sidebar { flex: 1; width: auto; min-width: 0; border-top-left-radius: 0; }
+  .chat .main { flex: 1; min-width: 0; }
+  .chat:not(.room-open) .main { display: none; }
+  .chat.room-open .rail,
+  .chat.room-open .sidebar { display: none; }
+
+  /* Side panels (threads, members, search, pins) cover the conversation. */
+  .timeline-split { position: relative; }
+  .thread-panel { position: absolute; inset: 0; z-index: 5; width: auto; border-left: none; }
+
+  .composer-wrap { padding: 0 8px 8px; }
+  .message-row { column-gap: 10px; }
+  .timeline-header { padding-left: 4px; }
+
+  /* Finger-sized targets. */
+  .icon-button { min-width: 40px; min-height: 40px; }
+  .rail-button { width: 48px; height: 48px; }
+
+  .modal { max-height: calc(100dvh - 1rem); }
+  .modal.store { height: calc(100dvh - 1rem); }
+
+  /* Settings: the section list on top, the page below. */
+  .settings-screen { flex-direction: column; }
+  .settings-nav { flex: 0 0 auto; max-height: 38%; justify-content: flex-start; }
+  .settings-nav-inner { width: 100%; padding: 12px 12px 8px; }
+  .settings-content { flex: 1 1 auto; padding-right: 0; }
+  .settings-content-inner { padding: 16px 16px 48px; }
+  .settings-close { top: calc(env(safe-area-inset-top) + 8px); right: 12px; }
+  .settings-close-label { display: none; }
+}

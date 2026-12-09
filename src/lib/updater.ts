@@ -3,6 +3,7 @@ import { createSignal } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
+import { isMobile } from "./platform";
 
 export type UpdateState =
   | { kind: "idle" }
@@ -22,6 +23,8 @@ export const RELEASES_URL = "https://github.com/TheGeeKing/hearth/releases/lates
 
 /** Looks for a newer release. `quiet` hides "up to date" and error results. */
 export async function checkForUpdate(quiet = false): Promise<void> {
+  // Phones update through their store, and have no updater plugin.
+  if (isMobile) return;
   const s = state().kind;
   if (s === "checking" || s === "installing") return;
   setState({ kind: "checking" });

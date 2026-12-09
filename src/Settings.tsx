@@ -22,6 +22,7 @@ import PushSettingsPanel from "./PushSettings";
 import SessionsSettings from "./SessionsSettings";
 import EncryptionSettings from "./EncryptionSettings";
 import { checkForUpdate, installUpdate, RELEASES_URL, updateState } from "./lib/updater";
+import { isMobile } from "./lib/platform";
 import { getVersion } from "@tauri-apps/api/app";
 
 const PROVIDERS: { id: GifProvider; name: string; signup: string; note: string }[] = [
@@ -57,7 +58,7 @@ const NAV: { heading: string; pages: { id: PageId; label: string }[] }[] = [
   {
     heading: "App settings",
     pages: [
-      { id: "notifications", label: "Notifications & tray" },
+      { id: "notifications", label: isMobile ? "Notifications" : "Notifications & tray" },
       { id: "rooms", label: "Rooms & spaces" },
       { id: "gifs", label: "GIFs" },
       { id: "stickers", label: "Stickers & emoji" },
@@ -157,12 +158,14 @@ function DesktopSettings() {
             checked={s().notifications}
             onChange={(v) => change({ notifications: v })}
           />
+          <Show when={!isMobile}>
           <Toggle
             title="Keep running in the system tray when closed"
             description="Closing the window hides Hearth in the tray so notifications keep arriving. Reopen it from the tray icon (its menu has Open Hearth and Quit). Some Linux desktops show no tray icon without an extension, so this is off by default there."
             checked={s().close_to_tray}
             onChange={(v) => change({ close_to_tray: v })}
           />
+          </Show>
           <Show when={error()}>
             <p class="error small">{error()}</p>
           </Show>
@@ -280,6 +283,7 @@ function AboutSettings() {
       <p>
         Hearth <strong><Loading fallback="">{version()}</Loading></strong>
       </p>
+      <Show when={!isMobile}>
       <div class="settings-row">
         <button
           onClick={() => checkForUpdate()}
@@ -310,6 +314,7 @@ function AboutSettings() {
       </Show>
       <Show when={(state() as { message?: string }).message}>
         <p class="error small">Could not check for updates: {(state() as { message?: string }).message}</p>
+      </Show>
       </Show>
     </>
   );

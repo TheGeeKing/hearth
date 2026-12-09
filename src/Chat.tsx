@@ -6,6 +6,7 @@ import { prefs, setPref, type RoomSort } from "./lib/prefs";
 import { isMutedNow, loadMutedUsers, loadMutes, mutedRoomIds, resetMutes } from "./lib/mute";
 import { clearMentionRequest } from "./lib/mentions";
 import { onSettledAsync } from "./lib/lifecycle";
+import { isNarrow } from "./lib/platform";
 import { clearPreviewCache } from "./LinkPreview";
 import RoomMenu, { roomMenuHandler } from "./RoomMenu";
 import ContextMenu, { openContextMenuAt, type MenuItem } from "./ContextMenu";
@@ -77,7 +78,17 @@ export default function Chat(props: {
   onAddAccount: () => void;
 }) {
   const [rooms, setRooms] = createStore<RoomSummary[]>([]);
-  const [selectedId, setSelectedId] = createSignal<string | null>(null);
+  const [selectedId, setSelectedIdRaw] = createSignal<string | null>(null);
+  /** Open a room. On a narrow screen it becomes a history step, so the system back button returns to the list. */
+  function setSelectedId(id: string | null) {
+    if (id && isNarrow() && !history.state?.room) history.pushState({ room: true }, "");
+    setSelectedIdRaw(id);
+  }
+  /** Back from a room to the room list (narrow screens). */
+  function leaveRoom() {
+    if (history.state?.room) history.back();
+    else setSelectedIdRaw(null);
+  }
   const [error, setError] = createSignal("");
   const [encryption, setEncryption] = createSignal<EncryptionStatus | null>(null);
   const [verification, setVerification] = createSignal<Verification | null>(null);
@@ -202,14 +213,17 @@ export default function Chat(props: {
   /** Switch to a space and reopen the room it was last on, if still there. */
   function openSpace(spaceId: string) {
     setView(spaceId as View);
+    // On a phone, picking a space shows its rooms rather than jumping into one.
+    if (isNarrow()) return leaveRoom();
     const last = lastRoomInSpace.get(spaceId);
     if (last && spaceRoomIds(rooms, spaceId).has(last)) setSelectedId(last);
   }
 
   /** Switch to a top-level view and open its room with the latest activity. */
   function openLatest(target: "home" | "rooms", filter: (r: RoomSummary) => boolean) {
-    if (view() === target) return;
+    if (view() === target) return isNarrow() ? leaveRoom() : undefined;
     setView(target);
+    if (isNarrow()) return leaveRoom();
     const latest = rooms
       .filter((r) => !r.is_invite && !r.is_space && filter(r))
       .reduce<RoomSummary | undefined>(
@@ -311,6 +325,15 @@ export default function Chat(props: {
 
   const [ownAvatar, setOwnAvatar] = createSignal<string | null>(null);
 
+  // The system back button (and swipe) leaves the open room on a narrow screen.
+  onSettledAsync((cleanup) => {
+    const onPop = () => {
+      if (isNarrow()) setSelectedIdRaw(null);
+    };
+    window.addEventListener("popstate", onPop);
+    cleanup(() => window.removeEventListener("popstate", onPop));
+  });
+
   onSettledAsync(async (cleanup) => {
     loadMutes();
     loadMutedUsers();
@@ -338,7 +361,7 @@ export default function Chat(props: {
   });
 
   return (
-    <div class="chat">
+    <div class={["chat", { "room-open": !!selectedId() }]}>
       <RoomMenu />
       <ContextMenu />
       <ForwardDialog rooms={rooms} />
@@ -519,6 +542,7 @@ export default function Chat(props: {
                     }}
                     onOpenSettings={() => setSettingsOpen(true)}
                     onOpenStore={() => setStoreOpen(true)}
+                    onBack={leaveRoom}
                   />
                 </Show>
               )}

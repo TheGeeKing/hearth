@@ -38,7 +38,8 @@ import { FloatingEmojiPicker } from "./Pickers";
 import { rememberEmoji } from "./lib/emoji";
 import { hasKnownName, openProfile, rememberNames, roomName } from "./lib/people";
 import { useAction } from "./ui";
-import { ArrowDownIcon, AtIcon, GearIcon, HashIcon, LogOutIcon, PinIcon, SearchIcon, UsersIcon, UserPlusIcon, VideoIcon } from "./icons";
+import { isAndroid } from "./lib/platform";
+import { ArrowDownIcon, ArrowLeftIcon, AtIcon, GearIcon, HashIcon, LogOutIcon, PinIcon, SearchIcon, UsersIcon, UserPlusIcon, VideoIcon } from "./icons";
 import { callProblem, callRoomId, openCall } from "./CallFrame";
 import MembersPanel from "./MembersPanel";
 import PinnedPanel from "./PinnedPanel";
@@ -90,6 +91,8 @@ export default function Timeline(props: {
   onOpenMessage: (roomId: string, eventId: string) => void;
   onOpenSettings: () => void;
   onOpenStore: () => void;
+  /** Back to the room list: the button only shows on narrow screens. */
+  onBack?: () => void;
 }) {
   // The Timeline is keyed by room in Chat, so these are fixed for its lifetime.
   const roomId = untrack(() => props.room.room_id);
@@ -746,6 +749,11 @@ export default function Timeline(props: {
     <div class="timeline-split">
     <section class={["timeline", { dragging: dragging() }]}>
       <header class="timeline-header">
+        <Show when={props.onBack}>
+          <button class="icon-button mobile-back" title="Back to rooms" aria-label="Back to rooms" onClick={() => props.onBack?.()}>
+            <ArrowLeftIcon size={22} />
+          </button>
+        </Show>
         <span class="header-icon">
           <Show when={props.room.is_dm} fallback={<HashIcon size={22} />}>
             <AtIcon size={22} />
@@ -761,6 +769,7 @@ export default function Timeline(props: {
           )}
         </Show>
         <div class="header-actions">
+          <Show when={!isAndroid}>
           <button
             class={["icon-button", { active: callRoomId() === roomId }]}
             title={callProblem() || "Start or join a call"}
@@ -771,6 +780,7 @@ export default function Timeline(props: {
           >
             <VideoIcon size={20} />
           </button>
+          </Show>
           <button
             class={["icon-button", { active: showSearch() }]}
             title="Search messages (Ctrl+F)"

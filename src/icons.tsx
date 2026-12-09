@@ -22,6 +22,11 @@ function Icon(props: { children: JSX.Element; size?: number }) {
 
 type P = { size?: number };
 
+export const ArrowLeftIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="M19 12H5M11 6l-6 6 6 6" />
+  </Icon>
+);
 export const ArrowDownIcon = (p: P) => (
   <Icon size={p.size}>
     <path d="M12 5v14M6 13l6 6 6-6" />
