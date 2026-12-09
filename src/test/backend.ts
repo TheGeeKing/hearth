@@ -30,6 +30,27 @@ export async function invoke(cmd: string, args: Record<string, unknown> = {}) {
   return h(args);
 }
 
+// --- Events: what `listen()` subscribes to, fired by the test as the backend would.
+type Listener = (e: { payload: unknown }) => void;
+const listeners = ((g as unknown as { __hearthListeners?: Map<string, Set<Listener>> }).__hearthListeners ??= new Map());
+
+export async function listen(name: string, cb: Listener) {
+  if (!listeners.has(name)) listeners.set(name, new Set());
+  listeners.get(name)!.add(cb);
+  return () => listeners.get(name)?.delete(cb);
+}
+
+/** Deliver a backend event to everything listening for it. */
+export function fire(name: string, payload: unknown) {
+  for (const cb of [...(listeners.get(name) ?? [])]) cb({ payload });
+}
+
+export const listenerCount = (name: string) => listeners.get(name)?.size ?? 0;
+
+export function resetListeners() {
+  listeners.clear();
+}
+
 /** The arguments of every call to `cmd`, in order. */
 export const callsTo = (cmd: string) => state.calls.filter((c) => c.cmd === cmd).map((c) => c.args);
 
