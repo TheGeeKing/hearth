@@ -303,7 +303,7 @@ export default function Chat(props: {
     openContextMenuAt(rect.left, rect.top - (items.length * 34 + 16), items);
   }
 
-  configureUserActions({ ownUserId: props.user.user_id, onOpenRoom: openRoom });
+  configureUserActions({ ownUserId: () => props.user.user_id, onOpenRoom: openRoom });
 
   const [ownAvatar, setOwnAvatar] = createSignal<string | null>(null);
 
@@ -315,7 +315,7 @@ export default function Chat(props: {
       .catch(() => {});
     // Listen before starting anything so no early event is missed.
     const unlisteners = await Promise.all([
-      listen<ListDiff<RoomSummary>[]>("room-list", (e) => applyDiffs(setRooms, e.payload)),
+      listen<ListDiff<RoomSummary>[]>("room-list", (e) => applyDiffs(setRooms, e.payload, "room_id")),
       listen<EncryptionStatus>("encryption-status", (e) => setEncryption(e.payload)),
       listen<Verification>("verification", (e) => setVerification(e.payload)),
     ]);
@@ -356,7 +356,7 @@ export default function Chat(props: {
                 class="rail-button rail-dm-button"
                 title={roomName(room)}
                 aria-label={`Unread messages from ${roomName(room)}`}
-                onContextMenu={roomMenuHandler(room.room_id, roomName(room), room)}
+                onContextMenu={(e) => roomMenuHandler(room.room_id, roomName(room), room)(e)}
                 onClick={() => {
                   setView("home");
                   setSelectedId(room.room_id);
@@ -395,9 +395,9 @@ export default function Chat(props: {
                 active={view() === space.room_id}
                 unread={unread()}
                 muted={isMutedNow(space.room_id)}
-                onContextMenu={roomMenuHandler(space.room_id, space.name, undefined, () =>
-                  setSpaceSettingsId(space.room_id),
-                )}
+                onContextMenu={(e) =>
+                  roomMenuHandler(space.room_id, space.name, undefined, () => setSpaceSettingsId(space.room_id))(e)
+                }
                 spaceId={space.room_id}
                 onPointerDown={(e) => startSpaceDrag(e, space.room_id)}
                 dragging={spaceDrag()?.id === space.room_id}

@@ -11,8 +11,8 @@ import { openContextMenuAt, type MenuItem } from "./ContextMenu";
 import { BanIcon, BellOffIcon, CopyAtIcon, DoorIcon, EyeOffIcon, MessageIcon, ShareIcon } from "./icons";
 import { Modal, useAction } from "./ui";
 
-type Config = { ownUserId: string; onOpenRoom: (roomId: string) => void };
-let config: Config = { ownUserId: "", onOpenRoom: () => {} };
+type Config = { ownUserId: () => string; onOpenRoom: (roomId: string) => void };
+let config: Config = { ownUserId: () => "", onOpenRoom: () => {} };
 
 /** Chat tells us who we are and how to show a room. */
 export function configureUserActions(c: Config) {
@@ -38,7 +38,7 @@ export function userMenuItems(
   after: () => void = () => {},
 ): MenuItem[] {
   const { userId, roomId } = subject;
-  const isMe = userId === config.ownUserId;
+  const isMe = userId === config.ownUserId();
   const items: MenuItem[] = [];
   if (!isMe) {
     items.push({
