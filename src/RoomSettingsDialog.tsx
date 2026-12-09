@@ -1,4 +1,4 @@
-import { createMemo, createSignal, refresh, Show } from "solid-js";
+import { createMemo, createSignal, For, refresh, Show } from "solid-js";
 import {
   mediaUrl,
   removeRoomAvatar,
@@ -33,8 +33,8 @@ export default function RoomSettingsDialog(props: {
   /** The room was upgraded: open the new one. */
   onUpgraded: (roomId: string) => void;
 }) {
-  const roomId = props.room.room_id;
-  const settings = createMemo(() => roomSettings(roomId));
+  const roomId = () => props.room.room_id;
+  const settings = createMemo(() => roomSettings(roomId()));
   const refetch = () => refresh(settings);
   const { busy, error, setError, run } = useAction();
   const [name, setName] = createSignal<string | null>(null);
@@ -52,7 +52,7 @@ export default function RoomSettingsDialog(props: {
     if (joinRule() !== null) change.join_rule = joinRule() as RoomSettings["join_rule"];
     if (history() !== null) change.history = history() as RoomSettings["history"];
     const done = await run(async () => {
-      await updateRoomSettings(roomId, change);
+      await updateRoomSettings(roomId(), change);
       return true;
     });
     if (done) props.onClose();
@@ -64,12 +64,12 @@ export default function RoomSettingsDialog(props: {
       setError("Pick an image file.");
       return;
     }
-    await run(() => setRoomAvatar(roomId, file));
+    await run(() => setRoomAvatar(roomId(), file));
     if (!error()) refetch();
   }
 
   async function removePicture() {
-    await run(() => removeRoomAvatar(roomId));
+    await run(() => removeRoomAvatar(roomId()));
     if (!error()) refetch();
   }
 
@@ -83,7 +83,7 @@ export default function RoomSettingsDialog(props: {
               <Show
                 when={s().avatar}
                 fallback={
-                  <span class="avatar large" style={{ background: avatarColor(roomId) }}>
+                  <span class="avatar large" style={{ background: avatarColor(roomId()) }}>
                     {initials(props.room.name)}
                   </span>
                 }
@@ -143,11 +143,13 @@ export default function RoomSettingsDialog(props: {
                     Set up elsewhere (spaces or requests)
                   </option>
                 </Show>
-                {JOIN_RULES.map(([value, label]) => (
-                  <option value={value} selected={s().join_rule === value}>
-                    {label}
-                  </option>
-                ))}
+                <For each={JOIN_RULES}>
+                  {([value, label]) => (
+                    <option value={value} selected={s().join_rule === value}>
+                      {label}
+                    </option>
+                  )}
+                </For>
               </select>
             </label>
             <label class="profile-field">
@@ -161,16 +163,18 @@ export default function RoomSettingsDialog(props: {
                     Custom
                   </option>
                 </Show>
-                {HISTORY.map(([value, label]) => (
-                  <option value={value} selected={s().history === value}>
-                    {label}
-                  </option>
-                ))}
+                <For each={HISTORY}>
+                  {([value, label]) => (
+                    <option value={value} selected={s().history === value}>
+                      {label}
+                    </option>
+                  )}
+                </For>
               </select>
             </label>
-            <RoomAliasesSection roomId={roomId} />
-            <RoomPermissionsSection roomId={roomId} />
-            <RoomUpgradeSection roomId={roomId} onUpgraded={props.onUpgraded} />
+            <RoomAliasesSection roomId={roomId()} />
+            <RoomPermissionsSection roomId={roomId()} />
+            <RoomUpgradeSection roomId={roomId()} onUpgraded={props.onUpgraded} />
             <Show
               when={
                 !s().can_edit_name &&
@@ -190,7 +194,7 @@ export default function RoomSettingsDialog(props: {
         <p class="error small">{error()}</p>
       </Show>
       <div class="modal-actions">
-        <button class="link" onClick={props.onClose} disabled={busy()}>
+        <button class="link" onClick={() => props.onClose()} disabled={busy()}>
           {dirty() ? "Cancel" : "Close"}
         </button>
         <button onClick={save} disabled={busy() || !dirty()}>

@@ -55,7 +55,7 @@ export function RoomAvatar(props: { room: RoomSummary; class?: string }) {
       }
     >
       {(src) => (
-        <img class={`${props.class ?? "avatar"} avatar-img`} src={mediaUrl(src(), { thumb: AVATAR_SIZE })} alt="" />
+        <img class={[props.class ?? "avatar", "avatar-img"]} src={mediaUrl(src(), { thumb: AVATAR_SIZE })} alt="" />
       )}
     </Show>
   );

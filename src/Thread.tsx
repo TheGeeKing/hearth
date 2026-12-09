@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { onSettledAsync } from "./lib/lifecycle";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -45,7 +45,7 @@ export default function Thread(props: {
   let scroller!: HTMLDivElement;
 
   // No reply or delete here, and reactions/edits go to the thread's timeline.
-  const actions: MessageActions = {
+  const actions = createMemo((): MessageActions => ({
     ...props.actions,
     threadId: props.threadId,
     onReply: undefined,
@@ -60,7 +60,7 @@ export default function Thread(props: {
       );
     },
     onPickReaction: (ev, anchor) => setReactPicker({ ev, anchor }),
-  };
+  }));
 
   function editLastOwnMessage() {
     const mine = events().filter((e) => e.is_own && e.can_edit);
@@ -113,7 +113,7 @@ export default function Thread(props: {
           <ThreadIcon size={20} />
         </span>
         <strong class="thread-title">Thread</strong>
-        <button class="icon-button" title="Close thread" onClick={props.onClose}>
+        <button class="icon-button" title="Close thread" onClick={() => props.onClose()}>
           <CloseIcon size={18} />
         </button>
       </header>
@@ -128,7 +128,7 @@ export default function Thread(props: {
               <Message
                 event={ev}
                 showSender={startsGroup(index())}
-                actions={actions}
+                actions={actions()}
                 linkPreviews={false}
               />
               <Show when={ev.event_id === props.threadId && replies().length > 0}>

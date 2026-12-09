@@ -353,7 +353,12 @@ function ReadByAvatar(props: { userId: string }) {
 
 /** A compact stack of avatars; hover or click lists everyone who has read up to here. */
 function ReadBy(props: { roomId: string; ids: string[] }) {
-  ensureRoomMembers(props.roomId);
+  createEffect(
+    () => props.roomId,
+    (roomId) => {
+      ensureRoomMembers(roomId);
+    },
+  );
   const [pos, setPos] = createSignal<{ right: number; top?: number; bottom?: number } | null>(null);
   const [pinned, setPinned] = createSignal(false);
   let button!: HTMLButtonElement;
