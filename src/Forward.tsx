@@ -65,7 +65,7 @@ function Picker(props: { source: Source; rooms: RoomSummary[]; onClose: () => vo
         onInput={(e) => setQuery(e.currentTarget.value)}
         placeholder="Search rooms and people"
         autocomplete="off"
-        spellcheck={false}
+        spellcheck="false"
         ref={(el) => queueMicrotask(() => el.focus())}
       />
       <div class="forward-list">
@@ -93,7 +93,7 @@ function Picker(props: { source: Source; rooms: RoomSummary[]; onClose: () => vo
         <p class="error small">{error()}</p>
       </Show>
       <div class="modal-actions">
-        <button class="link" onClick={props.onClose}>
+        <button class="link" onClick={() => props.onClose()}>
           Done
         </button>
       </div>

@@ -121,7 +121,7 @@ export function StartChatDialog(props: {
           onInput={(e) => setUserId(e.currentTarget.value)}
           placeholder="@name:server.org"
           autocomplete="off"
-          spellcheck={false}
+          spellcheck="false"
           autofocus
           disabled={busy()}
         />
@@ -129,7 +129,7 @@ export function StartChatDialog(props: {
           <p class="error small">{error()}</p>
         </Show>
         <div class="modal-actions">
-          <button type="button" class="link" onClick={props.onClose}>
+          <button type="button" class="link" onClick={() => props.onClose()}>
             Cancel
           </button>
           <button type="submit" disabled={busy() || !userId().trim()}>
@@ -195,7 +195,7 @@ export function ExploreDialog(props: { onClose: () => void; onOpened: (roomId: s
           value={address()}
           onInput={(e) => setAddress(e.currentTarget.value)}
           placeholder="#room:server.org or matrix.to link"
-          spellcheck={false}
+          spellcheck="false"
           disabled={join.busy()}
         />
         <button type="submit" disabled={join.busy() || !address().trim()}>
@@ -313,7 +313,7 @@ export function ExploreDialog(props: { onClose: () => void; onOpened: (roomId: s
         </button>
       </Show>
       <div class="modal-actions">
-        <button onClick={props.onClose}>Close</button>
+        <button onClick={() => props.onClose()}>Close</button>
       </div>
     </Modal>
   );
@@ -384,7 +384,7 @@ export function NewRoomDialog(props: { onClose: () => void; onOpened: (roomId: s
           <p class="error small">{error()}</p>
         </Show>
         <div class="modal-actions">
-          <button type="button" class="link" onClick={props.onClose}>
+          <button type="button" class="link" onClick={() => props.onClose()}>
             Cancel
           </button>
           <button type="submit" disabled={busy() || !name().trim()}>
@@ -428,7 +428,7 @@ export function InviteUserDialog(props: {
           onInput={(e) => setUserId(e.currentTarget.value)}
           placeholder="@name:server.org"
           autocomplete="off"
-          spellcheck={false}
+          spellcheck="false"
           autofocus
           disabled={busy()}
         />
@@ -437,7 +437,7 @@ export function InviteUserDialog(props: {
         </Show>
         <For each={sent()}>{(id) => <p class="small muted">✓ Invited {id}</p>}</For>
         <div class="modal-actions">
-          <button type="button" class="link" onClick={props.onClose}>
+          <button type="button" class="link" onClick={() => props.onClose()}>
             Done
           </button>
           <button type="submit" disabled={busy() || !userId().trim()}>
@@ -472,7 +472,7 @@ export function LeaveRoomDialog(props: {
         <p class="error small">{error()}</p>
       </Show>
       <div class="modal-actions">
-        <button class="link" onClick={props.onClose} disabled={busy()}>
+        <button class="link" onClick={() => props.onClose()} disabled={busy()}>
           Cancel
         </button>
         <button class="danger" onClick={leave} disabled={busy()}>

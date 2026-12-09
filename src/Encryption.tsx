@@ -88,7 +88,7 @@ export function RecoveryKeyDialog(props: { onClose: () => void }) {
           onInput={(e) => setKey(e.currentTarget.value)}
           placeholder="EsTc 1234 …"
           autocomplete="off"
-          spellcheck={false}
+          spellcheck="false"
           disabled={busy()}
           autofocus
         />
@@ -100,7 +100,7 @@ export function RecoveryKeyDialog(props: { onClose: () => void }) {
           <p class="error small">{error()}</p>
         </Show>
         <div class="modal-actions">
-          <button type="button" class="link" onClick={props.onClose} disabled={busy()}>
+          <button type="button" class="link" onClick={() => props.onClose()} disabled={busy()}>
             Cancel
           </button>
           <button type="submit" disabled={busy() || !key().trim()}>
@@ -257,13 +257,13 @@ export function VerificationDialog(props: { verification: Verification; onClose:
         <Match when={v().stage === "done"}>
           <p>✅ Verified. Your keys will now sync to this device.</p>
           <div class="modal-actions">
-            <button onClick={props.onClose}>Done</button>
+            <button onClick={() => props.onClose()}>Done</button>
           </div>
         </Match>
         <Match when={v().stage === "cancelled"}>
           <p>Verification was cancelled{v().reason ? `: ${v().reason}` : "."}</p>
           <div class="modal-actions">
-            <button onClick={props.onClose}>Close</button>
+            <button onClick={() => props.onClose()}>Close</button>
           </div>
         </Match>
       </Switch>
