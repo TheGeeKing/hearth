@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.12.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.11.0...hearth-v1.12.0) (2026-12-09)
+
+
+### Features
+
+* **composer:** keep unsent messages per room and thread ([700e7ff](https://github.com/TheGeeKing/hearth/commit/700e7ff44af18f94f6287b4fbee2a1604e6dbe09))
+
+
+### Bug Fixes
+
+* **chat:** read the own user id and context-menu handlers reactively ([a57dea0](https://github.com/TheGeeKing/hearth/commit/a57dea050cb50b556417a7d6ad5731cdbdbb8500))
+* **chat:** reset account state after disposal, not inside it ([1287eff](https://github.com/TheGeeKing/hearth/commit/1287eff06a3912ae61978780e339bf22f7be8a7f))
+* **deps:** bump serde_json to 1.0.157 and pin-project-lite to 0.2.19 ([bcccb0f](https://github.com/TheGeeKing/hearth/commit/bcccb0f4af2ad8630abbbba70b2dcfa6adada281))
+* non-keyed suggestion lists, reactive profile target, honest switches ([36b78bc](https://github.com/TheGeeKing/hearth/commit/36b78bce70d75e30c5509f0658611189dd19b526))
+* **permissions:** show the picked rank while the change is on its way ([b5ec889](https://github.com/TheGeeKing/hearth/commit/b5ec88996084fcca4abb2f7a7c2f37e0664867b9))
+* **pickers:** derive the GIF provider in a memo, close the panel from its toggle ([e8cd360](https://github.com/TheGeeKing/hearth/commit/e8cd3601addf0c01aea04c2d44631436e0f97e64))
+* read the new value, not the old one, after a write ([17974d8](https://github.com/TheGeeKing/hearth/commit/17974d8bc2324eff3940cebd3138f72bc7f03cba))
+* **rooms:** keep room identity when the room list is re-sent ([c09397c](https://github.com/TheGeeKing/hearth/commit/c09397caf88215112e6288bdbc0367e60a396e06))
+* **rooms:** serialize room opening so quick switches don't leave the room closed ([860741e](https://github.com/TheGeeKing/hearth/commit/860741e5411a4c733060bfd11dc032a54ed3bc9a))
+* **sync:** restart the sync service after it fails and wait out outages ([4a6ad11](https://github.com/TheGeeKing/hearth/commit/4a6ad11948af0dfcb6e2d262244d02cd4be66110))
+* **timeline:** link the person who made a room change on every state line ([8ca2e97](https://github.com/TheGeeKing/hearth/commit/8ca2e971faa0a9e5f00d0c2a07f5d38f403f9c0d))
+* write spellcheck as the string "false" ([1db2f9e](https://github.com/TheGeeKing/hearth/commit/1db2f9ef730fc4edce16fe6999bce59eec2b38d2))
+
 ## [1.11.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.10.0...hearth-v1.11.0) (2026-12-06)
 
 
