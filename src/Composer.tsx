@@ -1,4 +1,4 @@
-import { createEffect, createSignal, flush, For, onCleanup, onSettled, Show, untrack } from "solid-js";
+import { createEffect, createSignal, flush, For, onCleanup, onSettled, Show } from "solid-js";
 import {
   editMessage,
   listRoomMembers,
@@ -62,7 +62,7 @@ export default function Composer(props: {
   onOpenSettings: () => void;
   onOpenStore: () => void;
 }) {
-  const [text, setText] = createSignal(untrack(() => loadDraft(props.roomId, props.threadId)));
+  const [text, setText] = createSignal("");
   const [panelOpen, setPanelOpen] = createSignal(false);
   const [pollOpen, setPollOpen] = createSignal(false);
   const [locationOpen, setLocationOpen] = createSignal(false);
@@ -85,32 +85,21 @@ export default function Composer(props: {
   let filePicker!: HTMLInputElement;
   const replyEventId = () => props.replyTo?.event_id ?? null;
 
-  // Entering edit mode loads the message text; leaving it clears the box.
+  // The box follows what is being edited: the message's text while editing,
+  // else this room's and thread's unsent text.
   createEffect(
-    () => props.editing,
-    (editing, previous) => {
-      // The room as it is now, not a dependency of this effect.
+    () => [props.editing, props.roomId, props.threadId] as const,
+    ([editing, roomId, threadId], previous) => {
       if (editing) setText(editing.content.body);
-      else if (previous) setText(untrack(() => loadDraft(props.roomId, props.threadId)));
-      input.focus();
+      else setText(loadDraft(roomId, threadId));
+      if (previous && previous[0] !== editing) input.focus();
     },
-    { defer: true },
   );
-  // Another room or thread: show its unsent text, if any.
-  createEffect(
-    () => [props.roomId, props.threadId] as const,
-    ([roomId, threadId]) => {
-      if (!untrack(() => props.editing)) setText(loadDraft(roomId, threadId));
-    },
-    { defer: true },
-  );
-  // Keep what is typed so it survives leaving the room.
-  createEffect(text, (t) => {
-    // Saved under the room and thread as they are when the text changes.
-    untrack(() => {
-      if (!props.editing) saveDraft(props.roomId, props.threadId, t);
-    });
-  });
+  /** Every change made by the person (typing, picking, sending) goes through here: it keeps the draft. */
+  function update(next: string) {
+    setText(next);
+    if (!props.editing) saveDraft(props.roomId, props.threadId, next);
+  }
   createEffect(
     () => props.replyTo,
     () => input.focus(),
@@ -175,7 +164,7 @@ export default function Composer(props: {
     }
     const end = input.selectionStart ?? t.start + 1 + t.query.length;
     const insert = `@${label} `;
-    setText(text().slice(0, t.start) + insert + text().slice(end));
+    update(text().slice(0, t.start) + insert + text().slice(end));
     const cursor = t.start + insert.length;
     setToken(null);
     queueMicrotask(() => {
@@ -197,7 +186,7 @@ export default function Composer(props: {
       }
       const before = text();
       const pad = before && !/\s$/.test(before) ? " " : "";
-      setText(`${before}${pad}@${label} `);
+      update(`${before}${pad}@${label} `);
       queueMicrotask(() => {
         input.focus();
         input.setSelectionRange(text().length, text().length);
@@ -212,7 +201,7 @@ export default function Composer(props: {
     const glyph = withTone(e, skinTone());
     rememberEmoji(glyph);
     const end = input.selectionStart ?? t.start + 1 + t.query.length;
-    setText(text().slice(0, t.start) + glyph + " " + text().slice(end));
+    update(text().slice(0, t.start) + glyph + " " + text().slice(end));
     const cursor = t.start + glyph.length + 1;
     setEmojiToken(null);
     queueMicrotask(() => {
@@ -231,7 +220,7 @@ export default function Composer(props: {
     const start = caret - m[2].length - 2;
     const glyph = withTone(e, skinTone());
     rememberEmoji(glyph);
-    setText(text().slice(0, start) + glyph + text().slice(caret));
+    update(text().slice(0, start) + glyph + text().slice(caret));
     flush();
     const cursor = start + glyph.length;
     setEmojiToken(null);
@@ -259,7 +248,7 @@ export default function Composer(props: {
     const editing = props.editing;
     const replyTo = replyEventId();
     const picked = chosen;
-    setText("");
+    update("");
     setToken(null);
     chosen = [];
     props.onCancel();
@@ -271,7 +260,7 @@ export default function Composer(props: {
       }
     } catch (e) {
       props.onError(String(e));
-      setText(raw);
+      update(raw);
       chosen = picked;
     }
     input.focus();
@@ -283,7 +272,7 @@ export default function Composer(props: {
     const added = files.map((file) => ({
       id: nextStagedId++,
       file,
-      preview: file.type.startsWith("image/") ? URL.createObjectURL(file) : null,
+      preview: file.type.startsWith("image/") ? track(URL.createObjectURL(file)) : null,
     }));
     setStaged([...staged(), ...added]);
     queueMicrotask(() => input.focus());
@@ -291,21 +280,28 @@ export default function Composer(props: {
 
   function unstage(id: number) {
     const item = staged().find((s) => s.id === id);
-    if (item?.preview) URL.revokeObjectURL(item.preview);
+    if (item?.preview) release(item.preview);
     const left = staged().filter((s) => s.id !== id);
     setStaged(left);
     if (left.length === 0) input.focus();
   }
 
+  /** Thumbnail URLs still alive, so leaving the room can free them without reading state. */
+  const previews = new Set<string>();
+  const track = (url: string) => (previews.add(url), url);
+  function release(url: string) {
+    previews.delete(url);
+    URL.revokeObjectURL(url);
+  }
   function revokePreviews() {
-    for (const s of staged()) if (s.preview) URL.revokeObjectURL(s.preview);
+    for (const url of [...previews]) release(url);
   }
   function clearStaged() {
     revokePreviews();
     setStaged([]);
   }
   // Disposal may not write signals: only release the thumbnails.
-  onCleanup(() => untrack(revokePreviews));
+  onCleanup(revokePreviews);
 
   /**
    * Upload every staged file in order. The caption and the reply go on the
@@ -331,7 +327,7 @@ export default function Composer(props: {
         );
         unstage(item.id);
       }
-      setText("");
+      update("");
       setToken(null);
       chosen = [];
       props.onCancel();
@@ -354,7 +350,7 @@ export default function Composer(props: {
   function insertEmoji(emoji: string) {
     const start = input.selectionStart ?? text().length;
     const end = input.selectionEnd ?? start;
-    setText(text().slice(0, start) + emoji + text().slice(end));
+    update(text().slice(0, start) + emoji + text().slice(end));
     const cursor = start + emoji.length;
     queueMicrotask(() => input.setSelectionRange(cursor, cursor));
   }
@@ -545,7 +541,7 @@ export default function Composer(props: {
           value={text()}
           placeholder={props.editing ? "Edit your message… (Esc to cancel)" : props.placeholder}
           onInput={(e) => {
-            setText(e.currentTarget.value);
+            update(e.currentTarget.value);
             // updateToken() and completeShortcode() read the text just written.
             flush();
             setTyping(!props.editing && e.currentTarget.value.trim() !== "");
