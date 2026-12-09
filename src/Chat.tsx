@@ -256,17 +256,21 @@ export default function Chat(props: {
   );
   onCleanup(() => setTrayUnread(0, 0).catch(() => {}));
   // Module-level state belongs to the account: don't carry it over to the next one.
-  onCleanup(() => {
-    resetPeople();
-    resetMutes();
-    resetPresence();
-    resetLiveShares();
-    clearMentionRequest();
-    closeForward();
-    closeSource();
-    closeModeration();
-    clearPreviewCache();
-  });
+  // Disposal may not write signals, so the reset runs just after it (before the
+  // next account's Chat can mount: that waits on the backend).
+  onCleanup(() =>
+    queueMicrotask(() => {
+      resetPeople();
+      resetMutes();
+      resetPresence();
+      resetLiveShares();
+      clearMentionRequest();
+      closeForward();
+      closeSource();
+      closeModeration();
+      clearPreviewCache();
+    }),
+  );
 
   /** Unread in the other accounts, for the badge on the user panel. */
   const elsewhere = unreadElsewhere(() => props.user.account_id);
