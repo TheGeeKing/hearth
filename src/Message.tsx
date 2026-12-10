@@ -461,8 +461,13 @@ function FormattedBody(props: { html: string; onOpenProfile: MessageActions["onO
     el.innerHTML = html;
     for (const a of el.querySelectorAll<HTMLAnchorElement>("a[href]")) {
       const user = matrixToUser(a.getAttribute("href"));
-      if (!user) continue;
+      if (!user) {
+        // The sender chose the text: hovering shows where the link really goes.
+        a.title = a.href;
+        continue;
+      }
       a.dataset.user = user;
+      a.title = user;
       a.className = "mention-pill user-link";
       a.textContent = `@${userName(user, (a.textContent ?? "").replace(/^@/, ""))}`;
     }

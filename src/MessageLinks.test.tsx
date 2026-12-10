@@ -1,0 +1,22 @@
+import { describe, expect, it } from "vitest";
+import Message, { type MessageActions } from "./Message";
+import { eventItem } from "./test/fixtures";
+import { $, mount, settle } from "./test/mount";
+
+const actions = {
+  roomId: "!r:hs.org",
+  permissions: () => ({ can_pin: false, can_redact_others: false }),
+  pinned: () => [],
+} as unknown as MessageActions;
+
+describe("links in formatted messages", () => {
+  it("show where they really go on hover, whatever their text says", async () => {
+    const event = eventItem({ body: "https://bank.example" });
+    event.content.html = '<a href="https://elsewhere.example/login">https://bank.example</a>';
+    const host = mount(() => (
+      <Message event={event} showSender={false} actions={actions} linkPreviews={false} />
+    ));
+    await settle();
+    expect($<HTMLAnchorElement>(host, ".formatted a")?.title).toBe("https://elsewhere.example/login");
+  });
+});
