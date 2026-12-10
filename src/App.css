@@ -2274,4 +2274,9 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
   /* The swipe-to-reply hints sit outside each message: never let them make the page scroll sideways. */
   .timeline-scroll { overflow-x: hidden; }
   .timeline-items { max-width: 100%; }
+
+  /* Header spacing: the back arrow was flush against the screen edge. */
+  .mobile-back { align-items: center; justify-content: center; }
+  .timeline-header { padding: 0 8px 0 8px; }
+  .timeline-header h2 { padding-left: 4px; }
 }
