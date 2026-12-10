@@ -2271,8 +2271,7 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
   .sidebar-header .new-fab svg { width: 26px; height: 26px; }
   .sidebar-header { padding-right: 8px; }
 
-  /* The conversation's bar (back, call, search, more) sits under the composer. */
-  .timeline-header { order: 3; box-shadow: none; border-top: 1px solid var(--border); background: var(--sidebar); }
-  .timeline-header h2 { font-size: 1.05rem; }
-  .composer-wrap { padding-bottom: 6px; }
+  /* The swipe-to-reply hints sit outside each message: never let them make the page scroll sideways. */
+  .timeline-scroll { overflow-x: hidden; }
+  .timeline-items { max-width: 100%; }
 }
