@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.13.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.12.0...hearth-v1.13.0) (2026-12-10)
+
+
+### Features
+
+* **timeline:** copy a message or a link from the right-click menu ([085f6f1](https://github.com/TheGeeKing/hearth/commit/085f6f1402f96a39caaad1115c24a9790412530e))
+
+
+### Bug Fixes
+
+* **calls:** keep the call frame away from Tauri commands on Windows ([be25560](https://github.com/TheGeeKing/hearth/commit/be25560f95f1f738864bb1b4a823a9597cfd3c44))
+* **composer:** delete an account's drafts when it signs out ([1c94afd](https://github.com/TheGeeKing/hearth/commit/1c94afd88dfa0dd3b19633e1334e3f7a4c8cbf15))
+* **media:** delete opened attachments at startup and sign-out ([a84ab6d](https://github.com/TheGeeKing/hearth/commit/a84ab6d4bda019325ba0c5d30bf36b54cefa64ac))
+* **media:** only open real pictures with the default app ([672aac0](https://github.com/TheGeeKing/hearth/commit/672aac09951527aec8bb2b92093d0b270b6afe15))
+* **media:** only send files the user dropped ([aef68d9](https://github.com/TheGeeKing/hearth/commit/aef68d9e2e4f85868589a471c6378e43c90fd516))
+* **settings:** space out toggle cards on every page ([3a03b35](https://github.com/TheGeeKing/hearth/commit/3a03b350c87ae3486393f7ae3c10a44b6478041a))
+* **timeline:** show where links in formatted messages go ([229ed9d](https://github.com/TheGeeKing/hearth/commit/229ed9dc0510695c0e7a0ecb761b500b6f29da2e))
+
 ## [1.12.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.11.0...hearth-v1.12.0) (2026-12-09)
 
 
