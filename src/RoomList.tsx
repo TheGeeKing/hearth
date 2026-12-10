@@ -2,7 +2,7 @@ import { createSignal, For, Show } from "solid-js";
 import type { RoomSummary } from "./lib/api";
 import { mediaUrl } from "./lib/api";
 import { prefs, setPref } from "./lib/prefs";
-import { avatarColor, initials } from "./lib/format";
+import { avatarColor, formatShort, initials } from "./lib/format";
 import { HashIcon } from "./icons";
 import { roomName } from "./lib/people";
 import { roomMenuHandler } from "./RoomMenu";
@@ -164,8 +164,21 @@ function Section(props: Props & { title: string; filter: (r: RoomSummary) => boo
                 </span>
               </Show>
               <span class="room-name">{roomName(room)}</span>
+              <Show when={room.last_activity}>
+                {(at) => <time class="room-time">{formatShort(at())}</time>}
+              </Show>
               <Show when={!muted() && (room.unread_mentions > 0 || (room.is_dm && room.unread_notifications > 0))}>
                 <span class="badge mention">{room.unread_mentions || room.unread_notifications}</span>
+              </Show>
+              <Show
+                when={
+                  !muted() &&
+                  room.unread_mentions === 0 &&
+                  !(room.is_dm && room.unread_notifications > 0) &&
+                  unread() > 0
+                }
+              >
+                <span class="badge count">{unread()}</span>
               </Show>
             </button>
           );

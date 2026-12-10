@@ -20,6 +20,8 @@ import {
   ChatIcon,
   CompassIcon,
   GearIcon,
+  SearchIcon,
+  CloseIcon,
   HashIcon,
   LogOutIcon,
   PlusIcon,
@@ -177,6 +179,12 @@ export default function Chat(props: {
     );
   });
   const inSpaces = createMemo(() => roomsInSpaces(rooms));
+  /** Phones: a filter box above the room list. Spaces stay in so their rooms still resolve. */
+  const [roomFilter, setRoomFilter] = createSignal("");
+  const listRooms = createMemo(() => {
+    const q = roomFilter().trim().toLowerCase();
+    return q ? rooms.filter((r) => r.is_space || roomName(r).toLowerCase().includes(q)) : rooms;
+  });
   /** Direct messages with something new, shown under the DM icon. */
   const unreadDms = createMemo(() =>
     rooms
@@ -452,7 +460,7 @@ export default function Chat(props: {
           }}
         </For>
         <div class="rail-separator" />
-        <RailButton label="Create a room" variant="action" onClick={() => setRoomDialog("new-room")}>
+        <RailButton label="Create a room" variant="action" wideOnly onClick={() => setRoomDialog("new-room")}>
           <PlusIcon size={24} />
         </RailButton>
         {/* A phone has Explore in its tab bar, and the packs in Settings. */}
@@ -481,7 +489,22 @@ export default function Chat(props: {
         <Show when={error()}>
           <p class="error pad">{error()}</p>
         </Show>
-        <RoomList rooms={rooms} muted={muted()} view={view()} selected={selectedId()} onSelect={selectRoom} />
+        <label class="list-search">
+          <SearchIcon size={18} />
+          <input
+            type="search"
+            placeholder="Find a chat"
+            aria-label="Find a chat"
+            value={roomFilter()}
+            onInput={(e) => setRoomFilter(e.currentTarget.value)}
+          />
+          <Show when={roomFilter()}>
+            <button type="button" class="icon-button" title="Clear" aria-label="Clear" onClick={() => setRoomFilter("")}>
+              <CloseIcon size={16} />
+            </button>
+          </Show>
+        </label>
+        <RoomList rooms={listRooms()} muted={muted()} view={view()} selected={selectedId()} onSelect={selectRoom} />
         <footer class="user-panel">
           <button
             class="avatar user-link"

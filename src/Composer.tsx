@@ -34,7 +34,7 @@ import {
 } from "./lib/emoji";
 import { displayName } from "./Message";
 import { ExpressionPanel } from "./Pickers";
-import { CloseIcon, MapPinIcon, PlusCircleIcon, PlusIcon, PollIcon, SendIcon, SmileIcon } from "./icons";
+import { CloseIcon, MapPinIcon, PaperclipIcon, PlusCircleIcon, PlusIcon, PollIcon, SendIcon, SmileIcon } from "./icons";
 import PollDialog from "./PollDialog";
 import LocationDialog from "./LocationDialog";
 
@@ -530,7 +530,7 @@ export default function Composer(props: {
             disabled={!!progress() || !!props.editing}
             onClick={() => filePicker.click()}
           >
-            <PlusCircleIcon size={22} />
+            <PaperclipIcon size={22} />
           </button>
           <button
             type="button"

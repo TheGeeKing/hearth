@@ -830,7 +830,7 @@ export default function Timeline(props: {
             </button>
           </Show>
           <button
-            class="icon-button"
+            class="icon-button leave-action"
             title={props.room.is_dm ? "Leave conversation" : "Leave room"}
             onClick={() => props.onLeave()}
           >

@@ -82,6 +82,11 @@ export const PlusIcon = (p: P) => (
     <path d="M12 5v14M5 12h14" />
   </Icon>
 );
+export const PaperclipIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="m21 11.5-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9" />
+  </Icon>
+);
 export const PlusCircleIcon = (p: P) => (
   <Icon size={p.size}>
     <circle cx="12" cy="12" r="10" />

@@ -1013,7 +1013,7 @@ export default function Message(props: {
     >
       <article
         ref={watchReplySwipe}
-        class={["message", { "group-start": props.showSender, "mentions-me": ev().mentions_me }]}
+        class={["message", { "group-start": props.showSender, "mentions-me": ev().mentions_me, own: ev().is_own }]}
         onPointerEnter={() => setQuick(frequentEmoji(3))}
         onContextMenu={onContextMenu}
       >
@@ -1113,7 +1113,7 @@ export default function Message(props: {
                 {(place) => <LocationCard place={place()} title={ev().content.body} />}
               </Show>
               <Show when={ev().content.body && kind() !== "poll" && kind() !== "live_location" && !(kind() === "location" && ev().content.location)}>
-                <div>
+                <div class="text-bubble">
                   <Show
                     when={kind() === "emote"}
                     fallback={

@@ -1679,6 +1679,9 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
    lib/platform.ts. */
 
 .list-pane { display: contents; }
+.list-search,
+.room-time,
+.badge.count,
 .tabbar,
 .mobile-back,
 .send-button,
@@ -2089,4 +2092,161 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
   }
   /* No hover to reveal it with. */
   .reaction.add-reaction { opacity: 1; }
+}
+
+/* --- Phones, second pass: look and feel ------------------------------- */
+@media (max-width: 700px) {
+  :root { font-size: 16px; }
+
+  /* Spaces strip: quiet tiles instead of bright floating discs. */
+  .rail { height: 68px; padding: 10px 16px; gap: 12px; scrollbar-width: none; }
+  .rail::-webkit-scrollbar { display: none; }
+  .rail-button { width: 44px; height: 44px; background: var(--raised); color: var(--text-muted); }
+  .rail-item.active .rail-button:not(.action) { background: var(--accent-soft); color: var(--accent); }
+  .rail-button.action { color: var(--success); }
+  .rail-dm .rail-button { width: 44px; height: 44px; }
+  .rail-badge { right: -4px; bottom: -4px; }
+
+  /* Room list header and search. */
+  .sidebar-header { height: 60px; padding: 0 8px 0 20px; }
+  .sidebar-header h1 { font-size: 1.5rem; letter-spacing: -0.01em; }
+  .list-search {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 16px 8px;
+    padding: 0 6px 0 14px;
+    min-height: 44px;
+    border-radius: 22px;
+    background: var(--raised);
+    color: var(--text-muted);
+  }
+  .list-search:focus-within { box-shadow: 0 0 0 2px var(--accent); }
+  .list-search input {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    background: none;
+    box-shadow: none;
+    font-size: 1rem;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  .list-search input::-webkit-search-cancel-button { display: none; }
+  .list-search .icon-button { width: 34px; height: 34px; }
+
+  .room-section { margin: 14px 0 4px; padding: 0 20px; font-size: 0.75rem; letter-spacing: 0.06em; }
+  .room-list { padding: 0 8px; }
+
+  /* Rooms: avatar, name and time on one line, the unread count on the right. */
+  .room-item,
+  .room-item.channel {
+    height: auto;
+    min-height: 64px;
+    gap: 14px;
+    margin: 0;
+    padding: 8px 12px;
+    border-radius: 16px;
+    color: var(--text);
+    font-weight: 500;
+  }
+  .room-item:active { background: var(--hover-strong); }
+  .room-item.unread::before { display: none; }
+  .room-item.unread .room-name { font-weight: 700; color: var(--text-strong); }
+  .room-item .avatar { width: 44px; height: 44px; font-size: 0.95rem; }
+  .room-item .channel-icon {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    border-radius: 14px;
+    background: var(--raised);
+    color: var(--text-muted);
+  }
+  .room-item.unread .channel-icon { background: var(--accent-soft); color: var(--accent); }
+  .room-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.05rem; }
+  .room-time { display: block; flex-shrink: 0; font-size: 0.75rem; font-weight: 500; color: var(--text-muted); }
+  .room-item.unread .room-time { color: var(--accent); font-weight: 700; }
+  .badge.count { display: block; background: var(--accent); }
+  .room-item .badge { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; font-size: 0.75rem; line-height: 22px; }
+
+  /* Bottom tabs: the active one gets a soft pill behind its icon. */
+  .tabbar { background: var(--sidebar); }
+  .tabbar .tab { gap: 4px; min-height: 60px; padding: 8px 0 6px; font-size: 0.72rem; }
+  .tabbar .tab svg,
+  .tabbar .tab .tab-avatar { margin: 0; }
+  .tabbar .tab svg { box-sizing: content-box; width: 22px; height: 22px; padding: 4px 18px; border-radius: 14px; transition: background-color 0.15s; }
+  .tabbar .tab.active svg { background: var(--accent-soft); }
+  .tabbar .tab .tab-avatar { width: 30px; height: 30px; margin: 0; }
+  .tabbar .tab:active svg { background: var(--hover-strong); }
+
+  /* Conversation header. */
+  .timeline-header { gap: 0; padding: 0 4px 0 2px; box-shadow: 0 1px 0 var(--border); background: var(--surface); }
+  .timeline-header h2 { padding-left: 6px; font-size: 1.15rem; }
+  .timeline-header h2 .user-link { font: inherit; color: inherit; }
+
+  /* Messages as bubbles: yours on the right in the accent colour, others on the left. */
+  .message { padding: 1px 12px; }
+  .message.group-start { margin-top: 14px; }
+  .message-row { grid-template-columns: 36px minmax(0, 1fr); column-gap: 8px; }
+  .message-avatar { width: 36px; height: 36px; margin-top: 0; font-size: 0.8rem; }
+  .gutter-time { display: none; }
+  .message-meta { gap: 6px; margin: 0 0 2px 4px; line-height: 1.2rem; }
+  .sender { font-size: 0.85rem; font-weight: 600; color: var(--text-muted); }
+  .message-meta time { font-size: 0.7rem; }
+  .text-bubble {
+    display: inline-block;
+    max-width: 100%;
+    padding: 8px 13px;
+    border-radius: 18px;
+    background: var(--raised);
+    line-height: 1.35rem;
+  }
+  .message.group-start .text-bubble { border-top-left-radius: 5px; }
+  .message-body > .text-bubble + * { margin-top: 4px; }
+  .message.own .message-row { grid-template-columns: minmax(0, 1fr); }
+  .message.own .message-avatar,
+  .message.own .sender,
+  .message.own .shield-badge { display: none; }
+  .message.own .message-content { display: flex; flex-direction: column; align-items: flex-end; }
+  .message.own .message-meta { margin: 0 4px 2px 0; }
+  .message.own .message-body { display: flex; flex-direction: column; align-items: flex-end; max-width: 100%; }
+  .message.own .text-bubble { background: var(--accent); color: #fff; }
+  .message.own.group-start .text-bubble { border-top-left-radius: 18px; border-top-right-radius: 5px; }
+  .message.own .text-bubble a,
+  .message.own .text-bubble .mention-pill { color: #fff; text-decoration: underline; }
+  .message.own .text-bubble .muted { color: rgb(255 255 255 / 0.75); }
+  .message.own .reactions { justify-content: flex-end; }
+  .message.mentions-me { border-radius: 12px; }
+  .message-body.pending .text-bubble { opacity: 0.6; }
+
+  /* "More" sheet: a grab handle, and the destructive action set apart. */
+  .header-actions.more-open { padding-top: 22px; }
+  .header-actions.more-open::before {
+    content: "";
+    position: absolute;
+    top: 8px;
+    left: 50%;
+    width: 40px;
+    height: 4px;
+    margin-left: -20px;
+    border-radius: 2px;
+    background: var(--border);
+  }
+  .header-actions.more-open > .leave-action { margin-top: 6px; color: var(--danger); }
+  .header-actions.more-open > .leave-action::before {
+    content: "";
+    position: absolute;
+    top: -4px;
+    left: 16px;
+    right: 16px;
+    height: 1px;
+    background: var(--border);
+  }
+  .header-actions.more-open > .icon-button { position: relative; }
+  .header-actions.more-open > .icon-button:active { background: var(--hover-strong); }
+  .attach-group.open .attach-items .attach:active { background: var(--hover-strong); }
+
+  /* Composer. */
+  .composer-wrap { padding: 6px 10px 8px; }
+  .composer { background: var(--raised); }
 }
