@@ -59,6 +59,12 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
         tray::show_main_window(app);
     }));
+    // Serves the Element Call web app, which runs in the call frame. Windows
+    // uses a virtual host instead (see `calls`).
+    #[cfg(not(windows))]
+    let builder = builder.register_uri_scheme_protocol("ecall", |ctx, request| {
+        calls::serve(ctx.app_handle(), &request)
+    });
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -67,6 +73,8 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             tray::init(app.handle())?;
+            #[cfg(windows)]
+            calls::init(app.handle());
             #[cfg(target_os = "linux")]
             linux_webview::init(app.handle());
             Ok(())
@@ -81,10 +89,6 @@ pub fn run() {
             tauri::async_runtime::spawn(async move {
                 responder.respond(media::serve(app, request).await);
             });
-        })
-        // Serves the Element Call web app, which runs in the call frame.
-        .register_uri_scheme_protocol("ecall", |ctx, request| {
-            calls::serve(ctx.app_handle(), &request)
         })
         .manage(calls::CallState::default())
         .manage(auth::AppState::default())

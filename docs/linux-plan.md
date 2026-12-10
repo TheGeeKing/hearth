@@ -159,7 +159,7 @@ On Linux Tauri serves custom schemes as `scheme://localhost`, not
   GIFs, avatars, video and audio (WebKit needs **range requests** answered for
   `<video>` seeking; check `media::serve` returns `206` + `Content-Range`, or
   at least that playback works without seeking).
-- `ecall`: `calls::call_origin()` already returns `ecall://localhost` off
+- `ecall`: `calls::ORIGIN` is already `ecall://localhost` off
   Windows, and the CSP has `frame-src ecall://localhost`. Verify that
   `postMessage` origins match: `CallFrame.tsx` compares `e.origin` to the
   origin from the backend. If WebKit reports the custom-scheme origin as

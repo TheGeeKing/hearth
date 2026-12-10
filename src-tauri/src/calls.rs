@@ -1,11 +1,18 @@
 //! Voice and video calls (MatrixRTC) through Element Call.
 //!
-//! Element Call is a web app we ship unmodified and serve from its own origin
-//! (the `ecall` scheme). It is shown in a frame and talks to Matrix only
-//! through the SDK's widget driver: the frame posts widget messages to the
-//! main window, which hands them to [`call_from_widget`]; the driver's replies
-//! come back as `call-to-widget` events. The frame itself has no access to any
-//! Tauri command, and the driver only grants the permissions in [`allowed`].
+//! Element Call is a web app we ship unmodified and serve from its own origin.
+//! It is shown in a frame and talks to Matrix only through the SDK's widget
+//! driver: the frame posts widget messages to the main window, which hands them
+//! to [`call_from_widget`]; the driver's replies come back as `call-to-widget`
+//! events. The frame itself has no access to any Tauri command, and the driver
+//! only grants the permissions in [`allowed`].
+//!
+//! Keeping the frame away from Tauri commands depends on how it is served. On
+//! Windows, WebView2 runs Tauri's IPC scripts in every frame, and Tauri trusts
+//! any custom protocol the app registers. So the files come from a WebView2
+//! virtual host there ([`init`]): to Tauri that is a remote site, and no
+//! capability lets a remote site call anything. Elsewhere the scripts stay in
+//! the main frame, and the files are served on the `ecall` scheme ([`serve`]).
 
 use std::{
     path::PathBuf,
@@ -25,10 +32,9 @@ use matrix_sdk::{
     },
 };
 use serde::Serialize;
-use tauri::{
-    AppHandle, Emitter, Manager, State,
-    http::{Request, Response, StatusCode, header},
-};
+#[cfg(not(windows))]
+use tauri::http::{Request, Response, StatusCode, header};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::Mutex;
 
 use crate::auth::AppState;
@@ -39,18 +45,16 @@ fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-/// Scheme the Element Call files are served on.
-const SCHEME: &str = "ecall";
+/// Virtual host the Element Call files are served on (Windows). `.example` is
+/// reserved, so no real site can have this name.
+#[cfg(windows)]
+const HOST: &str = "call.hearth.example";
 
-/// Origin of the call frame: Windows and Android turn custom schemes into
-/// `http://<scheme>.localhost`.
-fn call_origin() -> String {
-    if cfg!(any(windows, target_os = "android")) {
-        format!("http://{SCHEME}.localhost")
-    } else {
-        format!("{SCHEME}://localhost")
-    }
-}
+/// Origin of the call frame.
+#[cfg(windows)]
+const ORIGIN: &str = "https://call.hearth.example";
+#[cfg(not(windows))]
+const ORIGIN: &str = "ecall://localhost";
 
 /// Folder holding the Element Call build (see `scripts/fetch-element-call.mjs`).
 fn call_dir(app: &AppHandle) -> Option<PathBuf> {
@@ -67,6 +71,46 @@ fn call_dir(app: &AppHandle) -> Option<PathBuf> {
         .find(|d| d.join("index.html").is_file())
 }
 
+/// Maps [`HOST`] to the Element Call build in the main webview.
+#[cfg(windows)]
+pub fn init(app: &AppHandle) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS, ICoreWebView2_3,
+    };
+    use windows_core::{HSTRING, Interface};
+
+    let (Some(dir), Some(window)) = (call_dir(app), app.get_webview_window("main")) else {
+        return;
+    };
+    // WebView2 doesn't take the `\\?\` form of a path.
+    let dir = dir.to_string_lossy();
+    let folder = HSTRING::from(dir.strip_prefix(r"\\?\").unwrap_or(&dir));
+    let result = window.with_webview(move |platform| {
+        // SAFETY: plain COM calls on the live controller, on the thread Tauri
+        // runs `with_webview` callbacks on (the main thread).
+        let mapped = unsafe {
+            platform
+                .controller()
+                .CoreWebView2()
+                .and_then(|core| core.cast::<ICoreWebView2_3>())
+                .and_then(|core| {
+                    core.SetVirtualHostNameToFolderMapping(
+                        &HSTRING::from(HOST),
+                        &folder,
+                        COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS,
+                    )
+                })
+        };
+        if let Err(e) = mapped {
+            tracing::warn!("could not serve Element Call: {e}");
+        }
+    });
+    if let Err(e) = result {
+        tracing::warn!("could not set up the webview for calls: {e}");
+    }
+}
+
+#[cfg(not(windows))]
 fn plain(status: StatusCode, text: &str) -> Response<Vec<u8>> {
     Response::builder()
         .status(status)
@@ -76,6 +120,7 @@ fn plain(status: StatusCode, text: &str) -> Response<Vec<u8>> {
 }
 
 /// Handler for the `ecall://` scheme: files of the Element Call build, nothing else.
+#[cfg(not(windows))]
 pub fn serve(app: &AppHandle, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     let Some(root) = call_dir(app) else {
         return plain(StatusCode::NOT_FOUND, "Element Call is not installed");
@@ -261,9 +306,8 @@ pub async fn start_call(
         .map(|u| u.origin().ascii_serialization())
         .ok_or("No main window")?;
 
-    let origin = call_origin();
     let props = VirtualElementCallWidgetProperties {
-        element_call_url: format!("{origin}/index.html"),
+        element_call_url: format!("{ORIGIN}/index.html"),
         widget_id: format!("hearth-call-{}", uuid_like()),
         parent_url: Some(parent),
         encryption,
@@ -318,7 +362,7 @@ pub async fn start_call(
     ACTIVE.store(true, Ordering::Relaxed);
     Ok(CallStart {
         url: url.to_string(),
-        origin,
+        origin: ORIGIN.to_owned(),
     })
 }
 
@@ -368,6 +412,14 @@ pub async fn stop_call(calls: State<'_, CallState>) -> CmdResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frame_origin_is_allowed_by_the_csp() {
+        let config = include_str!("../tauri.conf.json");
+        assert_eq!(config.matches(ORIGIN).count(), 2, "csp and devCsp");
+        #[cfg(windows)]
+        assert_eq!(ORIGIN, format!("https://{HOST}"));
+    }
 
     #[test]
     fn call_events_are_allowed() {
