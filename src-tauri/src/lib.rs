@@ -80,6 +80,7 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            media::on_window_event(window, event);
             webview_memory::on_window_event(window, event);
             tray::on_window_event(window, event);
         })
@@ -91,6 +92,7 @@ pub fn run() {
             });
         })
         .manage(calls::CallState::default())
+        .manage(media::DroppedFiles::default())
         .manage(auth::AppState::default())
         .manage(rooms::ChatState::default())
         .manage(search_index::SearchState::default())

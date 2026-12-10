@@ -23,7 +23,7 @@ use matrix_sdk_ui::timeline::{AttachmentConfig, AttachmentSource, Timeline};
 use mime::Mime;
 use percent_encoding::percent_decode_str;
 use tauri::{
-    AppHandle, Manager, State,
+    AppHandle, DragDropEvent, Manager, State, WindowEvent,
     http::{Request, Response, StatusCode, header, response},
     ipc::InvokeBody,
 };
@@ -670,20 +670,59 @@ async fn send_path(timeline: &Timeline, path: &Path, options: SendOptions<'_>) -
     .await
 }
 
-/// Send files from disk (the frontend's drag-and-drop gives paths). The
-/// optional caption goes on the first file.
+/// The files of the last drag-and-drop on the window: the only paths
+/// [`send_files`] reads. Otherwise the webview could name any file on disk.
+#[derive(Default)]
+pub struct DroppedFiles(Mutex<Vec<PathBuf>>);
+
+impl DroppedFiles {
+    fn set(&self, paths: Vec<PathBuf>) {
+        if let Ok(mut dropped) = self.0.lock() {
+            *dropped = paths;
+        }
+    }
+
+    /// `paths`, if the user dropped every one of them. Each can be taken once.
+    fn take(&self, paths: &[String]) -> CmdResult<Vec<PathBuf>> {
+        let mut dropped = self.0.lock().map_err(err)?;
+        let mut left = dropped.clone();
+        let mut taken = Vec::with_capacity(paths.len());
+        for path in paths {
+            let index = left
+                .iter()
+                .position(|p| p == Path::new(path))
+                .ok_or("Only files dropped on the window can be sent this way")?;
+            taken.push(left.remove(index));
+        }
+        *dropped = left;
+        Ok(taken)
+    }
+}
+
+/// `Builder::on_window_event` handler: remembers what was dropped. It sees the
+/// system's own event, which the webview can't fake.
+pub fn on_window_event<R: tauri::Runtime>(window: &tauri::Window<R>, event: &WindowEvent) {
+    if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
+        window.state::<DroppedFiles>().set(paths.clone());
+    }
+}
+
+/// Send files that were dragged onto the window (the frontend's drop event
+/// gives their paths). The optional caption goes on the first file.
 #[tauri::command]
 pub async fn send_files(
     chat: State<'_, ChatState>,
+    dropped: State<'_, DroppedFiles>,
     room_id: String,
     paths: Vec<String>,
     reply_to: Option<String>,
     caption: Option<String>,
 ) -> CmdResult<()> {
+    let paths = dropped.take(&paths)?;
     let timeline = timeline_for(&chat, &room_id).await?;
     let options = SendOptions::new(reply_to.as_deref(), caption.as_deref());
     for (i, path) in paths.iter().enumerate() {
-        send_path(&timeline, Path::new(path), options.for_index(i)).await?;
+        send_path(&timeline, path, options.for_index(i)).await?;
     }
     Ok(())
 }
@@ -800,6 +839,22 @@ mod tests {
         );
         assert_eq!(picture_filename("photo.png", b"import os"), None);
         assert_eq!(picture_filename("a.svg", b"<svg xmlns='x'/>"), None);
+    }
+
+    #[test]
+    fn only_dropped_files_can_be_sent() {
+        let dropped = DroppedFiles::default();
+        let paths = |p: &[&str]| p.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(dropped.take(&paths(&["a.txt"])).is_err());
+        dropped.set(vec!["a.txt".into(), "b.txt".into()]);
+        // One path that wasn't dropped refuses the whole batch.
+        assert!(dropped.take(&paths(&["a.txt", "secret"])).is_err());
+        assert_eq!(dropped.take(&paths(&["a.txt", "b.txt"])).unwrap().len(), 2);
+        assert!(dropped.take(&paths(&["a.txt"])).is_err());
+        // A new drop replaces the last one.
+        dropped.set(vec!["c.txt".into()]);
+        dropped.set(vec!["d.txt".into()]);
+        assert!(dropped.take(&paths(&["c.txt"])).is_err());
     }
 
     #[test]
