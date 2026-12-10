@@ -479,7 +479,7 @@ export default function Chat(props: {
             <SortIcon size={18} />
           </button>
           <button
-            class="icon-button"
+            class="icon-button new-fab"
             title={view() === "home" ? "Start a chat" : "Create a room"}
             onClick={() => setRoomDialog(view() === "home" ? "start-chat" : "new-room")}
           >
