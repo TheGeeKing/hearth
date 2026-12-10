@@ -531,6 +531,28 @@ pub async fn save_media(app: AppHandle, src: String, filename: String) -> CmdRes
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// Where [`open_media`] puts the files it opens.
+fn opened_dir(app: &AppHandle) -> tauri::Result<PathBuf> {
+    Ok(app.path().temp_dir()?.join("hearth-open"))
+}
+
+/// Delete the decrypted copies [`open_media`] made, at startup and on
+/// sign-out. A file another app still holds open stays until next time.
+pub fn clear_opened_files(app: &AppHandle) {
+    if let Ok(dir) = opened_dir(app) {
+        remove_files_in(&dir);
+    }
+}
+
+fn remove_files_in(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let _ = std::fs::remove_file(entry.path());
+    }
+}
+
 /// Download a picture to a temporary folder and open it with the system's
 /// default app (a browser or photo viewer). Media needs the account's access
 /// token (and decryption), so a browser can't open it from its address.
@@ -545,7 +567,7 @@ pub async fn open_media(app: AppHandle, src: String, filename: String) -> CmdRes
     let filename = picture_filename(&filename, &bytes)
         .ok_or("This file isn't a picture, so it can't be opened. Save it instead.")?;
 
-    let dir = app.path().temp_dir().map_err(err)?.join("hearth-open");
+    let dir = opened_dir(&app).map_err(err)?;
     tokio::fs::create_dir_all(&dir).await.map_err(err)?;
     // Files opened earlier are not needed any more once a day has passed.
     if let Ok(mut entries) = tokio::fs::read_dir(&dir).await {
@@ -855,6 +877,19 @@ mod tests {
         dropped.set(vec!["c.txt".into()]);
         dropped.set(vec!["d.txt".into()]);
         assert!(dropped.take(&paths(&["c.txt"])).is_err());
+    }
+
+    #[test]
+    fn removes_opened_files() {
+        let dir = std::env::temp_dir().join(format!("hearth-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.png"), b"x").unwrap();
+        std::fs::write(dir.join("b.jpg"), b"x").unwrap();
+        remove_files_in(&dir);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        std::fs::remove_dir(&dir).unwrap();
+        // A missing folder is fine.
+        remove_files_in(&dir);
     }
 
     #[test]

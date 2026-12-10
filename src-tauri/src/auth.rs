@@ -314,6 +314,7 @@ async fn expire_background(app: &AppHandle, id: &str) {
 
 /// Delete an account's saved session and local store.
 fn forget(app: &AppHandle, id: &str) {
+    crate::media::clear_opened_files(app);
     if let Ok(mut index) = session::load_index() {
         index.remove(id);
         let _ = session::save_index(&index);

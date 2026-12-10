@@ -73,6 +73,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             tray::init(app.handle())?;
+            media::clear_opened_files(app.handle());
             #[cfg(windows)]
             calls::init(app.handle());
             #[cfg(target_os = "linux")]
