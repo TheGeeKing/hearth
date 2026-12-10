@@ -409,6 +409,33 @@ const RUNNABLE_EXTENSIONS: &[&str] = &[
     "chm",
     "application",
     "gadget",
+    // Scripts an installed interpreter runs.
+    "py",
+    "pyw",
+    "pyz",
+    "pyzw",
+    "rb",
+    "pl",
+    "ahk",
+    "jnlp",
+    // Other Windows files that can start programs or change settings.
+    "msc",
+    "ws",
+    "wsc",
+    "sct",
+    "ps1xml",
+    "psd1",
+    "library-ms",
+    "search-ms",
+    "appref-ms",
+    "settingcontent-ms",
+    "website",
+    "diagcab",
+    "ppkg",
+    "xll",
+    "rdp",
+    "theme",
+    "themepack",
 ];
 
 fn has_runnable_extension(name: &str) -> bool {
@@ -416,6 +443,30 @@ fn has_runnable_extension(name: &str) -> bool {
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| RUNNABLE_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+/// The name to open a picture under: the sender's, with the extension of what
+/// the bytes actually are. The system picks the app from the extension, so the
+/// sender must not choose it. `None` when this isn't a picture.
+fn picture_filename(name: &str, bytes: &[u8]) -> Option<String> {
+    use image::ImageFormat;
+
+    let extension = match image::guess_format(bytes).ok()? {
+        ImageFormat::Png => "png",
+        ImageFormat::Jpeg => "jpg",
+        ImageFormat::Gif => "gif",
+        ImageFormat::WebP => "webp",
+        ImageFormat::Bmp => "bmp",
+        ImageFormat::Tiff => "tif",
+        ImageFormat::Ico => "ico",
+        ImageFormat::Avif => "avif",
+        _ => return None,
+    };
+    let name = sanitize_filename(name);
+    // Drop what defused a runnable name: the extension is replaced anyway.
+    let name = name.strip_suffix(".download").unwrap_or(&name);
+    let stem = Path::new(name).file_stem()?.to_str()?;
+    Some(format!("{stem}.{extension}"))
 }
 
 /// Mark a downloaded file as coming from the internet (the "Mark of the Web"),
@@ -480,9 +531,10 @@ pub async fn save_media(app: AppHandle, src: String, filename: String) -> CmdRes
     Ok(path.to_string_lossy().into_owned())
 }
 
-/// Download a file to a temporary folder and open it with the system's default
-/// app (a browser or photo viewer for pictures). Media needs the account's
-/// access token (and decryption), so a browser can't open it from its address.
+/// Download a picture to a temporary folder and open it with the system's
+/// default app (a browser or photo viewer). Media needs the account's access
+/// token (and decryption), so a browser can't open it from its address.
+/// Anything but a picture is refused: opening it could run it.
 #[tauri::command]
 pub async fn open_media(app: AppHandle, src: String, filename: String) -> CmdResult<()> {
     let source: MediaSource = serde_json::from_str(&src).map_err(err)?;
@@ -490,6 +542,8 @@ pub async fn open_media(app: AppHandle, src: String, filename: String) -> CmdRes
     let bytes = fetch(&client, source, None)
         .await
         .map_err(|e| format!("Download failed: {e}"))?;
+    let filename = picture_filename(&filename, &bytes)
+        .ok_or("This file isn't a picture, so it can't be opened. Save it instead.")?;
 
     let dir = app.path().temp_dir().map_err(err)?.join("hearth-open");
     tokio::fs::create_dir_all(&dir).await.map_err(err)?;
@@ -508,7 +562,7 @@ pub async fn open_media(app: AppHandle, src: String, filename: String) -> CmdRes
             }
         }
     }
-    let path = unique_path(&dir, &sanitize_filename(&filename));
+    let path = unique_path(&dir, &filename);
     let mut file = tokio::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -722,8 +776,30 @@ mod tests {
     fn defuses_runnable_files() {
         assert_eq!(sanitize_filename("invoice.EXE"), "invoice.EXE.download");
         assert_eq!(sanitize_filename("run.ps1"), "run.ps1.download");
+        assert_eq!(sanitize_filename("photo.py"), "photo.py.download");
+        assert_eq!(
+            sanitize_filename("a.settingcontent-ms"),
+            "a.settingcontent-ms.download"
+        );
         assert_eq!(sanitize_filename("photo.png"), "photo.png");
         assert_eq!(sanitize_filename("archive.zip"), "archive.zip");
+    }
+
+    #[test]
+    fn opened_pictures_get_the_extension_of_their_content() {
+        let png = b"\x89PNG\r\n\x1a\n";
+        let name = |n| picture_filename(n, png);
+        assert_eq!(name("photo.png").as_deref(), Some("photo.png"));
+        assert_eq!(name("photo.py").as_deref(), Some("photo.png"));
+        assert_eq!(name("photo").as_deref(), Some("photo.png"));
+        assert_eq!(name("../x.hta").as_deref(), Some("_x.png"));
+        // A GIF header that is also valid Python is still opened as a GIF.
+        assert_eq!(
+            picture_filename("x.py", b"GIF89a=1\nimport os").as_deref(),
+            Some("x.gif")
+        );
+        assert_eq!(picture_filename("photo.png", b"import os"), None);
+        assert_eq!(picture_filename("a.svg", b"<svg xmlns='x'/>"), None);
     }
 
     #[test]
