@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import androidx.webkit.WebViewFeature
 import org.json.JSONArray
 import org.json.JSONObject
 import org.unifiedpush.android.connector.UnifiedPush
@@ -35,6 +36,13 @@ object HearthBridge {
     oauthUrl = null
     return url
   }
+
+  /**
+   * Whether the webview says which frame sent an IPC message. wry relies on
+   * this; without it, a message from the call frame looks like the app's own.
+   */
+  @JvmStatic
+  fun canIdentifyFrames(): Boolean = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
 
   private const val KEY_ALIAS = "hearth-secrets"
   private const val GCM_TAG_BITS = 128

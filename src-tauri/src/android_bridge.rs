@@ -83,6 +83,15 @@ pub fn read_asset(path: &str) -> Result<Option<Vec<u8>>> {
     })
 }
 
+/// Whether the webview says which frame sent an IPC message. Without that,
+/// Tauri takes every message to come from the app's own page.
+pub fn can_identify_frames() -> Result<bool> {
+    with_bridge(|env, _, class| {
+        env.call_static_method(class, "canIdentifyFrames", "()Z", &[])?
+            .z()
+    })
+}
+
 fn service_call(method: &str) -> Result<()> {
     with_bridge(|env, context, class| {
         env.call_static_method(

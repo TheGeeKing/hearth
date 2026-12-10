@@ -6,10 +6,10 @@
   "app": {
     "security": {
       "csp": {
-        "frame-src": "http://ecall.localhost"
+        "frame-src": "http://ecall.hearth.localhost"
       },
       "devCsp": {
-        "frame-src": "http://ecall.localhost"
+        "frame-src": "http://ecall.hearth.localhost"
       }
     }
   }
