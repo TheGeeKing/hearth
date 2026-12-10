@@ -1,4 +1,4 @@
-import { createSignal, Match, Show, Switch } from "solid-js";
+import { createSignal, Match, Show, Switch, untrack } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
 import Chat from "./Chat";
 import Login from "./Login";
@@ -7,6 +7,7 @@ import { logout, restoreSession, switchAccount, type UserInfo } from "./lib/api"
 import { checkForUpdate } from "./lib/updater";
 import { onSettledAsync } from "./lib/lifecycle";
 import { clearAccountUnread, listenAccountUnread } from "./lib/accounts";
+import { clearDrafts, setDraftOwner } from "./lib/drafts";
 // Bundled colour emoji, so emoji the OS font lacks still render.
 import "@fontsource/noto-color-emoji/emoji.css";
 import "./App.css";
@@ -37,7 +38,9 @@ function App() {
       // Drop the dead account (so it can be added again), then fall back to another one.
       const ended = "Your session has ended. Please sign in again.";
       setAdding(false);
+      const gone = signedInUser()?.user_id;
       await logout().catch(() => {});
+      if (gone) clearDrafts(gone);
       const next = await restoreSession().catch(() => null);
       if (next) {
         setScreen({ kind: "signed-in", user: next });
@@ -50,9 +53,10 @@ function App() {
 
     const unlistenUnread = await listenAccountUnread();
     cleanup(unlistenUnread);
-    const unlistenExpired = await listen<string | null>("account-expired", (e) =>
-      setNotice(`${e.payload ?? "An account"} was signed out: its session has ended.`),
-    );
+    const unlistenExpired = await listen<string | null>("account-expired", (e) => {
+      if (e.payload) clearDrafts(e.payload);
+      setNotice(`${e.payload ?? "An account"} was signed out: its session has ended.`);
+    });
     cleanup(unlistenExpired);
 
     // Release builds only: the dev server has no signed update feed.
@@ -72,8 +76,10 @@ function App() {
 
   /** Sign out of the current account; another signed-in account takes over. */
   async function signOut() {
+    const gone = signedInUser()?.user_id;
     try {
       await logout();
+      if (gone) clearDrafts(gone);
       const next = await restoreSession();
       setScreen(next ? { kind: "signed-in", user: next } : { kind: "signed-out" });
     } catch (e) {
@@ -112,14 +118,18 @@ function App() {
         {(user) => (
           // Keyed by account: switching starts a fresh Chat with no leftover state.
           <Show when={user().account_id} keyed>
-            {(_accountId) => (
-              <Chat
-                user={user()}
-                onSignOut={signOut}
-                onSwitchAccount={switchTo}
-                onAddAccount={() => setAdding(true)}
-              />
-            )}
+            {(_accountId) => {
+              // Before Chat: its message box loads a draft right away.
+              setDraftOwner(untrack(() => user().user_id));
+              return (
+                <Chat
+                  user={user()}
+                  onSignOut={signOut}
+                  onSwitchAccount={switchTo}
+                  onAddAccount={() => setAdding(true)}
+                />
+              );
+            }}
           </Show>
         )}
       </Match>
