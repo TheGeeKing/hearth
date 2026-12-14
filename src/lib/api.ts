@@ -486,6 +486,8 @@ export type EncryptionStatus = {
 export type Verification = {
   flow_id: string;
   other_user: string;
+  /** Verifying one of our own devices, not another person. */
+  is_self: boolean;
   other_device: string | null;
   we_started: boolean;
   stage: "requested" | "ready" | "starting" | "emojis" | "confirmed" | "done" | "cancelled";
