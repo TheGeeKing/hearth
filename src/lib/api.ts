@@ -437,7 +437,7 @@ export function mediaUrl(
 export const openMedia = (src: string, filename: string) =>
   invoke<void>("open_media", { src, filename });
 
-/** Saves into Downloads and reveals the file. Resolves to the saved path. */
+/** Saves into Downloads and reveals the file (Android shows a toast). Resolves to the saved path. */
 export const saveMedia = (src: string, filename: string) =>
   invoke<string>("save_media", { src, filename });
 

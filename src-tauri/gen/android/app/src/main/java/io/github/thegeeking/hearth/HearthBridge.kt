@@ -1,14 +1,23 @@
 package io.github.thegeeking.hearth
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.webkit.MimeTypeMap
+import android.widget.Toast
+import androidx.core.content.FileProvider
 import androidx.webkit.WebViewFeature
 import org.json.JSONArray
 import org.json.JSONObject
 import org.unifiedpush.android.connector.UnifiedPush
+import java.io.File
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -17,8 +26,9 @@ import javax.crypto.spec.GCMParameterSpec
 
 /**
  * Android services the Rust side calls through JNI (see `android_bridge.rs`):
- * Keystore-backed encryption for secrets, reading bundled files, and the
- * foreground service that keeps syncing while the app is in the background.
+ * Keystore-backed encryption for secrets, reading bundled files, saving and
+ * opening attachments, and the foreground service that keeps syncing while the
+ * app is in the background.
  */
 object HearthBridge {
   /** The sign-in redirect the browser handed back (see MainActivity), until Rust picks it up. */
@@ -89,6 +99,67 @@ object HearthBridge {
     } catch (_: java.io.IOException) {
       null
     }
+
+  private fun mimeType(name: String): String =
+    MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
+      ?: "application/octet-stream"
+
+  /**
+   * Put a file in the phone's Downloads folder, where the Files app shows it.
+   * The system renames it if the name is taken. Returns "" or what went wrong.
+   */
+  @JvmStatic
+  fun saveToDownloads(context: Context, name: String, bytes: ByteArray): String {
+    // Before Android 10 this needs the storage permission, which we don't ask for.
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return "Saving files needs Android 10 or newer."
+    val resolver = context.contentResolver
+    val values = ContentValues().apply {
+      put(MediaStore.Downloads.DISPLAY_NAME, name)
+      put(MediaStore.Downloads.MIME_TYPE, mimeType(name))
+      put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+      // Hidden from other apps until it is complete.
+      put(MediaStore.Downloads.IS_PENDING, 1)
+    }
+    return try {
+      val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        ?: return "Could not create the file in Downloads."
+      try {
+        resolver.openOutputStream(uri)!!.use { it.write(bytes) }
+        resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+      } catch (e: Exception) {
+        resolver.delete(uri, null, null)
+        throw e
+      }
+      // There is no file explorer to open on the file, so say where it went.
+      Handler(Looper.getMainLooper()).post {
+        Toast.makeText(context, "Saved to Downloads", Toast.LENGTH_SHORT).show()
+      }
+      ""
+    } catch (e: Exception) {
+      e.message ?: "Could not save the file."
+    }
+  }
+
+  /**
+   * Show a file of ours in another app. That app can't read our folders, so it
+   * gets a one-off grant through the FileProvider. Returns "" or what went wrong.
+   */
+  @JvmStatic
+  fun viewFile(context: Context, path: String): String {
+    return try {
+      val file = File(path)
+      val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+      val intent = Intent(Intent.ACTION_VIEW)
+        .setDataAndType(uri, mimeType(file.name))
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+      context.startActivity(intent)
+      ""
+    } catch (_: android.content.ActivityNotFoundException) {
+      "No app on this phone can open this file."
+    } catch (e: Exception) {
+      e.message ?: "Could not open the file."
+    }
+  }
 
   /** What push can do now, as JSON: installed UnifiedPush apps, the one chosen, our address, any failure. */
   @JvmStatic

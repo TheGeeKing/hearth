@@ -28,6 +28,7 @@ use tauri::{
     ipc::InvokeBody,
 };
 use tauri_plugin_dialog::DialogExt;
+#[cfg(not(target_os = "android"))]
 use tauri_plugin_opener::OpenerExt;
 
 use crate::{
@@ -503,8 +504,8 @@ fn unique_path(dir: &Path, filename: &str) -> PathBuf {
         .expect("an unused file name exists")
 }
 
-/// Download a file into the Downloads folder and show it in Explorer.
-/// Returns the saved path.
+/// Download a file into the Downloads folder and show it in Explorer (on
+/// Android, say so instead). Returns the saved path.
 #[tauri::command]
 pub async fn save_media(app: AppHandle, src: String, filename: String) -> CmdResult<String> {
     let source: MediaSource = serde_json::from_str(&src).map_err(err)?;
@@ -513,8 +514,21 @@ pub async fn save_media(app: AppHandle, src: String, filename: String) -> CmdRes
         .await
         .map_err(|e| format!("Download failed: {e}"))?;
 
+    write_download(&app, &sanitize_filename(&filename), &bytes).await
+}
+
+/// The app's own "Downloads" folder is out of the user's reach on Android, so
+/// the file goes to the shared one through the system.
+#[cfg(target_os = "android")]
+async fn write_download(_app: &AppHandle, filename: &str, bytes: &[u8]) -> CmdResult<String> {
+    crate::android_bridge::save_to_downloads(filename, bytes).map_err(err)?;
+    Ok(format!("Download/{filename}"))
+}
+
+#[cfg(not(target_os = "android"))]
+async fn write_download(app: &AppHandle, filename: &str, bytes: &[u8]) -> CmdResult<String> {
     let dir = app.path().download_dir().map_err(err)?;
-    let path = unique_path(&dir, &sanitize_filename(&filename));
+    let path = unique_path(&dir, filename);
     // `create_new`: never replace a file that appeared since the name was chosen.
     let mut file = tokio::fs::OpenOptions::new()
         .write(true)
@@ -522,7 +536,7 @@ pub async fn save_media(app: AppHandle, src: String, filename: String) -> CmdRes
         .open(&path)
         .await
         .map_err(err)?;
-    tokio::io::AsyncWriteExt::write_all(&mut file, &bytes)
+    tokio::io::AsyncWriteExt::write_all(&mut file, bytes)
         .await
         .map_err(err)?;
     drop(file);
@@ -533,7 +547,12 @@ pub async fn save_media(app: AppHandle, src: String, filename: String) -> CmdRes
 
 /// Where [`open_media`] puts the files it opens.
 fn opened_dir(app: &AppHandle) -> tauri::Result<PathBuf> {
-    Ok(app.path().temp_dir()?.join("hearth-open"))
+    // Android's FileProvider only hands out files from the app's cache.
+    #[cfg(target_os = "android")]
+    let base = app.path().app_cache_dir()?;
+    #[cfg(not(target_os = "android"))]
+    let base = app.path().temp_dir()?;
+    Ok(base.join("hearth-open"))
 }
 
 /// Delete the decrypted copies [`open_media`] made, at startup and on
@@ -596,6 +615,17 @@ pub async fn open_media(app: AppHandle, src: String, filename: String) -> CmdRes
         .map_err(err)?;
     drop(file);
     mark_from_internet(&path).await;
+    show_file(&app, &path)
+}
+
+/// The opener plugin only takes web addresses on Android, not file paths.
+#[cfg(target_os = "android")]
+fn show_file(_app: &AppHandle, path: &Path) -> CmdResult<()> {
+    crate::android_bridge::view_file(&path.to_string_lossy()).map_err(err)
+}
+
+#[cfg(not(target_os = "android"))]
+fn show_file(app: &AppHandle, path: &Path) -> CmdResult<()> {
     app.opener()
         .open_path(path.to_string_lossy(), None::<&str>)
         .map_err(err)

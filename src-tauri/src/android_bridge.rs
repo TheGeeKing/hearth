@@ -1,5 +1,6 @@
 //! Calls into the Kotlin side of the Android app (`HearthBridge.kt`) over JNI:
-//! Keystore encryption, files bundled in the APK, and the background service.
+//! Keystore encryption, files bundled in the APK, attachments, and the
+//! background service.
 
 use anyhow::{Context, Result, anyhow};
 use jni::{
@@ -163,6 +164,15 @@ pub fn enable_push(distributor: Option<&str>) -> Result<()> {
             .l()?;
         string_of(env, out)
     })?;
+    outcome(problem)
+}
+
+pub fn disable_push() -> Result<()> {
+    service_call("disablePush")
+}
+
+/// Turn the "" or problem a Kotlin method returns into a `Result`.
+fn outcome(problem: String) -> Result<()> {
     if problem.is_empty() {
         Ok(())
     } else {
@@ -170,8 +180,43 @@ pub fn enable_push(distributor: Option<&str>) -> Result<()> {
     }
 }
 
-pub fn disable_push() -> Result<()> {
-    service_call("disablePush")
+/// Put a file in the phone's Downloads folder.
+pub fn save_to_downloads(name: &str, bytes: &[u8]) -> Result<()> {
+    let problem = with_bridge(|env, context, class| {
+        let name = env.new_string(name)?;
+        let bytes = env.byte_array_from_slice(bytes)?;
+        let out = env
+            .call_static_method(
+                class,
+                "saveToDownloads",
+                "(Landroid/content/Context;Ljava/lang/String;[B)Ljava/lang/String;",
+                &[
+                    JValue::Object(context),
+                    JValue::Object(&name),
+                    JValue::Object(&bytes),
+                ],
+            )?
+            .l()?;
+        string_of(env, out)
+    })?;
+    outcome(problem)
+}
+
+/// Show a file from the app's cache in another app.
+pub fn view_file(path: &str) -> Result<()> {
+    let problem = with_bridge(|env, context, class| {
+        let path = env.new_string(path)?;
+        let out = env
+            .call_static_method(
+                class,
+                "viewFile",
+                "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;",
+                &[JValue::Object(context), JValue::Object(&path)],
+            )?
+            .l()?;
+        string_of(env, out)
+    })?;
+    outcome(problem)
 }
 
 /// Gives rustls-platform-verifier the JVM so HTTPS can check certificates against
