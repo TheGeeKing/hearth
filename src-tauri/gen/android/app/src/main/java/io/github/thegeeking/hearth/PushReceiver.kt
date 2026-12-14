@@ -21,16 +21,24 @@ import org.unifiedpush.android.connector.data.PushMessage
  */
 class PushReceiver : PushService() {
   override fun onMessage(message: PushMessage, instance: String) {
-    // The app is on screen and already shows what is new.
-    if (ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
-
     val info = try {
       JSONObject(String(message.content, Charsets.UTF_8)).optJSONObject("notification")
     } catch (_: Exception) {
       null
+    } ?: return
+    val account = info.optJSONArray("devices")?.optJSONObject(0)?.optJSONObject("data")
+      ?.optString("account").orEmpty()
+    val unread = info.optJSONObject("counts")?.optInt("unread", 0) ?: 0
+
+    // Without an event, this only updates the counts: something was read,
+    // possibly on another device. There is nothing new to announce.
+    if (info.optString("event_id").isEmpty()) {
+      if (unread == 0) clear(account)
+      return
     }
-    val roomId = info?.optString("room_id").orEmpty()
-    val unread = info?.optJSONObject("counts")?.optInt("unread", 0) ?: 0
+    // The app is on screen and already shows what is new.
+    if (ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+    val roomId = info.optString("room_id")
 
     val manager = getSystemService(NotificationManager::class.java)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -50,8 +58,16 @@ class PushReceiver : PushService() {
       .setContentIntent(open)
       .setAutoCancel(true)
       .build()
-    // One notification per room, so a busy room doesn't pile up.
-    manager.notify(roomId.hashCode(), notification)
+    // One notification per account and room, so a busy room doesn't pile up.
+    manager.notify(account, roomId.hashCode(), notification)
+  }
+
+  /** Remove the notifications an account's earlier pushes raised. */
+  private fun clear(account: String) {
+    val manager = getSystemService(NotificationManager::class.java)
+    for (shown in manager.activeNotifications) {
+      if (shown.tag == account) manager.cancel(shown.tag, shown.id)
+    }
   }
 
   override fun onNewEndpoint(endpoint: PushEndpoint, instance: String) {

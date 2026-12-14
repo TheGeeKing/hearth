@@ -68,9 +68,12 @@ mod android {
         PusherIds::new(endpoint.to_owned(), APP_ID.to_owned())
     }
 
-    async fn register(client: &Client, endpoint: &str) -> anyhow::Result<()> {
+    /// `account` is our random local account ID. The server sends it back with
+    /// each ping, so `PushReceiver.kt` knows whose notifications a count is about.
+    async fn register(client: &Client, account: &str, endpoint: &str) -> anyhow::Result<()> {
         let mut data = HttpPusherData::new(GATEWAY.to_owned());
         data.format = Some(PushFormat::EventIdOnly);
+        data.data.insert("account".to_owned(), account.into());
         let pusher = PusherInit {
             ids: ids(endpoint),
             kind: PusherKind::Http(data),
@@ -83,10 +86,14 @@ mod android {
         Ok(())
     }
 
-    async fn clients(app: &AppHandle) -> Vec<Client> {
+    /// The opened accounts: their local IDs and clients.
+    async fn clients(app: &AppHandle) -> Vec<(String, Client)> {
         let state = app.state::<AppState>();
         let accounts = state.accounts.lock().await;
-        accounts.values().map(|a| a.client.clone()).collect()
+        accounts
+            .iter()
+            .map(|(id, a)| (id.clone(), a.client.clone()))
+            .collect()
     }
 
     /// Tell every signed-in account's homeserver where to send pings, if push is on.
@@ -94,8 +101,8 @@ mod android {
         let Some(endpoint) = android_bridge::push_state().ok().and_then(|s| s.endpoint) else {
             return;
         };
-        for client in clients(app).await {
-            if let Err(e) = register(&client, &endpoint).await {
+        for (account, client) in clients(app).await {
+            if let Err(e) = register(&client, &account, &endpoint).await {
                 tracing::warn!("could not register for push: {e:#}");
             }
         }
@@ -118,7 +125,7 @@ mod android {
 
     pub async fn disable(app: AppHandle) -> CmdResult<()> {
         if let Some(endpoint) = android_bridge::push_state().ok().and_then(|s| s.endpoint) {
-            for client in clients(&app).await {
+            for (_, client) in clients(&app).await {
                 if let Err(e) = client.pusher().delete(ids(&endpoint)).await {
                     tracing::warn!("could not remove the push registration: {e}");
                 }
