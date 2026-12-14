@@ -82,7 +82,9 @@ mod android {
             profile_tag: None,
             lang: "en".to_owned(),
         };
-        client.pusher().set(pusher.into(), false).await?;
+        // Append: every account shares this phone's address, and without it the
+        // server drops the other accounts' pushers for that address.
+        client.pusher().set(pusher.into(), true).await?;
         Ok(())
     }
 
