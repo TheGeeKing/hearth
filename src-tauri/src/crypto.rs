@@ -163,10 +163,21 @@ fn emit_view(app: &AppHandle, view: VerificationView) {
     let _ = app.emit("verification", view);
 }
 
-/// Start following a verification request, replacing any previous one.
+/// Start following a verification request, replacing any previous one. The
+/// exception is a request from another person while a verification is going
+/// on: anyone sharing a room could otherwise interrupt it, so it is ignored.
 pub(crate) async fn track(app: AppHandle, request: VerificationRequest) {
     let crypto = app.state::<CryptoState>();
     let mut inner = crypto.inner.lock().await;
+    let from_someone_else = !request.we_started() && !request.is_self_verification();
+    // The task following a verification returns once it is over.
+    if from_someone_else
+        && inner.active.as_ref().is_some_and(|active| {
+            active.request.flow_id() != request.flow_id() && !active.task.inner().is_finished()
+        })
+    {
+        return;
+    }
     if let Some(previous) = inner.active.take() {
         previous.task.abort();
         if previous.request.flow_id() != request.flow_id() && !previous.request.is_done() {
@@ -193,8 +204,9 @@ fn in_room_request(
     (Some(&*content.to) == client.user_id()).then_some((event.sender, event.event_id))
 }
 
-/// Follow a request someone else sent, unless it is already over. The SDK has
-/// none for requests that are too old, such as those in the history we sync.
+/// Follow an incoming request, unless it is already over or another of our
+/// devices answered it. The SDK has none for requests that are too old, such as
+/// those in the history we sync.
 async fn track_incoming(app: AppHandle, client: &Client, sender: &UserId, flow_id: &str) {
     let request = client
         .encryption()
@@ -203,6 +215,7 @@ async fn track_incoming(app: AppHandle, client: &Client, sender: &UserId, flow_i
     if let Some(request) = request
         && !request.is_done()
         && !request.is_cancelled()
+        && !request.is_passive()
     {
         track(app, request).await;
     }
