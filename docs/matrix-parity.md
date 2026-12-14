@@ -120,7 +120,7 @@ their type.
 | Feature | Status | Notes |
 | --- | --- | --- |
 | End-to-end encryption (Olm, Megolm) | ✅ | Provided by the SDK. |
-| Device verification (SAS emoji) | ✅ | Your own sessions, and requests other people send in a chat. Starting a verification of another person is not offered. |
+| Device verification (SAS emoji) | ✅ | Your own sessions, and other people: from their profile or the right-click menu on their name, or when they ask in a chat. |
 | Cross-signing and secret storage | ✅ | Recovery key flow. |
 | Key backup | ✅ | Settings > Key backup: shows recovery and backup state, sets up or unlocks recovery, starts a missing backup, makes a new recovery key, turns recovery off. Restoring old keys on demand and a per-room backup view are not there. |
 | Device list and remote sign-out | ✅ | Settings > Sessions: rename, verify another session, sign out one or all others (asks for the password when the server wants it). OAuth accounts get a link to their provider's account page instead. |

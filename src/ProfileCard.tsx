@@ -102,6 +102,9 @@ export default function ProfileCard(props: {
           <div class="profile-mxid muted small" title="User ID">
             {userId()}
           </div>
+          <Show when={profile()?.verified && userId() !== props.ownUserId}>
+            <span class="session-badge ok">Verified</span>
+          </Show>
           <Show when={presenceOf(userId())}>
             {(p) => (
               <div class="profile-presence small">
@@ -162,7 +165,12 @@ export default function ProfileCard(props: {
           </Show>
 
           <div class="profile-actions context-menu">
-            <For each={userMenuItems({ userId: userId(), roomId: roomId(), name: displayName() }, perms() ?? null)}>
+            <For
+              each={userMenuItems({ userId: userId(), roomId: roomId(), name: displayName() }, perms() ?? null).filter(
+                // Nothing left to verify.
+                (item) => !(profile()?.verified && item !== "separator" && "label" in item && item.label === "Verify"),
+              )}
+            >
               {(item) =>
                 item === "separator" ? (
                   <div class="context-menu-separator" role="separator" />

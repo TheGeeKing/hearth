@@ -2,13 +2,13 @@
 // profile, and (with the right power level) remove them from the room. The
 // same list shows on the profile card and in the right-click menu on a name.
 import { createSignal, Show } from "solid-js";
-import { banUser, kickUser, setUserIgnored, setUserRank, startDm, userPermissions, type UserPermissions } from "./lib/api";
+import { banUser, kickUser, setUserIgnored, setUserRank, startDm, userPermissions, verifyUser, type UserPermissions } from "./lib/api";
 import { copyText, profileLink } from "./lib/share";
 import { requestMention } from "./lib/mentions";
 import { isUserMuted, muteUser } from "./lib/mute";
 import { closeProfile, localpart, notes } from "./lib/people";
 import { openContextMenuAt, type MenuItem } from "./ContextMenu";
-import { BanIcon, BellOffIcon, CopyAtIcon, DoorIcon, EyeOffIcon, MessageIcon, ShareIcon } from "./icons";
+import { BanIcon, BellOffIcon, CopyAtIcon, DoorIcon, EyeOffIcon, MessageIcon, ShareIcon, ShieldIcon } from "./icons";
 import { Modal, useAction } from "./ui";
 
 type Config = { ownUserId: () => string; onOpenRoom: (roomId: string) => void };
@@ -30,6 +30,25 @@ type Moderation = { kind: "kick" | "ban" | "ignore" | "unignore"; subject: Subje
 const [moderation, setModeration] = createSignal<Moderation | null>(null);
 
 export const closeModeration = () => setModeration(null);
+
+// --- Verification ------------------------------------------------------------
+
+const [verifyError, setVerifyError] = createSignal<string | null>(null);
+let asking = false;
+
+/** The verification dialog opens by itself once the request is sent. */
+async function askToVerify(userId: string) {
+  // Sending can take a while (it may create a room): don't send a second one.
+  if (asking) return;
+  asking = true;
+  try {
+    await verifyUser(userId);
+  } catch (e) {
+    setVerifyError(String(e));
+  } finally {
+    asking = false;
+  }
+}
 
 /** The actions of one person, as menu entries. `perms` is null when unknown. */
 export function userMenuItems(
@@ -53,6 +72,17 @@ export function userMenuItems(
         } catch {
           /* the profile card shows DM errors; here there is nowhere to show one */
         }
+      },
+    });
+  }
+  if (!isMe) {
+    items.push({
+      label: "Verify",
+      icon: () => <ShieldIcon size={18} />,
+      onClick: () => {
+        closeProfile();
+        after();
+        askToVerify(userId);
       },
     });
   }
@@ -145,9 +175,24 @@ const COPY = {
   unignore: { title: "Stop ignoring user", verb: "Stop ignoring", busy: "Working…", reason: false },
 };
 
-/** Mount once (in Chat): the confirmation of kick, ban and ignore. */
+/** Mount once (in Chat): the confirmation of kick, ban and ignore, and why a
+ * verification could not be asked for. */
 export function ModerationDialog() {
-  return <Show when={moderation()} keyed>{(m) => <Confirm moderation={m} />}</Show>;
+  return (
+    <>
+      <Show when={moderation()} keyed>{(m) => <Confirm moderation={m} />}</Show>
+      <Show when={verifyError()}>
+        {(message) => (
+          <Modal title="Could not verify" onClose={() => setVerifyError(null)}>
+            <p class="error small">{message()}</p>
+            <div class="modal-actions">
+              <button onClick={() => setVerifyError(null)}>Close</button>
+            </div>
+          </Modal>
+        )}
+      </Show>
+    </>
+  );
 }
 
 function Confirm(props: { moderation: Moderation }) {

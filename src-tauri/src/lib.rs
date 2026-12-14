@@ -167,6 +167,7 @@ pub fn run() {
             media::send_file_bytes,
             crypto::start_encryption,
             crypto::verify_this_device,
+            crypto::verify_user,
             crypto::accept_verification,
             crypto::start_emoji_verification,
             crypto::confirm_verification,
