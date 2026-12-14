@@ -47,7 +47,10 @@ class SyncService : Service() {
     } else {
       startForeground(ID, notification)
     }
-    return START_STICKY
+    // Not restarted if Android kills the process: nothing would load the Rust
+    // side then, and the notification would claim a connection that isn't there.
+    // It starts again when the app is next opened.
+    return START_NOT_STICKY
   }
 
   private companion object {
