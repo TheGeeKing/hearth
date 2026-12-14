@@ -112,7 +112,7 @@ button {
   outline: none;
   transition: background-color 0.15s, color 0.15s;
 }
-button:hover:not(:disabled) { background: var(--hover-strong); }
+@media (hover: hover) { button:hover:not(:disabled) { background: var(--hover-strong); } }
 button:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
 button:disabled { opacity: 0.5; cursor: not-allowed; }
 button.primary,
@@ -120,17 +120,16 @@ button.primary,
   background: var(--accent);
   color: #fff;
 }
-button.primary:hover:not(:disabled),
-.modal-actions button:last-child:not(.link):not(.danger):hover:not(:disabled) { background: var(--accent-hover); }
+@media (hover: hover) { button.primary:hover:not(:disabled), .modal-actions button:last-child:not(.link):not(.danger):hover:not(:disabled) { background: var(--accent-hover); } }
 button.danger { background: var(--danger); color: #fff; }
-button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 80%, black); }
+@media (hover: hover) { button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 80%, black); } }
 button.link {
   background: none;
   min-height: 0;
   padding: 0.2em 0.4em;
   color: var(--text);
 }
-button.link:hover:not(:disabled) { background: none; text-decoration: underline; }
+@media (hover: hover) { button.link:hover:not(:disabled) { background: none; text-decoration: underline; } }
 
 .icon-button {
   display: grid;
@@ -142,7 +141,7 @@ button.link:hover:not(:disabled) { background: none; text-decoration: underline;
   background: none;
   color: var(--text-muted);
 }
-.icon-button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+@media (hover: hover) { .icon-button:hover:not(:disabled) { background: var(--hover); color: var(--text); } }
 .icon { display: block; flex-shrink: 0; }
 
 a { color: var(--link); }
@@ -200,7 +199,7 @@ a { color: var(--link); }
   transition: height 0.15s ease-out;
 }
 .rail-item.unread::before { height: 8px; }
-.rail-item:hover::before { height: 20px; }
+@media (hover: hover) { .rail-item:hover::before { height: 20px; } }
 .rail-item.active::before { height: 40px; }
 .rail-button {
   display: grid;
@@ -214,14 +213,18 @@ a { color: var(--link); }
   color: var(--text);
   transition: border-radius 0.15s ease-out, background-color 0.15s ease-out, color 0.15s ease-out;
 }
-.rail-button:hover:not(:disabled),
 .rail-item.active .rail-button {
   border-radius: 16px;
   background: var(--accent);
   color: #fff;
 }
+@media (hover: hover) { .rail-button:hover:not(:disabled) {
+  border-radius: 16px;
+  background: var(--accent);
+  color: #fff;
+} }
 .rail-button.action { color: var(--success); }
-.rail-button.action:hover:not(:disabled) { background: var(--success); color: #fff; }
+@media (hover: hover) { .rail-button.action:hover:not(:disabled) { background: var(--success); color: #fff; } }
 .rail-badge {
   position: absolute;
   right: 8px;
@@ -346,9 +349,9 @@ a { color: var(--link); }
   font-weight: 500;
 }
 .room-item.channel { height: 34px; gap: 6px; }
-.room-item:hover:not(:disabled) { background: var(--hover); color: var(--text); }
-.room-item.selected,
-.room-item.selected:hover:not(:disabled) { background: var(--selected); color: var(--text-strong); }
+@media (hover: hover) { .room-item:hover:not(:disabled) { background: var(--hover); color: var(--text); } }
+.room-item.selected { background: var(--selected); color: var(--text-strong); }
+@media (hover: hover) { .room-item.selected:hover:not(:disabled) { background: var(--selected); color: var(--text-strong); } }
 .room-item.unread { color: var(--text-strong); font-weight: 600; }
 /* Unread channels get the small pill on the sidebar's left edge. */
 .room-item.unread::before {
@@ -398,7 +401,7 @@ a { color: var(--link); }
   text-align: left;
   font-size: 14px;
 }
-.context-menu button:hover:not(:disabled) { background: var(--accent); color: #fff; }
+@media (hover: hover) { .context-menu button:hover:not(:disabled) { background: var(--accent); color: #fff; } }
 .context-menu button.context-menu-submenu-toggle { display: flex; justify-content: space-between; gap: 8px; }
 .context-menu-submenu { margin: 2px 0 2px 8px; padding-left: 4px; border-left: 2px solid var(--border); }
 .shield-badge { display: inline-flex; margin-left: 6px; vertical-align: middle; color: #d92d20; }
@@ -430,7 +433,7 @@ a { color: var(--link); }
 }
 .context-menu-icon { display: grid; place-items: center; width: 18px; flex-shrink: 0; }
 .context-menu button.context-menu-item.danger { color: var(--danger); }
-.context-menu button.context-menu-item.danger:hover:not(:disabled) { background: var(--danger); color: #fff; }
+@media (hover: hover) { .context-menu button.context-menu-item.danger:hover:not(:disabled) { background: var(--danger); color: #fff; } }
 
 .room-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .channel-icon { display: grid; place-items: center; width: 24px; color: var(--channel); }
@@ -533,7 +536,7 @@ a { color: var(--link); }
   font-size: 13px;
   font-weight: 600;
 }
-.unread-bar-action:hover:not(:disabled) { background: rgb(255 255 255 / 0.28); }
+@media (hover: hover) { .unread-bar-action:hover:not(:disabled) { background: rgb(255 255 255 / 0.28); } }
 
 /* The red "New" line above the first unread message. */
 .unread-divider {
@@ -573,7 +576,7 @@ a { color: var(--link); }
   font-weight: 600;
   box-shadow: var(--shadow);
 }
-.jump-present:hover { background: var(--accent-hover); }
+@media (hover: hover) { .jump-present:hover { background: var(--accent-hover); } }
 
 /* column-reverse: scroll position is anchored to the newest message. */
 .timeline-scroll {
@@ -604,7 +607,7 @@ a { color: var(--link); }
 
 .message { position: relative; padding: 2px 48px 2px 16px; }
 .message.group-start { margin-top: 17px; }
-.message:hover { background: var(--message-hover); }
+@media (hover: hover) { .message:hover { background: var(--message-hover); } }
 .message-row { display: grid; grid-template-columns: 40px minmax(0, 1fr); column-gap: 16px; }
 .message-avatar { width: 40px; height: 40px; font-size: 0.85em; margin-top: 2px; }
 .gutter-time {
@@ -616,7 +619,7 @@ a { color: var(--link); }
   white-space: nowrap;
   visibility: hidden;
 }
-.message:hover .gutter-time { visibility: visible; }
+@media (hover: hover) { .message:hover .gutter-time { visibility: visible; } }
 .message-content { min-width: 0; }
 .message-meta { display: flex; align-items: baseline; gap: 0.5rem; line-height: 1.375rem; }
 .sender { font-weight: 500; font-size: 1rem; color: var(--text-strong); }
@@ -636,7 +639,7 @@ a { color: var(--link); }
   color: var(--text-muted);
 }
 .state-event .user-link { color: var(--link, var(--accent)); font: inherit; }
-.state-event .user-link:hover { text-decoration: underline; }
+@media (hover: hover) { .state-event .user-link:hover { text-decoration: underline; } }
 .date-divider {
   display: flex;
   align-items: center;
@@ -664,8 +667,8 @@ a { color: var(--link); }
   box-shadow: 0 0 0 1px var(--border), 0 4px 8px rgb(0 0 0 / 0.16);
   z-index: 2;
 }
-.message:hover .message-actions,
 .message-actions.open { display: flex; }
+@media (hover: hover) { .message:hover .message-actions { display: flex; } }
 .message-actions button {
   display: grid;
   place-items: center;
@@ -678,10 +681,10 @@ a { color: var(--link); }
   color: var(--text-muted);
   font-size: 1.1rem;
 }
-.message-actions button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+@media (hover: hover) { .message-actions button:hover:not(:disabled) { background: var(--hover); color: var(--text); } }
 .message-actions button.quick-emoji { font-size: 1.1em; }
 .message-actions button.danger { background: none; color: var(--danger); }
-.message-actions button.danger:hover:not(:disabled) { background: var(--hover); }
+@media (hover: hover) { .message-actions button.danger:hover:not(:disabled) { background: var(--hover); } }
 
 .reactions { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 2px; }
 .reaction {
@@ -698,10 +701,10 @@ a { color: var(--link); }
   font-size: 0.93em;
   color: var(--text-muted);
 }
-.reaction:hover:not(:disabled) { background: var(--raised); border-color: var(--hover-strong); }
+@media (hover: hover) { .reaction:hover:not(:disabled) { background: var(--raised); border-color: var(--hover-strong); } }
 .reaction.mine { border-color: var(--accent); background: var(--accent-soft); color: var(--text-strong); }
 .reaction.add-reaction { opacity: 0; }
-.message:hover .reaction.add-reaction { opacity: 1; }
+@media (hover: hover) { .message:hover .reaction.add-reaction { opacity: 1; } }
 
 /* Reply line above the message: a curved spine from the avatar into a preview. */
 .reply-quote {
@@ -737,13 +740,13 @@ a { color: var(--link); }
   box-shadow: none;
   cursor: pointer;
 }
-.reply-jump:hover:not(:disabled) { background: transparent; }
+@media (hover: hover) { .reply-jump:hover:not(:disabled) { background: transparent; } }
 .reply-jump:focus-visible { box-shadow: none; }
 .reply-quote .sender,
 .reply-quote .reply-body { position: relative; }
 .reply-quote .sender { z-index: 1; }
 .reply-quote .reply-body { pointer-events: none; }
-.reply-quote:hover .reply-body { color: var(--text-strong); }
+@media (hover: hover) { .reply-quote:hover .reply-body { color: var(--text-strong); } }
 .message.flash { animation: row-flash 2s ease-out; }
 @keyframes row-flash {
   0%, 40% { background: var(--accent-soft); }
@@ -983,8 +986,8 @@ audio { display: block; margin: 0.2rem 0; }
   background: none;
   color: var(--text-muted);
 }
-.composer .attach:hover:not(:disabled),
 .composer .attach.active { background: none; color: var(--text); }
+@media (hover: hover) { .composer .attach:hover:not(:disabled) { background: none; color: var(--text); } }
 .composer textarea {
   flex: 1;
   resize: none;
@@ -1047,9 +1050,9 @@ audio { display: block; margin: 0.2rem 0; }
   background: rgb(0 0 0 / 0.65);
   color: #fff;
 }
-.staged-remove:hover:not(:disabled) { background: var(--danger); }
+@media (hover: hover) { .staged-remove:hover:not(:disabled) { background: var(--danger); } }
 .staged-add { display: grid; place-items: center; padding: 0; color: var(--text-muted); border: 2px dashed var(--border); background: none; }
-.staged-add:hover:not(:disabled) { color: var(--text); }
+@media (hover: hover) { .staged-add:hover:not(:disabled) { color: var(--text); } }
 
 /* --- Emoji, GIF and sticker pickers ----------------------------------- */
 
@@ -1105,7 +1108,7 @@ audio { display: block; margin: 0.2rem 0; }
   font-size: 1.1em;
   border-radius: 6px;
 }
-.emoji-groups button:hover { background: var(--accent-soft); }
+@media (hover: hover) { .emoji-groups button:hover { background: var(--accent-soft); } }
 .pack-icon { width: 1.4em; height: 1.4em; object-fit: contain; display: block; }
 .emoji-grid-scroll { flex: 1; overflow-y: auto; padding: 0 0.4rem 0.4rem; }
 .emoji-grid-scroll h4 {
@@ -1126,7 +1129,7 @@ audio { display: block; margin: 0.2rem 0; }
   border-radius: 6px;
   font-family: "Noto Color Emoji", "Segoe UI Emoji", "Apple Color Emoji", sans-serif;
 }
-.emoji-cell:hover { background: var(--accent-soft); }
+@media (hover: hover) { .emoji-cell:hover { background: var(--accent-soft); } }
 .picker-footer {
   display: flex;
   justify-content: space-between;
@@ -1161,12 +1164,12 @@ audio { display: block; margin: 0.2rem 0; }
   break-inside: avoid;
 }
 .gif-cell img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.gif-cell:hover:not(:disabled) { outline: 2px solid var(--accent); }
+@media (hover: hover) { .gif-cell:hover:not(:disabled) { outline: 2px solid var(--accent); } }
 .gif-cell.sending { opacity: 0.5; }
 
 .sticker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.5rem, 1fr)); gap: 0.3rem; }
 .sticker-cell { padding: 0.2rem; border: none; background: none; aspect-ratio: 1; border-radius: 8px; }
-.sticker-cell:hover:not(:disabled) { background: var(--accent-soft); }
+@media (hover: hover) { .sticker-cell:hover:not(:disabled) { background: var(--accent-soft); } }
 .sticker-cell img { width: 100%; height: 100%; object-fit: contain; }
 
 .add-reaction { color: var(--text-muted); }
@@ -1229,10 +1232,10 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 /* --- Profile card (ProfileCard.tsx) --- */
 /* Clickable names and avatars: buttons that keep the look of what they wrap. */
 .user-link { padding: 0; min-height: 0; background: none; text-align: left; }
-.user-link:hover:not(:disabled) { background: none; }
-.sender.user-link:hover, h2 > .user-link:hover { text-decoration: underline; }
+@media (hover: hover) { .user-link:hover:not(:disabled) { background: none; } }
+@media (hover: hover) { .sender.user-link:hover, h2 > .user-link:hover { text-decoration: underline; } }
 .avatar.user-link { color: #fff; }
-.avatar.user-link:hover { filter: brightness(1.1); }
+@media (hover: hover) { .avatar.user-link:hover { filter: brightness(1.1); } }
 h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 .profile-backdrop { position: fixed; inset: 0; z-index: 30; }
 .profile-card {
@@ -1282,12 +1285,12 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
   font-weight: 500;
   cursor: pointer;
 }
-.mention-pill:hover { background: var(--accent); color: #fff; }
+@media (hover: hover) { .mention-pill:hover { background: var(--accent); color: #fff; } }
 .message.mentions-me {
   background: rgb(240 178 50 / 0.1);
   box-shadow: inset 2px 0 0 var(--warning);
 }
-.message.mentions-me:hover { background: rgb(240 178 50 / 0.16); }
+@media (hover: hover) { .message.mentions-me:hover { background: rgb(240 178 50 / 0.16); } }
 .mention-popup {
   position: absolute;
   left: 16px;
@@ -1330,17 +1333,17 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 .settings-nav-inner { width: 218px; padding: 60px 6px 60px 20px; box-sizing: border-box; }
 .settings-nav-heading { margin: 6px 10px 8px; font-size: 0.72em; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; color: var(--text-muted); }
 .settings-nav-item { display: block; width: 100%; margin-bottom: 2px; padding: 6px 10px; border: none; border-radius: 4px; background: none; color: var(--text-muted); font: inherit; font-weight: 500; text-align: left; cursor: pointer; }
-.settings-nav-item:hover { background: var(--hover); color: var(--text); }
+@media (hover: hover) { .settings-nav-item:hover { background: var(--hover); color: var(--text); } }
 .settings-nav-item.active { background: var(--selected); color: var(--text-strong); }
 .settings-nav-item.danger { background: none; color: var(--danger); }
-.settings-nav-item.danger:hover:not(:disabled) { background: var(--hover); color: var(--danger); }
+@media (hover: hover) { .settings-nav-item.danger:hover:not(:disabled) { background: var(--hover); color: var(--danger); } }
 .settings-nav-separator { height: 1px; margin: 8px 10px; background: var(--border); }
 .settings-content { flex: 1 1 800px; position: relative; overflow-y: auto; padding-right: 140px; }
 .settings-content-inner { max-width: 740px; padding: 60px 40px 80px; box-sizing: border-box; }
 .settings-page h2 { margin: 0 0 20px; font-size: 1.25em; color: var(--text-strong); }
 .settings-close { position: fixed; top: 60px; right: 40px; display: flex; flex-direction: column; align-items: center; gap: 4px; border: none; background: none; color: var(--text-muted); cursor: pointer; }
 .settings-close-circle { display: grid; place-items: center; width: 36px; height: 36px; border: 2px solid currentColor; border-radius: 50%; }
-.settings-close:hover { color: var(--text-strong); }
+@media (hover: hover) { .settings-close:hover { color: var(--text-strong); } }
 .settings-close-label { font-size: 0.72em; font-weight: 700; }
 .toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; padding: 14px 16px; border-radius: 8px; background: var(--sidebar); cursor: pointer; }
 .toggle-text { display: flex; flex-direction: column; gap: 4px; }
@@ -1369,7 +1372,7 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
   border-radius: 4px;
 }
 .link-preview-title { display: block; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
-.link-preview-title:hover { text-decoration: underline; }
+@media (hover: hover) { .link-preview-title:hover { text-decoration: underline; } }
 .link-preview-desc { margin-top: 0.25rem; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .link-preview-image { display: block; max-width: 100%; max-height: 16rem; margin-top: 0.5rem; border-radius: 4px; }
 .link-preview-close {
@@ -1378,7 +1381,7 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
   display: grid; place-items: center;
   background: none; color: var(--text-muted); border-radius: 4px;
 }
-.link-preview-close:hover:not(:disabled) { background: var(--hover-strong); color: var(--text-strong); }
+@media (hover: hover) { .link-preview-close:hover:not(:disabled) { background: var(--hover-strong); color: var(--text-strong); } }
 .link-preview-close svg { width: 0.875rem; height: 0.875rem; }
 
 /* --- Threads --------------------------------------------------------- */
@@ -1401,7 +1404,7 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
   color: var(--link);
   font-size: 0.9em;
 }
-.thread-chip:hover:not(:disabled) { background: var(--raised); border-color: var(--hover-strong); }
+@media (hover: hover) { .thread-chip:hover:not(:disabled) { background: var(--raised); border-color: var(--hover-strong); } }
 .thread-chip > svg,
 .thread-chip > strong {
   flex-shrink: 0;
@@ -1484,7 +1487,7 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 }
 .code-block-lang { text-transform: uppercase; font-weight: 700; }
 .code-block-copy { font-size: 11px; color: var(--text-muted); cursor: pointer; }
-.code-block-copy:hover { color: var(--text-strong); }
+@media (hover: hover) { .code-block-copy:hover { color: var(--text-strong); } }
 .code-block pre {
   margin: 0;
   padding: 8px;
@@ -1522,7 +1525,7 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
   background: none;
   text-align: left;
 }
-.pinned-jump:hover:not(:disabled) { background: var(--accent-soft); }
+@media (hover: hover) { .pinned-jump:hover:not(:disabled) { background: var(--accent-soft); } }
 .pinned-meta { display: flex; align-items: baseline; gap: 8px; }
 .pinned-body {
   white-space: pre-wrap;
@@ -1580,7 +1583,7 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 .search-controls input[type="search"] { width: 100%; }
 .search-scope { display: flex; align-items: center; gap: 0.4rem; font-size: 12px; cursor: pointer; }
 .search-hit { display: block; width: 100%; padding: 0.5rem 0.75rem; text-align: left; background: none; border: 0; border-bottom: 1px solid rgb(128 128 128 / 0.15); cursor: pointer; color: inherit; font: inherit; }
-.search-hit:hover { background: rgb(128 128 128 / 0.12); }
+@media (hover: hover) { .search-hit:hover { background: rgb(128 128 128 / 0.12); } }
 .search-hit-body { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; white-space: pre-wrap; margin-top: 2px; }
 .search-hit mark { background: rgb(240 178 50 / 0.35); color: inherit; border-radius: 2px; }
 .search-footer { padding: 0.4rem 0.75rem; border-top: 1px solid rgb(128 128 128 / 0.25); }
@@ -1590,7 +1593,7 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 .poll-question { overflow-wrap: anywhere; }
 .poll-answer { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.4rem 0.6rem; text-align: left; overflow: hidden; background: rgb(128 128 128 / 0.1); border: 1px solid transparent; border-radius: 6px; color: inherit; font: inherit; cursor: pointer; }
 .poll-answer:disabled { cursor: default; opacity: 1; }
-.poll-answer:hover:not(:disabled) { border-color: var(--accent); }
+@media (hover: hover) { .poll-answer:hover:not(:disabled) { border-color: var(--accent); } }
 .poll-answer.chosen { border-color: var(--accent); }
 .poll-answer.winner .poll-answer-text { font-weight: 700; }
 .poll-bar { position: absolute; inset: 0 auto 0 0; background: var(--accent-soft, rgb(88 101 242 / 0.3)); transition: width 0.2s; }
@@ -1678,7 +1681,7 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
   background: none;
   text-align: left;
 }
-.member-item:hover:not(:disabled) { background: var(--accent-soft); }
+@media (hover: hover) { .member-item:hover:not(:disabled) { background: var(--accent-soft); } }
 .member-avatar { position: relative; flex: none; width: 32px; height: 32px; }
 .member-text { display: flex; flex-direction: column; min-width: 0; }
 .member-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1911,7 +1914,7 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
     background: var(--accent);
     color: #fff;
   }
-  .send-button:hover:not(:disabled) { background: var(--accent-hover); }
+  @media (hover: hover) { .send-button:hover:not(:disabled) { background: var(--accent-hover); } }
 
   .modal { max-height: calc(100dvh - 1rem); }
   .modal.store { height: calc(100dvh - 1rem); }
@@ -1924,4 +1927,21 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
   .settings-content-inner { padding: 16px 16px 48px; }
   .settings-close { top: 8px; right: 12px; }
   .settings-close-label { display: none; }
+}
+
+/* --- Touch ------------------------------------------------------------ */
+/* Last in the file so the press tint wins over the resting backgrounds. */
+@media (hover: none) {
+  /* The webview's own tap highlight is a square over the whole element. */
+  :root { -webkit-tap-highlight-color: transparent; --press: rgb(128 128 128 / 0.22); }
+  /* A long press on a control shouldn't select its label. */
+  button, label { user-select: none; -webkit-touch-callout: none; }
+  .icon-button { border-radius: 50%; }
+  /* Pressed state instead: a tint that follows the element's own shape. */
+  :root :is(button, .toggle-row, .mention-pill):active:not(:disabled) {
+    /* Some buttons set `background` with more specific selectors. */
+    background-image: linear-gradient(var(--press), var(--press)) !important;
+  }
+  /* No hover to reveal it with. */
+  .reaction.add-reaction { opacity: 1; }
 }
