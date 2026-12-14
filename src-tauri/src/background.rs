@@ -146,6 +146,8 @@ pub async fn start_all(app: AppHandle) {
             Err(e) => tracing::warn!("could not open account {}: {e}", account.user_id),
         }
     }
+    // These accounts weren't open yet when the chat registered for push.
+    crate::push::register_all(&app).await;
 }
 
 /// Recount (and tell the UI) each time the account's rooms change.

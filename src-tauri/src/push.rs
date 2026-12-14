@@ -168,7 +168,9 @@ pub async fn disable_push(app: AppHandle) -> CmdResult<()> {
 }
 
 /// Re-tell the homeservers where to send pings (accounts come and go, the
-/// address can change). Called when the chat starts.
+/// address can change). Called when the chat starts, and again once the
+/// background accounts are open. It talks to every homeserver, so don't make
+/// the UI wait for it.
 pub async fn register_all(app: &AppHandle) {
     #[cfg(target_os = "android")]
     android::register_all(app).await;
