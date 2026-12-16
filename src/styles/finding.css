@@ -56,6 +56,11 @@
 /* The header of a room: its name, a lock, who is in it and its topic, on one line. */
 .timeline-header .header-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .timeline-header .header-title h2 { flex: 0 1 auto; min-width: 0; }
+/* The name of a conversation is a button: cut it like the name of a room. */
+.timeline-header h2 > .user-link { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Where the name, lock and count take the room, a sliver of the topic is only noise. */
+.timeline-header .header-title { container: header-title / inline-size; }
+@container header-title (max-width: 330px) { .header-topic { display: none; } }
 .header-lock { display: grid; place-items: center; flex-shrink: 0; color: var(--text-muted); }
 .header-members, .header-presence {
   display: inline-flex;
