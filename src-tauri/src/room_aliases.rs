@@ -83,11 +83,12 @@ fn build_alias(input: &str, server: &str) -> CmdResult<OwnedRoomAliasId> {
 async fn read(client: &Client, room: &Room) -> CmdResult<RoomAliases> {
     let me = client.user_id().ok_or("Not signed in")?;
     let levels = room.power_levels().await.map_err(err)?;
+    // Not "no address": a server that does not answer says nothing about what is there.
     let mut local: Vec<String> = client
         .send(aliases::v3::Request::new(room.room_id().to_owned()))
         .await
         .map(|r| r.aliases.iter().map(|a| a.to_string()).collect())
-        .unwrap_or_default();
+        .map_err(|e| format!("The addresses could not be read from your homeserver: {e}"))?;
     local.sort();
     let (main, alt) = listed(room).await;
     let mut other: Vec<String> = alt
@@ -204,6 +205,79 @@ pub async fn remove_room_alias(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use matrix_sdk::{
+        ruma::{Int, RoomVersionId, room_id},
+        test_utils::mocks::MatrixMockServer,
+    };
+    use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
+    use serde_json::json;
+    use wiremock::{
+        Mock, ResponseTemplate,
+        matchers::{method, path_regex},
+    };
+
+    async fn answer_aliases(server: &MatrixMockServer, response: ResponseTemplate) {
+        Mock::given(method("GET"))
+            .and(path_regex(r"/rooms/[^/]+/aliases$"))
+            .respond_with(response)
+            .mount(server.server())
+            .await;
+        // The room's own list of addresses, which the server has none of.
+        Mock::given(method("GET"))
+            .and(path_regex(r"/rooms/[^/]+/state/m\.room\.canonical_alias/$"))
+            .respond_with(ResponseTemplate::new(404).set_body_json(json!({
+                "errcode": "M_NOT_FOUND", "error": "no such state"
+            })))
+            .mount(server.server())
+            .await;
+    }
+
+    async fn joined_room(server: &MatrixMockServer, client: &Client) -> Room {
+        let id = room_id!("!r:hs.org");
+        let me = client.user_id().unwrap().to_owned();
+        let f = EventFactory::new().room(id).sender(&me);
+        server
+            .sync_room(
+                client,
+                JoinedRoomBuilder::new(id)
+                    .add_state_event(f.create(&me, RoomVersionId::V11))
+                    .add_state_event(f.member(&me))
+                    .add_state_event(f.power_levels().set_users([(me.clone(), Int::from(100))])),
+            )
+            .await
+    }
+
+    #[tokio::test]
+    async fn an_answer_lists_the_addresses_of_the_room() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let room = joined_room(&server, &client).await;
+        answer_aliases(
+            &server,
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "aliases": ["#b:hs.org", "#a:hs.org"] })),
+        )
+        .await;
+        let found = read(&client, &room).await.unwrap();
+        assert_eq!(found.local, ["#a:hs.org", "#b:hs.org"]);
+    }
+
+    #[tokio::test]
+    async fn a_server_that_refuses_to_answer_is_not_a_room_without_addresses() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let room = joined_room(&server, &client).await;
+        answer_aliases(
+            &server,
+            ResponseTemplate::new(403).set_body_json(json!({
+                "errcode": "M_FORBIDDEN", "error": "You are not allowed to see them"
+            })),
+        )
+        .await;
+        let refused = read(&client, &room).await.err().unwrap();
+        assert!(refused.contains("could not be read"), "{refused}");
+    }
 
     #[test]
     fn builds_addresses() {
