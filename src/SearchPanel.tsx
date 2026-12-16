@@ -10,6 +10,7 @@ import {
 import { userName } from "./lib/people";
 import { formatStamp } from "./lib/format";
 import { CloseIcon, SearchIcon } from "./icons";
+import { openLayers } from "./ui";
 
 /** The body with the matched words marked. */
 function Highlighted(props: { text: string; ranges: [number, number][] }) {
@@ -62,9 +63,9 @@ export default function SearchPanel(props: {
 
   onSettledAsync(async (cleanup) => {
     input.focus();
-    // Ctrl+F opens this panel; pressed again, it goes back to the box.
+    // Ctrl+F opens this panel; pressed again, it goes back to the box. Not from a window over it.
     const onFind = (e: KeyboardEvent) => {
-      if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") input.focus();
+      if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f" && openLayers() === 0) input.focus();
     };
     window.addEventListener("keydown", onFind);
     cleanup(() => window.removeEventListener("keydown", onFind));
