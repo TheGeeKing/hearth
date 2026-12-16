@@ -1,16 +1,32 @@
 //! What each rank may do in a room: the power level a room asks for to send
 //! messages, invite, kick, ban, delete others' messages and change its
 //! details. Ranks themselves are given to people in `membership`.
+//!
+//! A change is made on the event the server has now, touching only what was
+//! asked: our own copy waits for the next sync, so a second change made right
+//! after a first would put the old levels back.
 
 use matrix_sdk::{
     Client, Room,
     room::power_levels::RoomPowerLevelChanges,
-    ruma::{RoomId, events::StateEventType},
+    ruma::{
+        RoomId, UserId,
+        events::{
+            StateEventType,
+            room::power_levels::{
+                RoomPowerLevels, RoomPowerLevelsEventContent, RoomPowerLevelsSource, UserPowerLevel,
+            },
+        },
+    },
 };
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use tauri::State;
 
-use crate::auth::AppState;
+use crate::{
+    auth::AppState,
+    room_settings::{known_state, server_state},
+};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -45,6 +61,8 @@ pub struct Requirements {
     room_avatar: Option<i64>,
     room_topic: Option<i64>,
     other_settings: Option<i64>,
+    /// In a space: add and remove its rooms.
+    space_rooms: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -69,23 +87,37 @@ impl From<RoomPowerLevelChanges> for Requirements {
             room_avatar: c.room_avatar,
             room_topic: c.room_topic,
             other_settings: c.state_default,
+            space_rooms: c.space_child,
         }
     }
 }
 
-impl From<Requirements> for RoomPowerLevelChanges {
-    fn from(r: Requirements) -> Self {
-        Self {
-            events_default: r.send_messages,
-            invite: r.invite,
-            kick: r.kick,
-            ban: r.ban,
-            redact: r.delete_messages,
-            room_name: r.room_name,
-            room_avatar: r.room_avatar,
-            room_topic: r.room_topic,
-            state_default: r.other_settings,
-            ..RoomPowerLevelChanges::new()
+impl Requirements {
+    /// Put the levels that are set in the content of `m.room.power_levels`.
+    fn write(&self, content: &mut Value) {
+        let top = [
+            ("events_default", self.send_messages),
+            ("invite", self.invite),
+            ("kick", self.kick),
+            ("ban", self.ban),
+            ("redact", self.delete_messages),
+            ("state_default", self.other_settings),
+        ];
+        for (key, level) in top {
+            if let Some(level) = level {
+                content[key] = json!(level);
+            }
+        }
+        let events = [
+            ("m.room.name", self.room_name),
+            ("m.room.avatar", self.room_avatar),
+            ("m.room.topic", self.room_topic),
+            ("m.space.child", self.space_rooms),
+        ];
+        for (event, level) in events {
+            if let Some(level) = level {
+                content["events"][event] = json!(level);
+            }
         }
     }
 }
@@ -106,6 +138,7 @@ fn check(r: &Requirements) -> CmdResult<()> {
         r.room_avatar,
         r.room_topic,
         r.other_settings,
+        r.space_rooms,
     ];
     if all.into_iter().flatten().all(valid) {
         Ok(())
@@ -114,19 +147,60 @@ fn check(r: &Requirements) -> CmdResult<()> {
     }
 }
 
-async fn read(client: &Client, room: &Room) -> CmdResult<RoomPermissions> {
-    let me = client.user_id().ok_or("Not signed in")?;
-    let levels = room.power_levels().await.map_err(err)?;
-    let can_edit = levels.user_can_send_state(me, StateEventType::RoomPowerLevels);
-    let my_level = match levels.for_user(me) {
-        matrix_sdk::ruma::events::room::power_levels::UserPowerLevel::Int(n) => Some(i64::from(n)),
+const POWER_LEVELS: StateEventType = StateEventType::RoomPowerLevels;
+
+/// What the content of `m.room.power_levels` means in this room.
+fn levels_of(room: &Room, content: Value) -> CmdResult<RoomPowerLevels> {
+    let content: RoomPowerLevelsEventContent = serde_json::from_value(content).map_err(err)?;
+    let rules = room.clone_info().room_version_rules_or_default();
+    Ok(RoomPowerLevels::new(
+        RoomPowerLevelsSource::from(content),
+        &rules.authorization,
+        room.creators().unwrap_or_default(),
+    ))
+}
+
+/// To show them.
+async fn read_levels(room: &Room) -> CmdResult<RoomPowerLevels> {
+    match known_state(room, POWER_LEVELS).await? {
+        Some(content) => levels_of(room, content),
+        None => room.power_levels().await.map_err(err),
+    }
+}
+
+/// Change the event the server has, and return what it then says.
+async fn change_levels(
+    room: &Room,
+    change: impl FnOnce(&mut Value, &RoomPowerLevels) -> CmdResult<()>,
+) -> CmdResult<RoomPowerLevels> {
+    let current = server_state(room, POWER_LEVELS)
+        .await?
+        // Writing one from scratch could take everybody's rank away.
+        .ok_or("This room has no permissions to change")?;
+    let levels = levels_of(room, current.clone())?;
+    let mut content = current.clone();
+    change(&mut content, &levels)?;
+    if content != current {
+        room.send_state_event_raw("m.room.power_levels", "", content.clone())
+            .await
+            .map_err(|e| format!("Could not change permissions: {e}"))?;
+    }
+    levels_of(room, content)
+}
+
+fn level_number(level: UserPowerLevel) -> Option<i64> {
+    match level {
+        UserPowerLevel::Int(n) => Some(i64::from(n)),
         _ => None,
-    };
-    Ok(RoomPermissions {
+    }
+}
+
+fn describe(me: &UserId, levels: RoomPowerLevels) -> RoomPermissions {
+    RoomPermissions {
+        can_edit: levels.user_can_send_state(me, POWER_LEVELS),
+        my_level: level_number(levels.for_user(me)),
         requirements: RoomPowerLevelChanges::from(levels).into(),
-        can_edit,
-        my_level,
-    })
+    }
 }
 
 #[tauri::command]
@@ -136,7 +210,7 @@ pub async fn room_requirements(
 ) -> CmdResult<RoomPermissions> {
     let client = current_client(&auth).await?;
     let room = get_room(&client, &room_id)?;
-    read(&client, &room).await
+    Ok(describe(room.own_user_id(), read_levels(&room).await?))
 }
 
 /// Change the listed requirements; fields left out are left alone.
@@ -149,26 +223,109 @@ pub async fn update_room_permissions(
     check(&change)?;
     let client = current_client(&auth).await?;
     let room = get_room(&client, &room_id)?;
-    room.apply_power_level_changes(change.into())
-        .await
-        .map_err(|e| format!("Could not change permissions: {e}"))?;
-    read(&client, &room).await
+    let levels = change_levels(&room, |content, _| {
+        change.write(content);
+        Ok(())
+    })
+    .await?;
+    Ok(describe(room.own_user_id(), levels))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    use matrix_sdk::{
+        ruma::{RoomVersionId, event_id, room_id},
+        test_utils::mocks::MatrixMockServer,
+    };
+    use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
+
     #[test]
-    fn requirements_round_trip_through_sdk_changes() {
-        let r = Requirements {
-            send_messages: Some(0),
-            kick: Some(50),
-            other_settings: Some(100),
+    fn a_change_touches_only_what_was_asked() {
+        let before = json!({
+            "ban": 100, "users": { "@a:x": 100 }, "events": { "m.room.encryption": 100 },
+            "notifications": { "room": 20 }, "org.example": true,
+        });
+        let mut content = before.clone();
+        Requirements {
+            kick: Some(0),
+            room_topic: Some(50),
+            space_rooms: Some(100),
             ..Default::default()
-        };
-        let back = Requirements::from(RoomPowerLevelChanges::from(r.clone()));
-        assert_eq!(back, r);
+        }
+        .write(&mut content);
+        let mut expected = before;
+        expected["kick"] = json!(0);
+        expected["events"]["m.room.topic"] = json!(50);
+        expected["events"]["m.space.child"] = json!(100);
+        assert_eq!(content, expected);
+    }
+
+    /// A room whose server has `levels`, but where nothing was synced since it
+    /// was created: like right after a change.
+    async fn room_with(
+        server: &MatrixMockServer,
+        version: RoomVersionId,
+        levels: impl FnOnce(&UserId) -> Value,
+    ) -> Room {
+        let client = server.client_builder().build().await;
+        let me = client.user_id().unwrap().to_owned();
+        let id = room_id!("!r:hs.org");
+        let f = EventFactory::new().room(id).sender(&me);
+        let room = server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(id)
+                    .add_state_event(f.create(&me, version))
+                    .add_state_event(f.power_levels()),
+            )
+            .await;
+        server
+            .mock_get_room_state_event(&POWER_LEVELS, "")
+            .ok_json(levels(&me))
+            .mount()
+            .await;
+        server
+            .mock_room_send_state()
+            .ok(event_id!("$e"))
+            .mount()
+            .await;
+        room
+    }
+
+    async fn last_sent(server: &MatrixMockServer) -> Option<Value> {
+        let requests = server.server().received_requests().await.unwrap();
+        requests
+            .iter()
+            .rfind(|r| r.method.as_str() == "PUT")
+            .map(|r| serde_json::from_slice(&r.body).unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_change_starts_from_what_the_server_has() {
+        let server = MatrixMockServer::new().await;
+        let room = room_with(
+            &server,
+            RoomVersionId::V10,
+            |me| json!({ "ban": 100, "users": { me.as_str(): 100 } }),
+        )
+        .await;
+        let levels = change_levels(&room, |content, _| {
+            let kick = Requirements {
+                kick: Some(0),
+                ..Default::default()
+            };
+            kick.write(content);
+            Ok(())
+        })
+        .await
+        .unwrap();
+        let sent = last_sent(&server).await.unwrap();
+        // The local copy still says 50.
+        assert_eq!((&sent["ban"], &sent["kick"]), (&json!(100), &json!(0)));
+        assert_eq!(i64::from(levels.ban), 100);
+        assert_eq!(i64::from(levels.kick), 0);
     }
 
     #[test]

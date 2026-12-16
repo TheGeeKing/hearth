@@ -4,15 +4,18 @@ use matrix_sdk::{
     Client, Room,
     ruma::{
         RoomId,
+        api::{client::state::get_state_event_for_key, error::ErrorKind},
         events::{
             StateEventType,
             room::{history_visibility::HistoryVisibility, join_rules::JoinRule},
         },
     },
 };
+use matrix_sdk_base::deserialized_responses::RawAnySyncOrStrippedState;
 use mime::Mime;
 use percent_encoding::percent_decode_str;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tauri::{State, ipc::InvokeBody};
 
 use crate::auth::AppState;
@@ -40,6 +43,39 @@ fn get_room(client: &Client, room_id: &str) -> CmdResult<Room> {
 
 /// Largest room picture we upload.
 const MAX_AVATAR_BYTES: usize = 10 * 1024 * 1024;
+
+/// The content of a state event as the server has it now, or `None` when the
+/// room has no such event. What we keep locally can be older: our own last
+/// change only gets there with the next sync.
+pub async fn server_state(room: &Room, event: StateEventType) -> CmdResult<Option<Value>> {
+    let request =
+        get_state_event_for_key::v3::Request::new(room.room_id().to_owned(), event, String::new());
+    match room.client().send(request).await {
+        Ok(response) => serde_json::from_str(response.event_or_content.get())
+            .map(Some)
+            .map_err(err),
+        Err(e) if e.client_api_error_kind() == Some(&ErrorKind::NotFound) => Ok(None),
+        Err(e) => Err(err(e)),
+    }
+}
+
+/// The same, or what we know locally when the server doesn't answer. To show
+/// it, never to base a change on it.
+pub async fn known_state(room: &Room, event: StateEventType) -> CmdResult<Option<Value>> {
+    match server_state(room, event.clone()).await {
+        Ok(content) => Ok(content),
+        Err(e) => {
+            tracing::debug!("reading {event} from the server: {e}");
+            let raw = room.get_state_event(event, "").await.map_err(err)?;
+            match raw {
+                Some(RawAnySyncOrStrippedState::Sync(raw)) => raw.get_field("content"),
+                Some(RawAnySyncOrStrippedState::Stripped(raw)) => raw.get_field("content"),
+                None => Ok(None),
+            }
+            .map_err(err)
+        }
+    }
+}
 
 /// Who can join, as the settings dialog offers it.
 fn join_rule_name(rule: Option<&JoinRule>) -> &'static str {
