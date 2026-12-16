@@ -20,10 +20,16 @@ use matrix_sdk::{
     Client, Room, RoomState,
     deserialized_responses::RawAnySyncOrStrippedTimelineEvent,
     ruma::{
-        RoomId, UserId,
+        OwnedUserId, RoomId, UserId,
         events::{
-            AnyStrippedStateEvent, AnySyncMessageLikeEvent, AnySyncTimelineEvent,
-            SyncMessageLikeEvent, room::message::MessageType,
+            AnyStrippedStateEvent, AnySyncMessageLikeEvent, AnySyncStateEvent,
+            AnySyncTimelineEvent, SyncMessageLikeEvent, SyncStateEvent,
+            poll::unstable_start::UnstablePollStartEventContent,
+            room::{
+                member::MembershipState,
+                message::{MessageType, Relation},
+            },
+            rtc::notification::NotificationType,
         },
     },
     sync::Notification,
@@ -170,10 +176,10 @@ async fn handle(
     if !settings.notifications {
         return;
     }
-    let me = client
-        .user_id()
-        .map(|id| id.to_string())
-        .unwrap_or_default();
+    let Some(me_id) = client.user_id() else {
+        return;
+    };
+    let me = me_id.to_string();
     let mutes = settings.mutes_of(&me);
     if is_muted(&client, room.room_id(), &mutes.active_rooms()).await {
         return;
@@ -187,9 +193,13 @@ async fn handle(
         return;
     }
 
-    let Some((mut title, body)) = describe(&app, &me, &notification, &room, &mutes.users).await
+    let Some((mut title, text)) =
+        describe(&app, me_id, &notification, &room, &client, &mutes.users).await
     else {
         return;
+    };
+    let body = match text {
+        Text::Content(text) | Text::Notice(text) => text,
     };
     // With several accounts, say which one it is for.
     if session::load_index().is_ok_and(|i| i.accounts.len() > 1) {
@@ -247,44 +257,208 @@ fn window_is_focused(app: &AppHandle) -> bool {
         .is_some_and(|w| w.is_focused().unwrap_or(false) && w.is_visible().unwrap_or(false))
 }
 
-/// Toast title and text for an event, or `None` for kinds we don't announce.
+/// What a pop-up says about an event.
+#[derive(Debug, PartialEq, Eq)]
+enum Text {
+    /// Part of what someone wrote or sent: a message, a poll question, a reaction.
+    Content(String),
+    /// What happened, saying nothing of the content: a call, a request to join.
+    Notice(String),
+}
+
+/// What `event_text` needs to know that the event itself doesn't say.
+struct Facts<'a> {
+    me: &'a UserId,
+    /// A room with one other person.
+    direct: bool,
+    /// We may let people in, so a request to join is ours to answer.
+    can_answer_knocks: bool,
+    /// The message a reaction is on is ours.
+    reacted_to_own: bool,
+}
+
+/// Toast title and text for an event, or `None` for kinds we don't announce, our
+/// own events, and edits (the message already announced itself).
+fn event_text(event: &AnySyncTimelineEvent, facts: &Facts) -> Option<Text> {
+    if event.sender() == facts.me {
+        return None;
+    }
+    let content = |text: String| Some(Text::Content(text));
+    match event {
+        AnySyncTimelineEvent::MessageLike(event) => match event {
+            AnySyncMessageLikeEvent::RoomMessage(SyncMessageLikeEvent::Original(e)) => {
+                if matches!(e.content.relates_to, Some(Relation::Replacement(_))) {
+                    return None;
+                }
+                content(message_text(&e.content.msgtype))
+            }
+            AnySyncMessageLikeEvent::RoomEncrypted(SyncMessageLikeEvent::Original(_)) => {
+                content("Sent an encrypted message".to_owned())
+            }
+            AnySyncMessageLikeEvent::Sticker(SyncMessageLikeEvent::Original(_)) => {
+                content("Sent a sticker".to_owned())
+            }
+            AnySyncMessageLikeEvent::PollStart(SyncMessageLikeEvent::Original(e)) => {
+                if matches!(e.content.relates_to, Some(Relation::Replacement(_))) {
+                    return None;
+                }
+                let question = e
+                    .content
+                    .poll
+                    .question
+                    .text
+                    .find_plain()
+                    .unwrap_or_default();
+                content(poll_text(question))
+            }
+            AnySyncMessageLikeEvent::UnstablePollStart(SyncMessageLikeEvent::Original(e)) => {
+                // A replacement is an edit.
+                let UnstablePollStartEventContent::New(new) = &e.content else {
+                    return None;
+                };
+                content(poll_text(&new.poll_start.question.text))
+            }
+            AnySyncMessageLikeEvent::Reaction(SyncMessageLikeEvent::Original(e)) => {
+                facts.reacted_to_own.then(|| {
+                    Text::Content(format!(
+                        "Reacted with {}",
+                        truncate(&e.content.relates_to.key)
+                    ))
+                })
+            }
+            AnySyncMessageLikeEvent::CallInvite(SyncMessageLikeEvent::Original(_)) => {
+                Some(Text::Notice(call_text(facts.direct)))
+            }
+            AnySyncMessageLikeEvent::RtcNotification(SyncMessageLikeEvent::Original(e)) => {
+                // Only a ring: the other kind is a quiet heads-up.
+                (e.content.notification_type == NotificationType::Ring)
+                    .then(|| Text::Notice(call_text(facts.direct)))
+            }
+            _ => None,
+        },
+        AnySyncTimelineEvent::State(AnySyncStateEvent::RoomMember(SyncStateEvent::Original(e))) => {
+            (e.content.membership == MembershipState::Knock && facts.can_answer_knocks)
+                .then(|| Text::Notice("Asks to join".to_owned()))
+        }
+        AnySyncTimelineEvent::State(_) => None,
+    }
+}
+
+fn call_text(direct: bool) -> String {
+    if direct {
+        "Is calling you"
+    } else {
+        "Started a call"
+    }
+    .to_owned()
+}
+
+fn poll_text(question: &str) -> String {
+    format!("Started a poll: {}", truncate(question))
+}
+
+/// The line of an invitation: a space, a chat with one person, or a room.
+fn invite_text(inviter: &str, room: &str, is_space: bool, direct: bool) -> String {
+    if direct {
+        format!("{inviter} wants to chat with you")
+    } else if is_space {
+        format!("{inviter} invited you to the space {room}")
+    } else {
+        format!("{inviter} invited you to {room}")
+    }
+}
+
+/// Toast title and text for a notification, or `None` when it should stay quiet.
 async fn describe(
     app: &AppHandle,
-    me: &str,
+    me: &UserId,
     notification: &Notification,
     room: &Room,
+    client: &Client,
     muted_users: &BTreeSet<String>,
-) -> Option<(String, String)> {
+) -> Option<(String, Text)> {
+    let me_text = me.as_str();
     match &notification.event {
         RawAnySyncOrStrippedTimelineEvent::Sync(raw) => {
-            let AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
-                SyncMessageLikeEvent::Original(event),
-            )) = raw.deserialize().ok()?
-            else {
-                return None;
-            };
-            if muted_users.contains(event.sender.as_str()) {
+            let event = raw.deserialize().ok()?;
+            let sender = event.sender();
+            if is_silenced(sender, me, muted_users) || client.is_user_ignored(sender).await {
                 return None;
             }
-            let sender = display_name(app, me, room, &event.sender).await;
-            let title = if room.direct_targets_length() > 0 {
-                sender
-            } else {
-                format!("{sender} in {}", room_name(room).await)
+            let facts = Facts {
+                me,
+                direct: room.direct_targets_length() > 0,
+                can_answer_knocks: can_answer_knocks(&event, room, me).await,
+                reacted_to_own: reacted_to_own(&event, room, me).await,
             };
-            Some((title, message_text(&event.content.msgtype)))
+            let text = event_text(&event, &facts)?;
+            let name = display_name(app, me_text, room, sender).await;
+            let title = if facts.direct {
+                name
+            } else {
+                format!("{name} in {}", room_name(room).await)
+            };
+            Some((title, text))
         }
         RawAnySyncOrStrippedTimelineEvent::Stripped(raw) => {
             // An invite: the stripped member event for us.
             let AnyStrippedStateEvent::RoomMember(event) = raw.deserialize().ok()? else {
                 return None;
             };
-            let inviter = display_name(app, me, room, &event.sender).await;
-            Some((
-                "New invitation".to_owned(),
-                format!("{inviter} invited you to {}", room_name(room).await),
-            ))
+            if event.state_key != me || event.content.membership != MembershipState::Invite {
+                return None;
+            }
+            if is_silenced(&event.sender, me, muted_users)
+                || client.is_user_ignored(&event.sender).await
+            {
+                return None;
+            }
+            let inviter = display_name(app, me_text, room, &event.sender).await;
+            let direct =
+                event.content.is_direct == Some(true) || room.is_direct().await.unwrap_or(false);
+            let text = invite_text(&inviter, &room_name(room).await, room.is_space(), direct);
+            Some(("New invitation".to_owned(), Text::Notice(text)))
         }
+    }
+}
+
+/// We never notify for ourselves, nor for people muted from the app.
+fn is_silenced(sender: &UserId, me: &UserId, muted_users: &BTreeSet<String>) -> bool {
+    sender == me || muted_users.contains(sender.as_str())
+}
+
+/// A request to join a room where we may let people in.
+async fn can_answer_knocks(event: &AnySyncTimelineEvent, room: &Room, me: &UserId) -> bool {
+    let AnySyncTimelineEvent::State(AnySyncStateEvent::RoomMember(SyncStateEvent::Original(e))) =
+        event
+    else {
+        return false;
+    };
+    if e.content.membership != MembershipState::Knock {
+        return false;
+    }
+    room.power_levels()
+        .await
+        .is_ok_and(|levels| levels.user_can_invite(me))
+}
+
+/// Is this a reaction to a message of ours? Looks the message up, but not for long.
+async fn reacted_to_own(event: &AnySyncTimelineEvent, room: &Room, me: &UserId) -> bool {
+    let AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::Reaction(
+        SyncMessageLikeEvent::Original(e),
+    )) = event
+    else {
+        return false;
+    };
+    let lookup = room.load_or_fetch_event(&e.content.relates_to.event_id, None);
+    match tokio::time::timeout(Duration::from_secs(3), lookup).await {
+        Ok(Ok(target)) => target
+            .raw()
+            .get_field::<OwnedUserId>("sender")
+            .ok()
+            .flatten()
+            .is_some_and(|sender| sender == me),
+        _ => false,
     }
 }
 
@@ -396,6 +570,320 @@ mod tests {
         assert!(is_listed(RoomState::Knocked));
         assert!(!is_listed(RoomState::Left));
         assert!(!is_listed(RoomState::Banned));
+    }
+
+    const ME: &str = "@me:hs.org";
+    const MAYA: &str = "@maya:hs.org";
+
+    fn sync_event(kind: &str, sender: &str, content: Value) -> Value {
+        serde_json::json!({
+            "type": kind,
+            "event_id": "$e1",
+            "sender": sender,
+            "origin_server_ts": 1_000,
+            "content": content,
+        })
+    }
+
+    fn member_event(sender: &str, membership: &str) -> Value {
+        let mut event = sync_event(
+            "m.room.member",
+            sender,
+            serde_json::json!({ "membership": membership }),
+        );
+        event["state_key"] = sender.into();
+        event
+    }
+
+    fn parse(event: &Value) -> AnySyncTimelineEvent {
+        serde_json::from_value(event.clone()).unwrap()
+    }
+
+    fn text(event: &Value, change: impl FnOnce(&mut Facts)) -> Option<Text> {
+        let me = UserId::parse(ME).unwrap();
+        let mut facts = Facts {
+            me: &me,
+            direct: false,
+            can_answer_knocks: false,
+            reacted_to_own: false,
+        };
+        change(&mut facts);
+        event_text(&parse(event), &facts)
+    }
+
+    fn said(event: &Value) -> Option<Text> {
+        text(event, |_| {})
+    }
+
+    fn content(s: &str) -> Option<Text> {
+        Some(Text::Content(s.to_owned()))
+    }
+
+    fn notice(s: &str) -> Option<Text> {
+        Some(Text::Notice(s.to_owned()))
+    }
+
+    fn message(body: Value) -> Value {
+        sync_event("m.room.message", MAYA, body)
+    }
+
+    fn sticker(sender: &str) -> Value {
+        let body = serde_json::json!({ "body": "x", "url": "mxc://x/y", "info": {} });
+        sync_event("m.sticker", sender, body)
+    }
+
+    fn reaction() -> Value {
+        sync_event(
+            "m.reaction",
+            MAYA,
+            serde_json::json!({
+                "m.relates_to": { "rel_type": "m.annotation", "event_id": "$mine", "key": "👍" }
+            }),
+        )
+    }
+
+    #[test]
+    fn a_message_reads_as_it_always_did() {
+        let plain = message(serde_json::json!({ "msgtype": "m.text", "body": "hello" }));
+        assert_eq!(said(&plain), content("hello"));
+        let image = message(
+            serde_json::json!({ "msgtype": "m.image", "body": "a.png", "url": "mxc://x/y" }),
+        );
+        assert_eq!(said(&image), content("Sent an image"));
+        let file = message(
+            serde_json::json!({ "msgtype": "m.file", "body": "plan.pdf", "url": "mxc://x/y" }),
+        );
+        assert_eq!(said(&file), content("Sent a file: plan.pdf"));
+    }
+
+    #[test]
+    fn a_reply_or_a_mention_reads_as_the_message() {
+        let reply = message(serde_json::json!({
+            "msgtype": "m.text",
+            "body": "> <@me:hs.org> hi\n\nyes",
+            "m.relates_to": { "m.in_reply_to": { "event_id": "$mine" } },
+            "m.mentions": { "user_ids": [ME] },
+        }));
+        assert!(said(&reply).is_some());
+    }
+
+    #[test]
+    fn an_edit_does_not_notify_again() {
+        let edit = message(serde_json::json!({
+            "msgtype": "m.text",
+            "body": "* fixed",
+            "m.new_content": { "msgtype": "m.text", "body": "fixed" },
+            "m.relates_to": { "rel_type": "m.replace", "event_id": "$old" },
+        }));
+        assert_eq!(said(&edit), None);
+    }
+
+    #[test]
+    fn what_cannot_be_decrypted_says_so() {
+        let encrypted = sync_event(
+            "m.room.encrypted",
+            MAYA,
+            serde_json::json!({
+                "algorithm": "m.megolm.v1.aes-sha2",
+                "ciphertext": "abc",
+                "sender_key": "k",
+                "device_id": "D",
+                "session_id": "s",
+            }),
+        );
+        assert_eq!(said(&encrypted), content("Sent an encrypted message"));
+    }
+
+    #[test]
+    fn a_sticker_says_so() {
+        assert_eq!(said(&sticker(MAYA)), content("Sent a sticker"));
+    }
+
+    #[test]
+    fn a_poll_gives_its_question_stable_or_not() {
+        let stable = sync_event(
+            "m.poll.start",
+            MAYA,
+            serde_json::json!({
+                "m.poll": {
+                    "question": { "m.text": [{ "mimetype": "text/plain", "body": "Lunch?" }] },
+                    "kind": "m.disclosed",
+                    "max_selections": 1,
+                    "answers": [
+                        { "m.id": "a", "m.text": [{ "mimetype": "text/plain", "body": "Soup" }] },
+                    ],
+                },
+                "m.text": [{ "mimetype": "text/plain", "body": "Lunch?" }],
+            }),
+        );
+        assert_eq!(said(&stable), content("Started a poll: Lunch?"));
+        let unstable = sync_event(
+            "org.matrix.msc3381.poll.start",
+            MAYA,
+            serde_json::json!({
+                "org.matrix.msc3381.poll.start": {
+                    "question": { "org.matrix.msc1767.text": "Tea?" },
+                    "kind": "org.matrix.msc3381.poll.disclosed",
+                    "max_selections": 1,
+                    "answers": [
+                        { "id": "a", "org.matrix.msc1767.text": "Green" },
+                    ],
+                },
+                "org.matrix.msc1767.text": "Tea?",
+            }),
+        );
+        assert_eq!(said(&unstable), content("Started a poll: Tea?"));
+    }
+
+    #[test]
+    fn a_reaction_notifies_only_on_our_own_message() {
+        let own = text(&reaction(), |f| f.reacted_to_own = true);
+        assert_eq!(own, content("Reacted with 👍"));
+        assert_eq!(said(&reaction()), None);
+    }
+
+    #[test]
+    fn a_call_is_told_apart_in_a_chat_with_one_person() {
+        let invite = sync_event(
+            "m.call.invite",
+            MAYA,
+            serde_json::json!({
+                "call_id": "c",
+                "lifetime": 60_000,
+                "version": "1",
+                "offer": { "type": "offer", "sdp": "" },
+            }),
+        );
+        assert_eq!(text(&invite, |f| f.direct = true), notice("Is calling you"));
+        assert_eq!(said(&invite), notice("Started a call"));
+        let ring = |kind: &str| {
+            sync_event(
+                "m.rtc.notification",
+                MAYA,
+                serde_json::json!({
+                    "sender_ts": 1_000,
+                    "lifetime": 30_000,
+                    "notification_type": kind,
+                }),
+            )
+        };
+        assert_eq!(
+            text(&ring("ring"), |f| f.direct = true),
+            notice("Is calling you")
+        );
+        assert_eq!(said(&ring("ring")), notice("Started a call"));
+        // A quiet heads-up is not a ring.
+        assert_eq!(said(&ring("notification")), None);
+    }
+
+    #[test]
+    fn a_request_to_join_notifies_only_those_who_may_answer() {
+        let knock = member_event(MAYA, "knock");
+        assert_eq!(
+            text(&knock, |f| f.can_answer_knocks = true),
+            notice("Asks to join")
+        );
+        assert_eq!(said(&knock), None);
+        // Other changes of membership are not announced.
+        for membership in ["join", "leave", "invite"] {
+            let event = member_event(MAYA, membership);
+            assert_eq!(text(&event, |f| f.can_answer_knocks = true), None);
+        }
+    }
+
+    #[test]
+    fn our_own_events_never_notify() {
+        let own = sync_event(
+            "m.room.message",
+            ME,
+            serde_json::json!({ "msgtype": "m.text", "body": "me" }),
+        );
+        assert_eq!(said(&own), None);
+        assert_eq!(said(&sticker(ME)), None);
+        let own_knock = member_event(ME, "knock");
+        assert_eq!(text(&own_knock, |f| f.can_answer_knocks = true), None);
+    }
+
+    #[test]
+    fn our_own_and_muted_people_are_silenced() {
+        let me = UserId::parse(ME).unwrap();
+        let maya = UserId::parse(MAYA).unwrap();
+        let muted = BTreeSet::from([MAYA.to_owned()]);
+        assert!(is_silenced(&me, &me, &BTreeSet::new()));
+        assert!(is_silenced(&maya, &me, &muted));
+        assert!(!is_silenced(&maya, &me, &BTreeSet::new()));
+    }
+
+    #[test]
+    fn a_redacted_event_is_not_announced() {
+        let mut redacted = sync_event("m.room.message", MAYA, serde_json::json!({}));
+        redacted["unsigned"] = serde_json::json!({
+            "redacted_because": {
+                "type": "m.room.redaction",
+                "event_id": "$r",
+                "sender": MAYA,
+                "origin_server_ts": 2_000,
+                "content": {},
+                "redacts": "$e1",
+            },
+        });
+        assert_eq!(said(&redacted), None);
+    }
+
+    #[test]
+    fn an_invitation_names_what_we_are_invited_to() {
+        assert_eq!(
+            invite_text("Maya", "Garden", false, false),
+            "Maya invited you to Garden"
+        );
+        assert_eq!(
+            invite_text("Maya", "Garden Club", true, false),
+            "Maya invited you to the space Garden Club"
+        );
+        assert_eq!(
+            invite_text("Maya", "Maya", false, true),
+            "Maya wants to chat with you"
+        );
+    }
+
+    /// With the server's default rules, only some kinds reach the handler at
+    /// all: `should_notify` is the SDK's call, not ours.
+    #[tokio::test]
+    async fn only_some_kinds_reach_the_handler_with_the_default_rules() {
+        use matrix_sdk::ruma::{
+            push::{PushConditionRoomCtx, Ruleset},
+            room_id,
+            serde::Raw,
+            uint,
+        };
+        let me = UserId::parse(ME).unwrap();
+        let rules = Ruleset::server_default(&me);
+        let context = PushConditionRoomCtx::new(
+            room_id!("!r:hs.org").to_owned(),
+            uint!(3),
+            me.clone(),
+            "me".to_owned(),
+        );
+        let reaches = async |event: Value| {
+            let raw: Raw<AnySyncTimelineEvent> = serde_json::from_value(event).unwrap();
+            let actions = rules.get_actions(&raw, &context).await;
+            actions.iter().any(|a| a.should_notify())
+        };
+        let encrypted = sync_event(
+            "m.room.encrypted",
+            MAYA,
+            serde_json::json!({ "algorithm": "m.megolm.v1.aes-sha2" }),
+        );
+        assert!(reaches(encrypted).await);
+        let hello = message(serde_json::json!({ "msgtype": "m.text", "body": "hi" }));
+        assert!(reaches(hello).await);
+        let call = sync_event("m.call.invite", MAYA, serde_json::json!({}));
+        assert!(reaches(call).await);
+        // Off by default (the reaction rule is one the settings page turns on).
+        assert!(!reaches(reaction()).await);
+        // No default rule asks for these: only rules added elsewhere can.
+        assert!(!reaches(member_event(MAYA, "knock")).await);
+        assert!(!reaches(sticker(MAYA)).await);
     }
 
     #[test]
