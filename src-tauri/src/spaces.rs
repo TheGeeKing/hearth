@@ -439,21 +439,64 @@ fn space_request(
     Ok(request)
 }
 
-/// Create a space. Its picture is set after, like a room's.
+/// A space whose list of rooms we may change, to put something new in.
+async fn space_to_change(client: &Client, id: &str) -> CmdResult<Room> {
+    let space = get_room(client, id).map_err(|_| "That space is not in your list")?;
+    let me = client.user_id().ok_or("Not signed in")?;
+    if !space
+        .power_levels_or_default()
+        .await
+        .user_can_send_state(me, StateEventType::SpaceChild)
+    {
+        return Err("You can't add rooms to that space".into());
+    }
+    Ok(space)
+}
+
+/// Put what was just created in its space; failing is a warning, not an error:
+/// it exists, and creating it again would make two.
+async fn list_created(
+    client: &Client,
+    parent: Option<Room>,
+    room: &Room,
+    what: &str,
+) -> CreatedRoom {
+    let mut created = CreatedRoom {
+        room_id: room.room_id().to_string(),
+        warning: None,
+    };
+    if let Some(parent) = parent
+        && let Err(e) = list_new_room(client, &parent, room).await
+    {
+        tracing::warn!("could not add the new {what} to its space: {e}");
+        created.warning = Some(format!(
+            "The {what} was created, but it could not be added to the space: {e}"
+        ));
+    }
+    created
+}
+
+/// Create a space, inside another one if `parent_id` is given. Its picture is
+/// set after, like a room's.
 #[tauri::command]
 pub async fn create_space(
     auth: State<'_, AppState>,
     name: String,
     topic: Option<String>,
     public: bool,
-) -> CmdResult<String> {
+    parent_id: Option<String>,
+) -> CmdResult<CreatedRoom> {
     let client = current_client(&auth).await?;
     let request = space_request(&name, topic, public)?;
+    let parent = match parent_id.as_deref().filter(|s| !s.is_empty()) {
+        Some(id) => Some(space_to_change(&client, id).await?),
+        None => None,
+    };
     let room = client
         .create_room(request)
         .await
         .map_err(|e| format!("Could not create the space: {e}"))?;
-    Ok(room.room_id().to_string())
+    Ok(list_created(&client, parent, &room, "space").await)
 }
 
 /// Who may join a new room.
@@ -627,18 +670,7 @@ pub async fn create_in(client: &Client, new: NewRoom) -> CmdResult<CreatedRoom> 
     } = new.placement;
     let who = Who::parse(access.as_deref(), new.public)?;
     let space = match space_id.as_deref().filter(|s| !s.is_empty()) {
-        Some(id) => {
-            let space = get_room(client, id).map_err(|_| "That space is not in your list")?;
-            let me = client.user_id().ok_or("Not signed in")?;
-            if !space
-                .power_levels_or_default()
-                .await
-                .user_can_send_state(me, StateEventType::SpaceChild)
-            {
-                return Err("You can't add rooms to that space".into());
-            }
-            Some(space)
-        }
+        Some(id) => Some(space_to_change(client, id).await?),
         None => None,
     };
     let request = room_request(
@@ -654,21 +686,7 @@ pub async fn create_in(client: &Client, new: NewRoom) -> CmdResult<CreatedRoom> 
         .create_room(request)
         .await
         .map_err(|e| format!("Could not create the room: {e}"))?;
-    let mut created = CreatedRoom {
-        room_id: room.room_id().to_string(),
-        warning: None,
-    };
-    // The room exists now: failing to list it in the space must not make the
-    // user create it twice.
-    if let Some(space) = space
-        && let Err(e) = list_new_room(client, &space, &room).await
-    {
-        tracing::warn!("could not add the new room to its space: {e}");
-        created.warning = Some(format!(
-            "The room was created, but it could not be added to the space: {e}"
-        ));
-    }
-    Ok(created)
+    Ok(list_created(client, space, &room, "room").await)
 }
 
 // ---------------------------------------------------------------------------
