@@ -1288,7 +1288,7 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 
 /* --- Threads --------------------------------------------------------- */
 
-.timeline-split { flex: 1; min-height: 0; min-width: 0; display: flex; }
+.timeline-split { position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; container: split / inline-size; }
 .timeline-split > .timeline { min-width: 0; }
 
 .thread-chip {
@@ -1328,6 +1328,16 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
   flex-direction: column;
   border-left: 1px solid var(--border);
   background: var(--surface);
+}
+/* Too narrow for the messages and a panel side by side: the panel covers them. */
+@container split (max-width: 760px) {
+  .thread-panel {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 3;
+    width: min(380px, 100%);
+    box-shadow: -8px 0 16px rgb(0 0 0 / 0.25);
+  }
 }
 .thread-header {
   display: flex;
