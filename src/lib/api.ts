@@ -39,6 +39,16 @@ export const listAccounts = () => invoke<AccountInfo[]>("list_accounts");
 export const switchAccount = (accountId: string) =>
   invoke<UserInfo>("switch_account", { accountId });
 
+// --- Clicks on desktop notifications (src-tauri/src/notifications.rs) ---
+
+/** Where a click on a pop-up wants to go. `event_id` is null for an invitation. */
+export type OpenRequest = { account_id: string; room_id: string; event_id: string | null };
+/** The click on a pop-up that nobody took yet (once), or null. */
+export const takeOpenRequest = () => invoke<OpenRequest | null>("take_open_request");
+/** Is this room in the active account's list (joined, invited or knocked on)? */
+export const roomReachable = (roomId: string) => invoke<boolean>("room_reachable", { roomId });
+// --- End of clicks on desktop notifications ---
+
 // --- Rooms and timelines (src-tauri/src/rooms.rs) ---
 
 export type RoomSummary = {

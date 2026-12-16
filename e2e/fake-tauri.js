@@ -169,6 +169,10 @@
     stop_ignoring: ({ userId }) => (state.ignored = state.ignored.filter((u) => u !== userId)),
     set_private_receipts: (args) => (state.settings = { ...state.settings, private_receipts: args.private }),
     // --- end of own account and privacy ---
+    // --- Clicks on notifications ---
+    take_open_request: () => null,
+    room_reachable: ({ roomId }) => rooms.some((r) => r.room_id === roomId),
+    // --- end of clicks on notifications ---
     get_muted_rooms: () => ({}), get_muted_users: () => [], get_user_notes: () => state.notes,
     set_user_note: ({ userId, alias, note }) => (state.notes = { ...state.notes, [userId]: { alias, note } }),
     set_room_mute: ({ roomId, until }) => (until == null ? {} : { [roomId]: until }),

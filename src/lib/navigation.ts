@@ -15,10 +15,26 @@ export type Navigation = {
 };
 
 let configured: Navigation | null = null;
+/** How many times Chat has configured it: tells a new Chat from the one before. */
+let epoch = 0;
+let waiting: { after: number; ready: () => void }[] = [];
 
 /** Chat tells how each action is done. */
 export function configureNavigation(navigation: Navigation) {
   configured = navigation;
+  epoch++;
+  const now = waiting.filter((w) => w.after < epoch);
+  waiting = waiting.filter((w) => w.after >= epoch);
+  for (const w of now) w.ready();
+}
+
+/** How many times it has been configured so far. */
+export const navigationEpoch = () => epoch;
+
+/** Resolves once a Chat is configured; with `after`, one configured later than that epoch. */
+export function whenNavigationReady(after = 0): Promise<void> {
+  if (configured && epoch > after) return Promise.resolve();
+  return new Promise((ready) => waiting.push({ after, ready }));
 }
 
 /** Forget it (when switching account). */
