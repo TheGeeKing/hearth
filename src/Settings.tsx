@@ -4,7 +4,7 @@ import { createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import type { UserInfo } from "./lib/api";
 import { CloseIcon } from "./icons";
-import { useEscape } from "./ui";
+import { keepTabInside, useEscape } from "./ui";
 import SessionsSettings from "./SessionsSettings";
 import EncryptionSettings from "./EncryptionSettings";
 import AboutSettings from "./settings/About";
@@ -97,7 +97,7 @@ export default function SettingsDialog(props: {
   };
 
   return (
-    <div class="settings-screen" role="dialog" aria-modal="true" aria-label="Settings" tabindex={-1} ref={screen}>
+    <div class="settings-screen" role="dialog" aria-modal="true" aria-label="Settings" tabindex={-1} ref={screen} onKeyDown={(e) => keepTabInside(e, screen)}>
       <nav class="settings-nav">
         <div class="settings-nav-inner" onKeyDown={moveInResults}>
           <form

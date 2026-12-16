@@ -13,7 +13,7 @@ import Roles from "./room-settings/Roles";
 import Security from "./room-settings/Security";
 import { ErrorLine } from "./room-settings/parts";
 import { createRoomSettings, type RoomSettingsState } from "./room-settings/state";
-import { Modal, useEscape } from "./ui";
+import { keepTabInside, Modal, useEscape } from "./ui";
 import "./styles/room-settings.css";
 
 /** To add a tab, add a line. */
@@ -64,7 +64,7 @@ export default function RoomSettingsDialog(props: {
   useEscape(close);
 
   return (
-    <div class="settings-screen" role="dialog" aria-modal="true" aria-label={title()} tabindex={-1} ref={screen}>
+    <div class="settings-screen" role="dialog" aria-modal="true" aria-label={title()} tabindex={-1} ref={screen} onKeyDown={(e) => keepTabInside(e, screen)}>
       <nav class="settings-nav" aria-label={title()}>
         <div class="settings-nav-inner">
           <div class="room-settings-head">
