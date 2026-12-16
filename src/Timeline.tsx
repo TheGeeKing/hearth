@@ -39,9 +39,9 @@ import { FloatingEmojiPicker } from "./Pickers";
 import { rememberEmoji } from "./lib/emoji";
 import { hasKnownName, openProfile, rememberNames, roomName } from "./lib/people";
 import { useAction, useEscape } from "./ui";
-import { ArrowDownIcon, AtIcon, GearIcon, HashIcon, LogOutIcon, PinIcon, SearchIcon, UsersIcon, UserPlusIcon, VideoIcon } from "./icons";
-import { callProblem, callRoomId, openCall } from "./CallFrame";
+import { ArrowDownIcon, AtIcon, HashIcon } from "./icons";
 import MembersPanel from "./MembersPanel";
+import RoomHeader from "./RoomHeader";
 import PinnedPanel from "./PinnedPanel";
 import SearchPanel from "./SearchPanel";
 import { jumpsAsked, takeJump } from "./lib/jump";
@@ -646,6 +646,26 @@ export default function Timeline(props: {
     onOpenThread: (ev) => ev.event_id && setThreadId(ev.event_id),
   };
 
+  function togglePins() {
+    const open = !showPins();
+    setShowPins(open);
+    if (open) {
+      setThreadIdRaw(null);
+      setShowSearch(false);
+      setShowMembers(false);
+    }
+  }
+
+  function toggleMembers() {
+    const open = !showMembers();
+    setShowMembers(open);
+    if (open) {
+      setThreadIdRaw(null);
+      setShowSearch(false);
+      setShowPins(false);
+    }
+  }
+
   function toggleSearch() {
     const open = !showSearch();
     setShowSearch(open);
@@ -839,90 +859,19 @@ export default function Timeline(props: {
   return (
     <div class="timeline-split">
     <section class={["timeline", { dragging: dragging() }]}>
-      <header class="timeline-header">
-        <span class="header-icon">
-          <Show when={props.room.is_dm} fallback={<HashIcon size={22} />}>
-            <AtIcon size={22} />
-          </Show>
-        </span>
-        <Show when={props.room.dm_user} fallback={<h2>{name()}</h2>}>
-          {(userId) => (
-            <h2>
-              <button class="user-link" title={userId()} onClick={(e) => openProfile(userId(), e.currentTarget, roomId)}>
-                {name()}
-              </button>
-            </h2>
-          )}
-        </Show>
-        <div class="header-actions">
-          <button
-            class={["icon-button", { active: callRoomId() === roomId }]}
-            title={callProblem() || "Start or join a call"}
-            onClick={async () => {
-              await openCall(roomId);
-              if (callProblem()) setError(callProblem());
-            }}
-          >
-            <VideoIcon size={20} />
-          </button>
-          <button
-            class={["icon-button", { active: showSearch() }]}
-            title="Search messages (Ctrl+F)"
-            onClick={toggleSearch}
-          >
-            <SearchIcon size={20} />
-          </button>
-          <button
-            class={["icon-button", { active: showPins() }]}
-            title="Pinned messages"
-            onClick={() => {
-              const open = !showPins();
-              setShowPins(open);
-              if (open) {
-                setThreadIdRaw(null);
-                setShowSearch(false);
-                setShowMembers(false);
-              }
-            }}
-          >
-            <PinIcon size={20} />
-          </button>
-          <button
-            class={["icon-button", { active: showMembers() }]}
-            title="Member list"
-            onClick={() => {
-              const open = !showMembers();
-              setShowMembers(open);
-              if (open) {
-                setThreadIdRaw(null);
-                setShowSearch(false);
-                setShowPins(false);
-              }
-            }}
-          >
-            <UsersIcon size={20} />
-          </button>
-          <button
-            class="icon-button"
-            title={props.room.is_dm ? "Conversation settings" : "Room settings"}
-            onClick={() => props.onRoomSettings()}
-          >
-            <GearIcon size={20} />
-          </button>
-          <Show when={!props.room.is_dm}>
-            <button class="icon-button" title="Invite people" onClick={() => props.onInvite()}>
-              <UserPlusIcon />
-            </button>
-          </Show>
-          <button
-            class="icon-button"
-            title={props.room.is_dm ? "Leave conversation" : "Leave room"}
-            onClick={() => props.onLeave()}
-          >
-            <LogOutIcon />
-          </button>
-        </div>
-      </header>
+      <RoomHeader
+        room={props.room}
+        searchOpen={showSearch()}
+        pinsOpen={showPins()}
+        membersOpen={showMembers()}
+        onToggleSearch={toggleSearch}
+        onTogglePins={togglePins}
+        onToggleMembers={toggleMembers}
+        onInvite={props.onInvite}
+        onLeave={props.onLeave}
+        onRoomSettings={props.onRoomSettings}
+        onError={setError}
+      />
 
       <Show when={previewsHeldBack()}>
         <div class="banner" role="status">
