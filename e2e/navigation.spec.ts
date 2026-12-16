@@ -384,6 +384,19 @@ test.describe("moving around a long room", () => {
     await inView(app.getByText("My answer"));
   });
 
+  test("messages that were on screen do not count as new after scrolling up; later ones do", async ({ app }) => {
+    await longRoom(app);
+    await fake.arrive(app, "!general:x", message("$seen", ...MAYA, "seen at once"));
+    await inView(app.getByText("seen at once"));
+    await app.locator(".timeline-scroll").evaluate((el) => (el.scrollTop = -1500));
+    await expect(jumpToPresent(app)).toBeVisible();
+    await fake.arrive(app, "!general:x", message("$unseen", ...MAYA, "not seen yet"));
+    await expect(app.getByRole("button", { name: "1 new message" })).toBeVisible();
+    await app.getByRole("button", { name: "1 new message" }).click();
+    await inView(app.getByText("not seen yet"));
+    await expect(app.locator(".jump-present")).toHaveCount(0);
+  });
+
   test("a room with many unread messages opens on the first one, even far up", async ({ app }) => {
     await openApp(app);
     await updateRooms(app, { unread_messages: 150, unread_notifications: 150 }, "!general:x");
