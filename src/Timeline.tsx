@@ -635,7 +635,7 @@ export default function Timeline(props: {
     }
   };
 
-  onSettledAsync(async (cleanup) => {
+  onSettledAsync(async (cleanup, gone) => {
     window.addEventListener("keydown", onFind);
     cleanup(() => window.removeEventListener("keydown", onFind));
     // Arrived from a search result in another room.
@@ -701,6 +701,9 @@ export default function Timeline(props: {
     if (!document.hasFocus()) onBlur();
     window.addEventListener("blur", onBlur);
     window.addEventListener("focus", onFocus);
+    // Content changing size (an image loading, the composer growing): stay on
+    // the bottom, or keep the row being read where it was.
+    const resizeObserver = new ResizeObserver(restoreAnchor);
     cleanup(() => {
       window.removeEventListener("blur", onBlur);
       window.removeEventListener("focus", onFocus);
@@ -711,9 +714,8 @@ export default function Timeline(props: {
       clearTimeout(trimTimer);
       resizeObserver.disconnect();
     });
-    // Content changing size (an image loading, the composer growing): stay on
-    // the bottom, or keep the row being read where it was.
-    const resizeObserver = new ResizeObserver(restoreAnchor);
+    // Left already: opening the room now would take the backend away from the next one.
+    if (gone()) return;
     resizeObserver.observe(list);
     resizeObserver.observe(scroller);
 
