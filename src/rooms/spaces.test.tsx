@@ -260,6 +260,19 @@ describe("leaving a space", () => {
     expect(onLeft).not.toHaveBeenCalled();
   });
 
+  it("tries again only what is left to leave", async () => {
+    const first = [{ room_id: "!one:x", error: "offline" }, { room_id: "!garden:x", error: "offline" }];
+    backend({ leave_space: first });
+    const onLeft = await open();
+    await click(radio(dialog(), "Leave all its rooms"));
+    await click(button(dialog(), /^Leave space and/));
+    backend({ leave_space: [] });
+    await click(button(dialog(), "Try again"));
+    // The other room went the first time: asking again would be refused.
+    expect(callsTo("leave_space").slice(-1)).toEqual([{ spaceId: "!garden:x", roomIds: ["!one:x"] }]);
+    expect(onLeft).toHaveBeenCalled();
+  });
+
   it("can still be left when its rooms can't be listed", async () => {
     backend({ leave_space_preview: () => Promise.reject("no graph") });
     await open();

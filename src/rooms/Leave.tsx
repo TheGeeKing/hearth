@@ -145,7 +145,10 @@ function LeaveSpaceDialog(props: {
     });
 
   async function leave() {
-    const result = await run(() => leaveSpace(space.room_id, going()));
+    // Trying again: the rooms left the first time are not in the space any more.
+    const before = failures();
+    const ids = before ? before.map((f) => f.room_id).filter((id) => id !== space.room_id) : going();
+    const result = await run(() => leaveSpace(space.room_id, ids));
     if (!result) return;
     if (result.length === 0) return props.onLeft();
     setFailures(result);
