@@ -289,6 +289,14 @@ test.describe("threads and the rest of the room", () => {
     expect(await fake.calls(app, "edit_message")).toHaveLength(0);
   });
 
+  test("the menu inside a thread leaves out what only works in the room", async ({ app }) => {
+    await gardenWithThreads(app);
+    await openThread(app, "Which seeds?");
+    await threadPanel(app).getByText("Basil").click({ button: "right", position: { x: 5, y: 5 } });
+    await expect(app.getByRole("menuitem", { name: "View source" })).toBeVisible();
+    await expect(app.getByRole("menuitem", { name: "Mark as unread" })).toHaveCount(0);
+  });
+
   test("freeing a long history leaves the open thread alone", async ({ app }) => {
     await app.clock.install();
     await gardenWithThreads(app);

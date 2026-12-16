@@ -44,13 +44,14 @@ export default function Thread(props: {
   const [deleting, setDeleting] = createSignal<EventItem | null>(null);
   let scroller!: HTMLDivElement;
 
-  // No reply or delete here, and reactions/edits go to the thread's timeline.
+  // No reply or mark as unread here, and reactions/edits/deletions go to the thread's timeline.
   const actions = createMemo((): MessageActions => ({
     ...props.actions,
     threadId: props.threadId,
     onReply: undefined,
     onDelete: (ev) => setDeleting(ev),
     onOpenThread: undefined,
+    onMarkUnread: undefined,
     onEdit: (ev) => setEditing(ev),
     onReact: (ev, key) => {
       if (!ev.item_ref) return;
