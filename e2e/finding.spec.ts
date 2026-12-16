@@ -42,6 +42,14 @@ test.describe("the quick switcher", () => {
     await expect(options(app).first()).not.toContainText("photos");
   });
 
+  test("never shows a room's internal ID under its name", async ({ app }) => {
+    await openApp(app);
+    await app.keyboard.press("Control+k");
+    await app.keyboard.type("lonely");
+    await expect(options(app).first()).toContainText("lonely");
+    await expect(options(app).first()).not.toContainText("!lonely");
+  });
+
   test("has the semantics of a combobox, and the arrows move through the options", async ({ app }) => {
     await openApp(app);
     await app.keyboard.press("Control+k");

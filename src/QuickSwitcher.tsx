@@ -3,7 +3,7 @@ import { RoomAvatar } from "./Avatar";
 import type { RoomSummary } from "./lib/api";
 import { explore, openRoom, startChat } from "./lib/navigation";
 import { offerText } from "./lib/prefill";
-import { localpart, roomName } from "./lib/people";
+import { roomName } from "./lib/people";
 import { recentRooms } from "./lib/recentRooms";
 import { roomKeys } from "./lib/roomKeys";
 import { closeSwitcher } from "./lib/shortcuts";
@@ -128,7 +128,7 @@ export default function QuickSwitcher(props: {
           ? "Space"
           : room.dm_user
             ? room.dm_user
-            : (spaceOf().get(room.room_id) ?? room.aliases[0] ?? localpart(room.room_id));
+            : (spaceOf().get(room.room_id) ?? room.aliases[0] ?? "Room");
 
   return (
     <Dialog label="Go to" class="switcher" onClose={closeSwitcher}>
