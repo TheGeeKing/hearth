@@ -44,10 +44,18 @@
   };
   /** Thread root -> its messages, root first. A thread not listed here is only its root. */
   const threads = {};
+  /** Thread root -> how many of its newest messages the backend has before it loads the rest. */
+  const threadPages = {};
   /** Room -> pages of older messages still on the server, the newest page first. */
   const history = {};
   /** What the backend is sending updates for: like the real one, one room and one thread at most. */
   const open = { room: null, thread: null };
+  /** Like the real one: changes each time a thread is opened or closed, so that an opening
+   * overtaken meanwhile gives up. */
+  let threadTurn = 0;
+  const closeThread = () => { open.thread = null; return ++threadTurn; };
+  /** Thread openings under way: commands for a thread wait for them, as in the real one. */
+  const openings = new Set();
   const requirements = { send_messages: 0, invite: 0, kick: 50, ban: 50, delete_messages: 50, room_name: 50, room_avatar: 50, room_topic: 50, other_settings: 100 };
   const pushSettings = {
     enabled: true, mentions: true, room_mentions: true, invites: true, reactions: false, room_upgrades: true, bot_notices: false,
@@ -80,16 +88,26 @@
     set_tray_unread: () => undefined,
     open_room: ({ roomId }) => {
       open.room = roomId;
-      open.thread = null;
+      closeThread();
       setTimeout(() => open.room === roomId && emitTimeline([{ op: "reset", values: timelines[roomId] || [] }]), 20);
     },
-    open_thread: ({ roomId, threadId }) => {
+    // `turn` is taken when the call starts (see invoke), before any hold: the real one
+    // closes the open thread first, then waits for the server.
+    open_thread: ({ roomId, threadId, turn }) => {
       if (open.room !== roomId) throw "This room is not open";
+      if (turn !== threadTurn) return;
       const opened = (open.thread = { roomId, threadId });
       const root = (timelines[roomId] || []).filter((m) => m.event_id === threadId);
-      setTimeout(() => open.thread === opened && emitThread([{ op: "reset", values: threads[threadId] || root }]), 20);
+      const all = threads[threadId] || root;
+      // Like the real one: what is stored first, then older replies back to the root, page by page.
+      const page = threadPages[threadId] || all.length;
+      const pages = [];
+      for (let end = all.length - page; end > 0; end -= page) pages.push(all.slice(Math.max(0, end - page), end));
+      const later = (ms, diffs) => setTimeout(() => open.thread === opened && emitThread(diffs), ms);
+      later(20, [{ op: "reset", values: all.slice(all.length - page) }]);
+      pages.forEach((older, i) => later(40 + 20 * i, [...older].reverse().map((value) => ({ op: "pushFront", value }))));
     },
-    close_thread: () => { open.thread = null; },
+    close_thread: () => { closeThread(); },
     paginate_back: ({ roomId }) => {
       if (open.room !== roomId) throw "This room is not open";
       const page = (history[roomId] || []).shift();
@@ -183,7 +201,8 @@
       waiting.forEach((call) => call());
     },
     setTimeline(roomId, items) { timelines[roomId] = items; },
-    setThread(threadId, items) { threads[threadId] = items; },
+    /** `page`: the thread then opens with only its newest `page` messages, and loads the rest after. */
+    setThread(threadId, items, page) { threads[threadId] = items; threadPages[threadId] = page; },
     setHistory(roomId, pages) { history[roomId] = pages; },
     /** A message reaches the room: kept for the next time it opens, shown now if it is open. */
     arrive(roomId, item) {
@@ -198,6 +217,18 @@
     callsTo: (cmd) => calls.filter((c) => c.cmd === cmd).map((c) => c.args),
     listenerCount: (event) => (listeners.get(event) || []).length,
     unanswered: [],
+  };
+
+  const answer = (cmd, args) => {
+    const h = handlers[cmd];
+    if (!h) { window.__fake.unanswered.push(cmd); throw `unanswered backend command: ${cmd}`; }
+    return h(args);
+  };
+  /** A command for a thread needs that thread open, or being opened (it then waits). */
+  const threadOpen = async ({ roomId, threadId }) => {
+    const isOpen = () => open.thread?.roomId === roomId && open.thread?.threadId === threadId;
+    if (!isOpen()) await Promise.all(openings);
+    if (!isOpen()) throw "This thread is not open";
   };
 
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
@@ -229,10 +260,22 @@
       if (cmd === "plugin:app|version") return "1.11.0";
       if (cmd.startsWith("plugin:")) return null;
       calls.push({ cmd, args: args || {} });
+      if (cmd === "open_thread") {
+        let done;
+        const opening = new Promise((go) => (done = go));
+        openings.add(opening);
+        try {
+          const turnTaken = closeThread();
+          await turn(cmd);
+          return await answer(cmd, { ...args, turn: turnTaken });
+        } finally {
+          openings.delete(opening);
+          done();
+        }
+      }
       await turn(cmd);
-      const h = handlers[cmd];
-      if (!h) { window.__fake.unanswered.push(cmd); throw `unanswered backend command: ${cmd}`; }
-      return h(args || {});
+      if (args?.threadId) await threadOpen(args);
+      return answer(cmd, args || {});
     },
   };
 })();
