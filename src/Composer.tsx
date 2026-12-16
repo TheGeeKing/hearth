@@ -16,6 +16,7 @@ import {
   finalizeMentions,
   matchMembers,
   mentionRequest,
+  relabel,
   stillIn,
   tokenAt,
   type Candidate,
@@ -163,13 +164,16 @@ export default function Composer(props: {
     if (old?.start !== t?.start || old?.query !== t?.query) setToken(t);
   }
 
+  /** A label for someone whose name is already used by another person tagged here. */
+  const apart = (label: string, userId: string) => `${label} (${userId.replace(/^@/, "").split(":")[0]})`;
+
   function pick(c: Candidate) {
     const t = token();
     if (!t) return;
     let label = c.label;
     // Two different people with the same name must stay tellable apart.
     const clash = chosen.find((m) => m.label === label && m.userId !== c.userId);
-    if (clash && c.userId) label = `${label} (${c.userId.replace(/^@/, "").split(":")[0]})`;
+    if (clash && c.userId) label = apart(label, c.userId);
     if (!chosen.some((m) => m.userId === c.userId && m.label === label)) {
       chosen.push({ userId: c.userId, label, realName: c.realName });
     }
@@ -191,7 +195,7 @@ export default function Composer(props: {
       if (!req || props.threadId || props.editing) return;
       let label = req.label;
       const clash = chosen.find((m) => m.label === label && m.userId !== req.userId);
-      if (clash) label = `${label} (${req.userId.replace(/^@/, "").split(":")[0]})`;
+      if (clash) label = apart(label, req.userId);
       if (!chosen.some((m) => m.userId === req.userId && m.label === label)) {
         chosen.push({ userId: req.userId, label, realName: req.realName });
       }
@@ -270,10 +274,18 @@ export default function Composer(props: {
         await sendMessage(props.roomId, body, replyTo?.event_id ?? null, mentions, room, props.threadId ?? null);
       }
     } catch (e) {
-      chosen = [...picked, ...chosen];
+      // Someone tagged since under the same name must stay told apart from the one in this text.
+      let back = raw;
+      const kept = picked.map((m) => {
+        if (!m.userId || !chosen.some((n) => n.label === m.label && n.userId !== m.userId)) return m;
+        const label = apart(m.label, m.userId);
+        back = relabel(back, m.label, label);
+        return { ...m, label };
+      });
+      chosen = [...kept, ...chosen];
       const busy = !!(props.editing || props.replyTo);
       if (!editing) {
-        returnToDraft(props.roomId, props.threadId ?? null, raw, String(e));
+        returnToDraft(props.roomId, props.threadId ?? null, back, String(e));
         if (replyTo && !busy) props.onResume({ replyTo, editing: null });
       } else {
         props.onError(String(e));

@@ -90,6 +90,9 @@ const tag = (label: string, flags = "u") => new RegExp(`@${escapeRegExp(label)}(
 /** The chosen mentions whose `@label` is still in the text. */
 export const stillIn = (text: string, chosen: Chosen[]) => chosen.filter((c) => tag(c.label).test(text));
 
+/** The text with every `@from` turned into `@to`. */
+export const relabel = (text: string, from: string, to: string) => text.replace(tag(from, "gu"), `@${to}`);
+
 /**
  * The text to send and who it tags. Chosen mentions whose `@label` is no
  * longer in the text (deleted or edited) are dropped. Aliases are replaced
