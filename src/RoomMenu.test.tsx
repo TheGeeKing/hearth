@@ -9,6 +9,7 @@ import { resetToasts, toasts } from "./lib/toast";
 
 const info = (over: Partial<RoomMenuInfo> = {}): RoomMenuInfo => ({
   can_invite: true,
+  can_edit_space: false,
   can_be_dm: false,
   spaces: [{ room_id: "!garden:x", contains: true }],
   verified: false,

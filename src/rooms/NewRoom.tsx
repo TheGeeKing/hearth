@@ -18,7 +18,7 @@ export function NewRoomDialog(props: { onClose: () => void; onOpened: (roomId: s
         encrypted: encrypted(),
       }),
     );
-    if (roomId) props.onOpened(roomId);
+    if (roomId) props.onOpened(roomId.room_id);
   }
 
   return (

@@ -737,17 +737,28 @@ export const removeRecentMessages = (roomId: string, userId: string, limit: numb
 // --- End of moderation ---
 export const setUserIgnored = (userId: string, ignored: boolean) =>
   invoke<void>("set_user_ignored", { userId, ignored });
+/** Who may join a new room: members of its space, invited people, or anyone. */
+export type NewRoomAccess = "space" | "invite" | "public";
+export type CreatedRoom = {
+  room_id: string;
+  /** It was created, but adding it to its space failed. */
+  warning: string | null;
+};
 export const createRoom = (opts: {
   name: string;
   topic: string | null;
   public: boolean;
   encrypted: boolean;
-}) => invoke<string>("create_room", opts);
+  /** Without it: public decides, and the room is in no space. */
+  placement?: { space_id: string | null; access: NewRoomAccess; address: string | null; ask_to_join: boolean };
+}) => invoke<CreatedRoom>("create_room", opts);
 
 // --- Room menu (src-tauri/src/room_menu.rs) ---
 
 export type RoomMenuInfo = {
   can_invite: boolean;
+  /** For a space: we may add rooms to it and take them out. */
+  can_edit_space: boolean;
   /** One other person is in it, and it isn't marked as a direct message. */
   can_be_dm: boolean;
   /** The spaces whose rooms we may change. Empty for a space or a conversation. */
@@ -771,6 +782,51 @@ export const setSpaceChild = (spaceId: string, roomId: string, inside: boolean) 
 
 /** `last_admin`: nobody who stays could give ranks any more. May ask the server for the members. */
 export const leaveInfo = (roomId: string) => invoke<{ last_admin: boolean }>("leave_info", { roomId });
+
+// --- Spaces (src-tauri/src/spaces.rs) ---
+
+export type SpaceChild = {
+  room_id: string;
+  /** What another server says: show as text only. */
+  name: string;
+  topic: string | null;
+  /** JSON-encoded MediaSource (see `mediaUrl`). */
+  avatar: string | null;
+  members: number;
+  is_space: boolean;
+  children_count: number;
+  suggested: boolean;
+  state: "joined" | "invited" | "knocked" | null;
+  /** Come in at once, ask first, or only with an invitation. */
+  access: "open" | "ask" | "closed";
+};
+export type SpaceHome = { rooms: SpaceChild[]; end_reached: boolean };
+
+/** `more: false` loads the first page again; `more: true` the next. Holds all rooms loaded so far. */
+export const spaceHome = (spaceId: string, more: boolean) => invoke<SpaceHome>("space_home", { spaceId, more });
+export const joinSpaceChild = (spaceId: string, roomId: string) =>
+  invoke<string>("join_space_child", { spaceId, roomId });
+export const knockSpaceChild = (spaceId: string, roomId: string, reason: string | null) =>
+  invoke<string>("knock_space_child", { spaceId, roomId, reason });
+/** Take a room off the space's list; the room itself stays. */
+export const removeSpaceChild = (spaceId: string, roomId: string) =>
+  invoke<void>("remove_space_child", { spaceId, roomId });
+export const createSpace = (opts: { name: string; topic: string | null; public: boolean }) =>
+  invoke<string>("create_space", opts);
+
+export type LeaveSpaceRoom = {
+  room_id: string;
+  name: string;
+  avatar: string | null;
+  is_space: boolean;
+  is_dm: boolean;
+  last_owner: boolean;
+};
+export const leaveSpacePreview = (spaceId: string) =>
+  invoke<{ rooms: LeaveSpaceRoom[]; space_last_owner: boolean }>("leave_space_preview", { spaceId });
+/** The rooms that could not be left; the space itself too, if it is the one that failed. */
+export const leaveSpace = (spaceId: string, roomIds: string[]) =>
+  invoke<{ room_id: string; error: string }[]>("leave_space", { spaceId, roomIds });
 
 // --- Settings, GIFs and stickers (settings.rs, gifs.rs, stickers.rs) ---
 

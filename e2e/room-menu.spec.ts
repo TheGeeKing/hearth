@@ -20,7 +20,7 @@ const updateRoom = (page: Page, roomId: string, change: Record<string, unknown> 
     f.emit("room-list", [{ op: "reset", values: f.rooms }]);
   }, [roomId, change] as const);
 
-const INFO = { can_invite: true, can_be_dm: false, verified: false, ignored: false, spaces: [{ room_id: "!garden:x", contains: true }] };
+const INFO = { can_invite: true, can_edit_space: false, can_be_dm: false, verified: false, ignored: false, spaces: [{ room_id: "!garden:x", contains: true }] };
 
 test.beforeEach(async ({ app }) => {
   await openApp(app);

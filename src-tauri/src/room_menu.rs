@@ -48,6 +48,8 @@ pub struct EditableSpace {
 #[derive(Serialize)]
 pub struct RoomMenuInfo {
     can_invite: bool,
+    /// For a space: we may add rooms to it and take them out (send `m.space.child`).
+    can_edit_space: bool,
     /// One other person, and not marked as a direct message yet.
     can_be_dm: bool,
     /// Where the room can be put; always empty for a space or a conversation.
@@ -60,7 +62,7 @@ pub struct RoomMenuInfo {
 
 /// Whether `space` lists this room. A child event with an empty `via` means
 /// the room was removed.
-async fn lists(space: &Room, room_id: &RoomId) -> bool {
+pub(crate) async fn lists(space: &Room, room_id: &RoomId) -> bool {
     let event = space
         .get_state_event_static_for_key::<SpaceChildEventContent, _>(room_id)
         .await
@@ -103,6 +105,11 @@ async fn menu_info(client: &Client, room: &Room) -> CmdResult<RoomMenuInfo> {
     }
     Ok(RoomMenuInfo {
         can_invite: room.power_levels_or_default().await.user_can_invite(me),
+        can_edit_space: room.is_space()
+            && room
+                .power_levels_or_default()
+                .await
+                .user_can_send_state(me, StateEventType::SpaceChild),
         can_be_dm: !is_dm && !room.is_space() && room.active_members_count() == 2,
         spaces: if is_dm || room.is_space() {
             Vec::new()
@@ -134,7 +141,12 @@ pub async fn set_room_direct(
     room.set_is_direct(direct).await.map_err(err)
 }
 
-async fn put_in_space(client: &Client, space: &Room, child: &Room, inside: bool) -> CmdResult<()> {
+pub(crate) async fn put_in_space(
+    client: &Client,
+    space: &Room,
+    child: &Room,
+    inside: bool,
+) -> CmdResult<()> {
     let (space_id, child_id) = (space.room_id().to_owned(), child.room_id().to_owned());
     // Adding it again would lose its place in the space.
     if lists(space, &child_id).await == inside {
@@ -327,6 +339,16 @@ mod tests {
             .collect();
         assert_eq!(found, [("!in:hs.org", true), ("!out:hs.org", false)]);
         assert!(info.can_invite && info.can_be_dm);
+    }
+
+    #[tokio::test]
+    async fn only_who_may_list_rooms_can_edit_a_space() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let admin = space(&server, &client, room_id!("!admin:hs.org"), 100, &[]).await;
+        let guest = space(&server, &client, room_id!("!guest:hs.org"), 0, &[]).await;
+        assert!(menu_info(&client, &admin).await.unwrap().can_edit_space);
+        assert!(!menu_info(&client, &guest).await.unwrap().can_edit_space);
     }
 
     #[tokio::test]

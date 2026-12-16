@@ -43,7 +43,7 @@ export function StartChatDialog(props: {
       let id = group();
       if (!id && people.length === 1) return startDm(people[0].user_id);
       if (!id) {
-        id = await createRoom({ name: name().trim(), topic: null, public: false, encrypted: true });
+        id = (await createRoom({ name: name().trim(), topic: null, public: false, encrypted: true })).room_id;
         setGroup(id);
       }
       return (await inviting.send(id)) ? id : undefined;

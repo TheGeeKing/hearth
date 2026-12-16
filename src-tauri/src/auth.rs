@@ -253,6 +253,7 @@ fn register(fresh: &Fresh) -> CmdResult<()> {
 /// verification. Its client stays in `accounts`. Returns the account's ID.
 async fn deactivate(app: &AppHandle, state: &AppState) -> Option<String> {
     app.state::<crate::rooms::ChatState>().shutdown().await;
+    app.state::<crate::spaces::SpaceHomes>().clear().await;
     app.state::<crate::search_index::SearchState>()
         .detach()
         .await;

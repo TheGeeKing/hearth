@@ -7,26 +7,20 @@ use matrix_sdk::{
     ruma::{
         OwnedEventId, OwnedServerName, RoomId, RoomOrAliasId, UInt, UserId,
         api::{
-            client::{
-                directory::get_public_rooms_filtered,
-                room::{Visibility, create_room},
-                state::get_state_event_for_key,
-            },
+            client::{directory::get_public_rooms_filtered, state::get_state_event_for_key},
             error::{ErrorKind, RetryAfter},
         },
         directory::Filter,
         events::{
-            InitialStateEvent, StateEventType,
+            StateEventType,
             ignored_user_list::IgnoredUserListEventContent,
             room::{
                 MediaSource,
-                encryption::RoomEncryptionEventContent,
                 member::MembershipState,
                 power_levels::{RoomPowerLevels, UserPowerLevel},
             },
         },
         room::JoinRuleKind,
-        serde::Raw,
     },
 };
 use matrix_sdk_ui::timeline::{MsgLikeKind, Timeline};
@@ -727,8 +721,9 @@ pub async fn start_dm(auth: State<'_, AppState>, user_id: String) -> CmdResult<S
     Ok(room.room_id().to_string())
 }
 
-/// Create a room. Public rooms are listed in the directory and joinable by
-/// anyone; private ones are invite-only. Returns the room ID.
+/// Create a room, in a space if `placement` names one. The room is created
+/// before it is added to its space: when only the adding fails, the answer
+/// still holds the room, with a warning.
 #[tauri::command]
 pub async fn create_room(
     auth: State<'_, AppState>,
@@ -736,33 +731,20 @@ pub async fn create_room(
     topic: Option<String>,
     public: bool,
     encrypted: bool,
-) -> CmdResult<String> {
+    placement: Option<crate::spaces::Placement>,
+) -> CmdResult<crate::spaces::CreatedRoom> {
     let client = current_client(&auth).await?;
-
-    let mut request = create_room::v3::Request::new();
-    let name = name.trim();
-    if !name.is_empty() {
-        request.name = Some(name.to_owned());
-    }
-    request.topic = topic.map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
-    if public {
-        request.preset = Some(create_room::v3::RoomPreset::PublicChat);
-        request.visibility = Visibility::Public;
-    } else {
-        request.preset = Some(create_room::v3::RoomPreset::PrivateChat);
-    }
-    if encrypted {
-        let event = InitialStateEvent::with_empty_state_key(
-            RoomEncryptionEventContent::with_recommended_defaults(),
-        );
-        request.initial_state = vec![Raw::new(&event).map_err(err)?.cast()];
-    }
-
-    let room = client
-        .create_room(request)
-        .await
-        .map_err(|e| format!("Could not create the room: {e}"))?;
-    Ok(room.room_id().to_string())
+    crate::spaces::create_in(
+        &client,
+        crate::spaces::NewRoom {
+            name,
+            topic,
+            public,
+            encrypted,
+            placement: placement.unwrap_or_default(),
+        },
+    )
+    .await
 }
 
 #[cfg(test)]

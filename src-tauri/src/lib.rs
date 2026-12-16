@@ -39,6 +39,7 @@ mod search;
 mod search_index;
 mod session;
 mod settings;
+mod spaces;
 mod spoilers;
 mod stickers;
 mod threads;
@@ -108,6 +109,7 @@ pub fn run() {
         .manage(auth::AppState::default())
         .manage(rooms::ChatState::default())
         .manage(notifications::PendingOpen::default())
+        .manage(spaces::SpaceHomes::default())
         .manage(search_index::SearchState::default())
         .manage(crypto::CryptoState::default())
         .manage(profile::NotesLock::default())
@@ -230,6 +232,14 @@ pub fn run() {
             room_menu::set_room_direct,
             room_menu::set_space_child,
             room_menu::leave_info,
+            // --- Spaces ---
+            spaces::space_home,
+            spaces::join_space_child,
+            spaces::knock_space_child,
+            spaces::remove_space_child,
+            spaces::create_space,
+            spaces::leave_space_preview,
+            spaces::leave_space,
             room_permissions::ranked_members,
             room_permissions::set_member_rank,
             room_upgrade::room_upgrade_info,

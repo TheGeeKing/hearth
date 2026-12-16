@@ -258,7 +258,7 @@
     push_settings: () => pushSettings,
     // --- Room menu ---
     room_menu_info: ({ roomId }) => ({
-      can_invite: true, can_be_dm: false, verified: false, ignored: false,
+      can_invite: true, can_edit_space: false, can_be_dm: false, verified: false, ignored: false,
       spaces: rooms.filter((r) => r.is_space && !r.is_invite && r.room_id !== roomId)
         .map((s) => ({ room_id: s.room_id, contains: s.children.includes(roomId) })),
     }),
@@ -281,7 +281,7 @@
     invite_candidates: () => [me.user_id, "@sam:matrix.org"].map((user_id) => ({ user_id, membership: "joined" })),
     invite_users: ({ userIds }) => userIds.map((user_id) => ({ user_id, error: null })),
     start_dm: () => "!dm-maya:x",
-    create_room: () => "!lonely:x",
+    create_room: () => ({ room_id: "!lonely:x", warning: null }),
     // --- End of the people picker ---
     key_backup_status: () => ({ recovery: "enabled", backup_active: true, backup_on_server: true, busy: false }),
     search_public_rooms: () => ({ rooms: [], next_batch: null }),

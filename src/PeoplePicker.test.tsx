@@ -343,7 +343,7 @@ describe("starting a chat", () => {
 
   it("with several makes one private encrypted group, however often inviting fails", async () => {
     backend({
-      create_room: "!new:hs.org",
+      create_room: { room_id: "!new:hs.org", warning: null },
       invite_users: () => {
         throw "offline";
       },
