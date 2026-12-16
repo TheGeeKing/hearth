@@ -42,8 +42,9 @@ export function spaceTree(rooms: readonly RoomSummary[], spaceId: string): Space
     for (const id of new Set(space.children)) {
       const child = byId.get(id);
       if (!child) continue;
-      if (!child.is_space) node.rooms.push(child);
-      else if (!child.is_invite && !here.includes(id)) node.children.push(build(child, here));
+      // A space we were invited to, or asked to join, is one row until we are in it.
+      if (!child.is_space || child.is_invite || child.is_knocked) node.rooms.push(child);
+      else if (!here.includes(id)) node.children.push(build(child, here));
     }
     return node;
   };
@@ -64,7 +65,7 @@ function spacesIn(node: SpaceNode, into = new Set<string>()): Set<string> {
  * ID of them stays on top, so that no space disappears.
  */
 export function topLevelSpaces(rooms: readonly RoomSummary[]): RoomSummary[] {
-  const spaces = rooms.filter((r) => r.is_space && !r.is_invite);
+  const spaces = rooms.filter((r) => r.is_space && !r.is_invite && !r.is_knocked);
   const listed = new Set(
     spaces.flatMap((s) => s.children.filter((id) => id !== s.room_id)),
   );

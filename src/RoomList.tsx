@@ -130,7 +130,8 @@ export function listSections(
   const visible = own.filter((r) => {
     if (r.is_invite || !shown(r)) return false;
     if (tree) return true;
-    if (r.is_space) return false;
+    // A space lives on the left, once we are in it.
+    if (r.is_space && !r.is_knocked) return false;
     if (view === "home") return r.is_dm;
     // In the Rooms view, optionally leave out rooms that live in a space.
     return !r.is_dm && !(prefs().hideSpaceRooms && inSpaces.has(r.room_id));

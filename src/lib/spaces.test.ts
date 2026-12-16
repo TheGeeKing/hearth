@@ -45,9 +45,14 @@ describe("spaceTree", () => {
     expect(shape(spaceTree(rooms, "!b"))).toEqual(["!b", ["!r"], []]);
   });
 
-  it("only knows what the room list has, and leaves invited sub-spaces out", () => {
-    const rooms = [space("!a", ["!gone", "!inv", "!x"]), space("!inv", [], { is_invite: true }), room("!x")];
-    expect(shape(spaceTree(rooms, "!a"))).toEqual(["!a", ["!x"], []]);
+  it("only knows what the room list has, and sub-spaces we are not in yet are rows", () => {
+    const rooms = [
+      space("!a", ["!gone", "!inv", "!asked", "!x"]),
+      space("!inv", [], { is_invite: true }),
+      space("!asked", [], { is_knocked: true }),
+      room("!x"),
+    ];
+    expect(shape(spaceTree(rooms, "!a"))).toEqual(["!a", ["!inv", "!asked", "!x"], []]);
     expect(spaceTree(rooms, "!x")).toBeUndefined();
   });
 });
@@ -61,6 +66,10 @@ describe("topLevelSpaces", () => {
 
   it("does not count an invitation as a parent, nor list one", () => {
     expect(ids([space("!a", ["!b"], { is_invite: true }), space("!b")])).toEqual(["!b"]);
+  });
+
+  it("does not list a space we only asked to join", () => {
+    expect(ids([space("!a", [], { is_knocked: true }), space("!b")])).toEqual(["!b"]);
   });
 
   it("keeps the smallest ID of spaces that only list each other", () => {
