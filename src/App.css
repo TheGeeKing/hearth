@@ -57,9 +57,10 @@
   --channel: #5c5e66;
   --border: rgb(79 84 92 / 0.2);
   --accent-soft: rgb(88 101 242 / 0.1);
-  --link: #006ce7;
-  --danger: #da373c;
-  --warning: #b07d00;
+  --link: #0060cc;
+  --danger: #c52a2e;
+  --success: #1a7f42;
+  --warning: #8f6400;
   --mention: #404eb5;
   --shadow: 0 8px 16px rgb(0 0 0 / 0.12);
   color-scheme: light;
