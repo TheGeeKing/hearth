@@ -123,7 +123,9 @@ export default function Thread(props: {
 
       <div class="thread-scroll" ref={scroller}>
         <Show when={error()}>
-          <p class="error small pad">{error()}</p>
+          <p class="error small pad" onClick={() => setError("")} title="Click to dismiss">
+            {error()}
+          </p>
         </Show>
         <For each={events()}>
           {(ev, index) => (
