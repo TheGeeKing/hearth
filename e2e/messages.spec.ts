@@ -519,3 +519,16 @@ test.describe("a formatted message with a mention", () => {
     await expect(pill(app)).toHaveText("@Maya");
   });
 });
+
+test.describe("a message with reactions from people we don't know yet", () => {
+  test("asks for their names with the page quiet", async ({ app }) => {
+    await openApp(app);
+    const reacted = message("$r1", "@sam:matrix.org", "Sam", "hi", {
+      reactions: [{ key: "🍵", count: 1, mine: false, senders: ["@priya:matrix.org"] }],
+    });
+    await fake.setTimeline(app, "!general:x", [reacted]);
+    await openRoom(app, "Garden Club", "general");
+    await expect(bodies(roomView(app))).toHaveCount(1);
+    await expect.poll(() => fake.calls(app, "member_names")).toEqual([{ roomId: "!general:x", userIds: ["@priya:matrix.org"] }]);
+  });
+});

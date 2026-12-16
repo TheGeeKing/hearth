@@ -660,19 +660,27 @@ export default function Timeline(props: {
   // don't know yet (each user once per timeline).
   const requestedNames = new Set<string>();
   const scanned = new WeakSet<object>();
-  createEffect(items, (list) => {
-    const missing = new Set<string>();
-    for (const item of list) {
-      if (item.type !== "event" || scanned.has(item)) continue;
-      scanned.add(item);
-      for (const r of item.reactions)
-        for (const id of r.senders)
-          if (!requestedNames.has(id) && !hasKnownName(id)) missing.add(id);
-    }
-    if (missing.size === 0) return;
-    missing.forEach((id) => requestedNames.add(id));
-    memberNames(roomId, [...missing]).then(rememberNames, () => {});
-  });
+  createEffect(
+    () => {
+      // Known names are read here, where a change of them is followed.
+      const fresh: EventItem[] = [];
+      const missing = new Set<string>();
+      for (const item of items()) {
+        if (item.type !== "event" || scanned.has(item)) continue;
+        fresh.push(item);
+        for (const r of item.reactions)
+          for (const id of r.senders)
+            if (!requestedNames.has(id) && !hasKnownName(id)) missing.add(id);
+      }
+      return { fresh, missing };
+    },
+    ({ fresh, missing }) => {
+      fresh.forEach((item) => scanned.add(item));
+      if (missing.size === 0) return;
+      missing.forEach((id) => requestedNames.add(id));
+      memberNames(roomId, [...missing]).then(rememberNames, () => {});
+    },
+  );
 
   function editLastOwnMessage() {
     for (let i = items().length - 1; i >= 0; i--) {
