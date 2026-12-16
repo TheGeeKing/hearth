@@ -7,7 +7,7 @@ use matrix_sdk::{
 };
 
 /// A joined room with nobody else in it, and no trace of who was there.
-/// The frontend knows this text too (`EMPTY_ROOM` in `lib/people.ts`).
+/// The frontend knows this text too (`NAMELESS` in `lib/people.ts`).
 const EMPTY_ROOM: &str = "Empty room";
 /// A room we can't name, without knowing that it is empty.
 pub const UNNAMED_ROOM: &str = "Unnamed room";
