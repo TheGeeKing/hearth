@@ -1,7 +1,6 @@
 import { createEffect, createMemo, createSignal, deep, For, Loading, Match, Show, Switch, untrack } from "solid-js";
 import { Portal } from "@solidjs/web";
 import { prefs } from "./lib/prefs";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   endPoll,
   isAnimatable,
@@ -41,7 +40,7 @@ import { hrefOf, splitLinks } from "./lib/links";
 import { parseMatrixLink } from "./lib/matrixLink";
 import { openRoomLink, roomLinkLabel, roomLinkTitle } from "./lib/roomLinks";
 import { describeAgo } from "./lib/presence";
-import { copyAndSay, copyText } from "./lib/share";
+import { copyAndSay, copyText, openLink } from "./lib/share";
 import { AlertIcon, CodeIcon, CopyIcon, DownloadIcon, EyeOffIcon, ForwardIcon, LinkIcon, MapPinIcon, MoreIcon, OpenOutsideIcon, PencilIcon, PinIcon, ReplyIcon, RetryIcon, ShareIcon, ShieldAlertIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
 
 export type MessageActions = {
@@ -165,7 +164,7 @@ function LocationCard(props: { place: GeoPoint; title: string }) {
         <strong>{props.title}</strong>
         <span class="muted small">{formatPoint(props.place)}</span>
         <span class="location-actions">
-          <button type="button" class="link" onClick={() => openUrl(mapUrl(props.place)).catch(() => {})}>
+          <button type="button" class="link" onClick={() => openLink(mapUrl(props.place))}>
             Open in OpenStreetMap
           </button>
           <button
@@ -216,7 +215,7 @@ function LiveLocationCard(props: {
                 {props.live.updated_at ? ` · updated ${describeAgo(Date.now() - props.live.updated_at)}` : ""}
               </span>
               <span class="location-actions">
-                <button type="button" class="link" onClick={() => openUrl(mapUrl(p())).catch(() => {})}>
+                <button type="button" class="link" onClick={() => openLink(mapUrl(p()))}>
                   Open in OpenStreetMap
                 </button>
               </span>
@@ -479,7 +478,7 @@ function ReadBy(props: { roomId: string; ids: string[] }) {
  */
 function followLink(href: string, anchor: Element, onOpenProfile: MessageActions["onOpenProfile"]) {
   const link = parseMatrixLink(href);
-  if (!link) openUrl(href).catch(() => {});
+  if (!link) openLink(href);
   else if (link.kind === "user") onOpenProfile(link.userId, anchor);
   else openRoomLink(link);
 }

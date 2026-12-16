@@ -1,7 +1,7 @@
 // Settings page: the version, and updates.
 import { createMemo, Loading, Show } from "solid-js";
 import { getVersion } from "@tauri-apps/api/app";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openLink } from "../lib/share";
 import { checkForUpdate, installUpdate, RELEASES_URL, updateState } from "../lib/updater";
 
 export default function AboutSettings() {
@@ -34,7 +34,7 @@ export default function AboutSettings() {
       <Show when={state().kind === "manual"}>
         <p class="muted small">
           A new version is available. Update it with your package manager, or see the{" "}
-          <button type="button" class="link" onClick={() => openUrl(RELEASES_URL).catch(() => {})}>
+          <button type="button" class="link" onClick={() => openLink(RELEASES_URL)}>
             release page
           </button>
           .

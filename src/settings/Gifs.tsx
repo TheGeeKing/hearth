@@ -1,6 +1,6 @@
 // Settings page: when GIFs play, and where they are searched for.
 import { createSignal, For, Show } from "solid-js";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openLink } from "../lib/share";
 import {
   getSettings,
   setGifKey,
@@ -59,7 +59,7 @@ function KeyRow(props: {
         <span class={["small", { muted: !props.hasKey }]}>
           {props.hasKey ? "✓ Key saved" : "No key"}
         </span>
-        <button type="button" class="link small" onClick={() => openUrl(props.provider.signup)}>
+        <button type="button" class="link small" onClick={() => openLink(props.provider.signup)}>
           Get a key
         </button>
       </div>

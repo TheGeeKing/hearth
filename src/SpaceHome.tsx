@@ -2,7 +2,7 @@
 // not in, with a way in. Shown in the main area while a space is open and no
 // room is. What other servers say about a room is shown as plain text.
 import { createEffect, createSignal, For, onCleanup, onSettled, Show, untrack } from "solid-js";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openLink } from "./lib/share";
 import {
   joinSpaceChild,
   knockSpaceChild,
@@ -41,7 +41,7 @@ function Linked(props: { text: string }) {
             rel="noopener noreferrer"
             onClick={(e) => {
               e.preventDefault();
-              openUrl(hrefOf(part.url)).catch(() => {});
+              openLink(hrefOf(part.url));
             }}
           >
             {part.url}

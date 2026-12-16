@@ -1,6 +1,6 @@
 // Settings page: the public name and picture, the password, and signing out.
 import { createMemo, createSignal, onCleanup, onSettled, Show } from "solid-js";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openLink } from "../lib/share";
 import {
   ownAccount,
   removeOwnAvatar,
@@ -193,7 +193,7 @@ export default function AccountSettings(props: { user: UserInfo; onSignOut: () =
           <p class="muted small">Your account's password is managed by the provider you sign in with.</p>
           <Show when={allowed().management_url}>
             {(url) => (
-              <button type="button" onClick={() => openUrl(url()).catch(() => {})}>
+              <button type="button" onClick={() => openLink(url())}>
                 Open your account page
               </button>
             )}

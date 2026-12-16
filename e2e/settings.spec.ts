@@ -28,6 +28,15 @@ test.describe("settings", () => {
     await expect(tray).toBeChecked();
   });
 
+  test("turning the message search on or off says when it failed", async ({ app }) => {
+    await openApp(app);
+    await openSettings(app);
+    await tab(app, "Messages & search");
+    await fake.fail(app, "start_search_index", "no key in the store");
+    await app.getByRole("switch", { name: /Search your messages/ }).click();
+    await expect(app.getByRole("alert")).toContainText("Could not change the message search: no key in the store");
+  });
+
   test("a desktop setting the backend refuses shows why and keeps the old value", async ({ app }) => {
     await openApp(app);
     await openSettings(app);

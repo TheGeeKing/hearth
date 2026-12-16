@@ -3,6 +3,7 @@ import { Show } from "solid-js";
 import { startSearchIndex } from "../lib/api";
 import { credentialStore } from "../lib/platform";
 import { prefs, setPref } from "../lib/prefs";
+import { showError } from "../lib/toast";
 import { Toggle } from "../ui";
 
 export default function MessagesSettings() {
@@ -40,7 +41,7 @@ export default function MessagesSettings() {
         checked={prefs().searchIndex}
         onChange={(v) => {
           setPref("searchIndex", v);
-          startSearchIndex(v, prefs().searchHistory).catch((e) => console.warn("search index", e));
+          startSearchIndex(v, prefs().searchHistory).catch((e) => void showError("Could not change the message search", e));
         }}
       />
       <Toggle
@@ -49,7 +50,7 @@ export default function MessagesSettings() {
         checked={prefs().searchHistory}
         onChange={(v) => {
           setPref("searchHistory", v);
-          if (v) startSearchIndex(prefs().searchIndex, true).catch((e) => console.warn("search index", e));
+          if (v) startSearchIndex(prefs().searchIndex, true).catch((e) => void showError("Could not index older messages", e));
         }}
       />
     </>
