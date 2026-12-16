@@ -40,6 +40,7 @@ beforeEach(() => {
     user_presence: {},
     get_user_notes: {},
     list_room_members: { members: [], can_mention_room: false },
+    list_room_people: [],
     member_names: {},
     get_settings: {},
   });
@@ -160,7 +161,7 @@ describe("Timeline", () => {
   });
 
   it("the members button opens the member list in a side panel, and closes it again", async () => {
-    backend({ list_room_members: { members: [], can_mention_room: false } });
+    backend({ list_room_members: { members: [], can_mention_room: false }, list_room_people: [] });
     const host = await open();
     await click($(host, 'button[title="Member list"]'));
     expect($(host, 'aside[aria-label="Members"]')).not.toBeNull();
@@ -169,7 +170,7 @@ describe("Timeline", () => {
   });
 
   it("shows one side panel at a time: opening the member list closes the pinned messages", async () => {
-    backend({ list_room_members: { members: [], can_mention_room: false }, pinned_messages: [] });
+    backend({ list_room_members: { members: [], can_mention_room: false }, list_room_people: [], pinned_messages: [] });
     const host = await open();
     await click($(host, 'button[title="Pinned messages"]'));
     expect($(host, 'aside[aria-label="Pinned messages"]')).not.toBeNull();

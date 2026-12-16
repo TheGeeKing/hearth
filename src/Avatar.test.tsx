@@ -26,6 +26,7 @@ beforeEach(() => {
   backend({
     user_presence: {},
     list_room_members: { members: [member(MAYA, "Maya Lopez")], can_mention_room: false },
+    list_room_people: [member(MAYA, "Maya Lopez")],
     get_user_profile: { user_id: MAYA, display_name: "Maya Lopez", avatar: null },
     set_user_note: ({ alias }: Record<string, unknown>) => ({ [MAYA]: { alias } }),
   });
