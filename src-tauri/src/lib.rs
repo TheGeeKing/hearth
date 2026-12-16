@@ -83,6 +83,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             tray::init(app.handle())?;
+            notifications::on_click(app.handle());
             media::clear_opened_files(app.handle());
             #[cfg(windows)]
             calls::init(app.handle());
@@ -106,6 +107,7 @@ pub fn run() {
         .manage(media::DroppedFiles::default())
         .manage(auth::AppState::default())
         .manage(rooms::ChatState::default())
+        .manage(notifications::PendingOpen::default())
         .manage(search_index::SearchState::default())
         .manage(crypto::CryptoState::default())
         .manage(profile::NotesLock::default())
@@ -178,6 +180,8 @@ pub fn run() {
             knocking::knock_requests,
             knocking::answer_knock,
             knocking::cancel_knock,
+            notifications::take_open_request,
+            notifications::room_reachable,
             rooms::mark_unread_from,
             rooms::edit_message,
             rooms::delete_message,

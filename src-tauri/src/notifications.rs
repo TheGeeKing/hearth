@@ -7,10 +7,17 @@
 //! honored as-is. Rooms and spaces muted from the app (for a while or for good)
 //! are kept in the local settings and checked here.
 
-use std::collections::{BTreeSet, HashSet};
+use std::{
+    collections::{BTreeSet, HashMap, HashSet},
+    sync::{
+        Mutex, PoisonError,
+        atomic::{AtomicI32, Ordering},
+    },
+    time::{Duration, Instant},
+};
 
 use matrix_sdk::{
-    Client, Room,
+    Client, Room, RoomState,
     deserialized_responses::RawAnySyncOrStrippedTimelineEvent,
     ruma::{
         RoomId, UserId,
@@ -21,13 +28,100 @@ use matrix_sdk::{
     },
     sync::Notification,
 };
-use tauri::{AppHandle, Manager};
+use serde::Serialize;
+use serde_json::Value;
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_notification::NotificationExt;
 
-use crate::{auth::AppState, room_names, rooms::ChatState, session, settings};
+use crate::{auth::AppState, room_names, rooms::ChatState, session, settings, tray};
 
 /// Longest message excerpt shown in a toast.
 const MAX_BODY_CHARS: usize = 200;
+
+/// How long a click on a pop-up stays valid while the app has not taken it yet.
+const REQUEST_LIFETIME: Duration = Duration::from_secs(2 * 60);
+
+/// Each pop-up gets its own number, so the system never merges two of them.
+static NEXT_ID: AtomicI32 = AtomicI32::new(1);
+
+/// A click on a pop-up: where the user wants to go.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct OpenRequest {
+    /// The local account ID the pop-up was shown for.
+    pub account_id: String,
+    pub room_id: String,
+    /// The message that raised it (none for an invitation).
+    pub event_id: Option<String>,
+}
+
+/// The click waiting for the frontend to take it. Only the last one is kept.
+#[derive(Default)]
+pub struct PendingOpen(Mutex<Option<(OpenRequest, Instant)>>);
+
+impl PendingOpen {
+    fn put(&self, request: OpenRequest, now: Instant) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some((request, now));
+    }
+
+    /// Hand the request over, once. One older than [`REQUEST_LIFETIME`] is dropped.
+    fn take(&self, now: Instant) -> Option<OpenRequest> {
+        let (request, since) = self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()?;
+        (now.saturating_duration_since(since) <= REQUEST_LIFETIME).then_some(request)
+    }
+}
+
+/// What a pop-up carries back when it is clicked (see `handle`).
+fn request_from(extra: &HashMap<String, Value>) -> Option<OpenRequest> {
+    let text = |key: &str| {
+        extra
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+    };
+    Some(OpenRequest {
+        account_id: text("account")?,
+        room_id: text("room")?,
+        event_id: text("event"),
+    })
+}
+
+/// Listen for clicks on pop-ups, once, at start-up. The plugin runs the handler
+/// on a background thread and wants it back quickly, so it only reads what the
+/// pop-up carries and leaves the rest to a task.
+pub fn on_click(app: &AppHandle) {
+    let handle = app.clone();
+    let listening = app.notification().on_action(move |performed| {
+        if performed.action_id() != "tap" {
+            return;
+        }
+        let Some(request) = performed
+            .notification()
+            .and_then(|n| request_from(n.extra()))
+        else {
+            return;
+        };
+        let app = handle.clone();
+        tauri::async_runtime::spawn(async move {
+            app.state::<PendingOpen>().put(request, Instant::now());
+            tray::show_main_window(&app);
+            let _ = app.emit("open-request", ());
+        });
+    });
+    if let Err(e) = listening {
+        tracing::warn!("clicks on notifications will do nothing: {e}");
+    }
+}
+
+/// The click on a pop-up that has not been taken yet, if it is still fresh.
+#[tauri::command]
+pub fn take_open_request(pending: State<'_, PendingOpen>) -> Option<OpenRequest> {
+    pending.take(Instant::now())
+}
 
 /// Notify for every event the push rules select. Call once per client;
 /// `account_id` is the account the client belongs to.
@@ -101,8 +195,50 @@ async fn handle(
     if session::load_index().is_ok_and(|i| i.accounts.len() > 1) {
         title = format!("{title} ({me})");
     }
-    if let Err(e) = app.notification().builder().title(title).body(body).show() {
+    let shown = app
+        .notification()
+        .builder()
+        .id(NEXT_ID.fetch_add(1, Ordering::Relaxed))
+        .title(title)
+        .body(body)
+        .extra("account", &account_id)
+        .extra("room", room.room_id().as_str())
+        .extra("event", event_id_of(&notification))
+        .show();
+    if let Err(e) = shown {
         tracing::warn!("could not show a notification: {e}");
+    }
+}
+
+/// Can the room of a clicked pop-up be shown in the active account? Not once we
+/// left it or were banned: its pop-up is then a leftover.
+#[tauri::command]
+pub async fn room_reachable(auth: State<'_, AppState>, room_id: String) -> Result<bool, String> {
+    let client = auth
+        .client
+        .lock()
+        .await
+        .clone()
+        .ok_or_else(|| "Not signed in".to_owned())?;
+    let room_id = RoomId::parse(&room_id).map_err(|e| e.to_string())?;
+    Ok(client
+        .get_room(&room_id)
+        .is_some_and(|room| is_listed(room.state())))
+}
+
+/// The room list shows rooms we are in, are invited to, or knocked on.
+fn is_listed(state: RoomState) -> bool {
+    matches!(
+        state,
+        RoomState::Joined | RoomState::Invited | RoomState::Knocked
+    )
+}
+
+/// The ID of the event that raised a notification (an invitation has none).
+fn event_id_of(notification: &Notification) -> Option<String> {
+    match &notification.event {
+        RawAnySyncOrStrippedTimelineEvent::Sync(raw) => raw.get_field("event_id").ok().flatten(),
+        RawAnySyncOrStrippedTimelineEvent::Stripped(_) => None,
     }
 }
 
@@ -193,6 +329,74 @@ fn truncate(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn request(room: &str) -> OpenRequest {
+        OpenRequest {
+            account_id: "a1".into(),
+            room_id: room.into(),
+            event_id: Some("$e".into()),
+        }
+    }
+
+    fn extra(pairs: &[(&str, Value)]) -> HashMap<String, Value> {
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), v.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn a_click_is_read_from_what_the_pop_up_carried() {
+        let clicked = extra(&[
+            ("account", "a1".into()),
+            ("room", "!r:x".into()),
+            ("event", "$e".into()),
+        ]);
+        assert_eq!(request_from(&clicked), Some(request("!r:x")));
+        // An invitation has no event.
+        let invite = extra(&[
+            ("account", "a1".into()),
+            ("room", "!r:x".into()),
+            ("event", Value::Null),
+        ]);
+        assert_eq!(request_from(&invite).map(|r| r.event_id), Some(None));
+        // Without an account or a room there is nowhere to go.
+        assert_eq!(request_from(&extra(&[("room", "!r:x".into())])), None);
+        let no_room = extra(&[("account", "a1".into()), ("room", "".into())]);
+        assert_eq!(request_from(&no_room), None);
+        assert_eq!(request_from(&HashMap::new()), None);
+    }
+
+    #[test]
+    fn a_request_is_handed_over_once_and_the_last_one_wins() {
+        let pending = PendingOpen::default();
+        let now = Instant::now();
+        assert_eq!(pending.take(now), None);
+        pending.put(request("!first:x"), now);
+        pending.put(request("!second:x"), now);
+        assert_eq!(pending.take(now), Some(request("!second:x")));
+        assert_eq!(pending.take(now), None);
+    }
+
+    #[test]
+    fn a_request_older_than_two_minutes_is_dropped() {
+        let pending = PendingOpen::default();
+        let now = Instant::now();
+        pending.put(request("!r:x"), now);
+        let late = now + REQUEST_LIFETIME + Duration::from_secs(1);
+        assert_eq!(pending.take(late), None);
+        pending.put(request("!r:x"), now);
+        assert_eq!(pending.take(now + REQUEST_LIFETIME), Some(request("!r:x")));
+    }
+
+    #[test]
+    fn only_rooms_in_the_list_can_be_opened_from_a_pop_up() {
+        assert!(is_listed(RoomState::Joined));
+        assert!(is_listed(RoomState::Invited));
+        assert!(is_listed(RoomState::Knocked));
+        assert!(!is_listed(RoomState::Left));
+        assert!(!is_listed(RoomState::Banned));
+    }
 
     #[test]
     fn long_text_is_cut_on_a_char_boundary() {
