@@ -1411,6 +1411,49 @@ mod tests {
         assert_eq!(RoomSummary::from_room(&blank).await.topic, None);
     }
 
+    /// An invitation to a space is a space, so the list can tell it apart.
+    #[tokio::test]
+    async fn an_invitation_to_a_space_is_a_space() {
+        use matrix_sdk::ruma::events::AnyStrippedStateEvent;
+        use matrix_sdk::ruma::serde::Raw;
+        use matrix_sdk_test::InvitedRoomBuilder;
+
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let stripped = |json: serde_json::Value| {
+            Raw::<AnyStrippedStateEvent>::from_json_string(json.to_string()).unwrap()
+        };
+        let me = client.user_id().unwrap().to_string();
+        let mut seen = Vec::new();
+        for (room_id, space) in [
+            (room_id!("!s:hs.org"), true),
+            (room_id!("!r:hs.org"), false),
+        ] {
+            let mut create = serde_json::json!({
+                "type": "m.room.create", "state_key": "", "sender": "@maya:hs.org",
+                "content": { "room_version": "11" },
+            });
+            if space {
+                create["content"]["type"] = "m.space".into();
+            }
+            let member = serde_json::json!({
+                "type": "m.room.member", "state_key": me, "sender": "@maya:hs.org",
+                "content": { "membership": "invite" },
+            });
+            let room = server
+                .sync_room(
+                    &client,
+                    InvitedRoomBuilder::new(room_id)
+                        .add_state_event(stripped(create))
+                        .add_state_event(stripped(member)),
+                )
+                .await;
+            let summary = RoomSummary::from_room(&room).await;
+            seen.push((summary.is_invite, summary.is_space));
+        }
+        assert_eq!(seen, [(true, true), (true, false)]);
+    }
+
     /// A room whose encryption is not known yet counts as encrypted, but the
     /// lock must not show.
     #[test]
