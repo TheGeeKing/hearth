@@ -50,6 +50,22 @@ test.describe("the home of a space", () => {
     expect(await fake.calls(app, "join_space_child")).toEqual([{ spaceId: "!garden:x", roomId: "!r39:x" }]);
   });
 
+  test("stays as it is when the space gets an update", async ({ app }) => {
+    await openApp(app);
+    await fake.setSpaceHome(app, "!garden:x", [[child("!a:x", "Alpha")]]);
+    await app.getByRole("button", { name: "Garden Club", exact: true }).first().click();
+    await expect(rowOf(app, "Alpha")).toBeVisible();
+    await app.getByLabel("Search the rooms of this space").fill("alp");
+    const loads = (await fake.calls(app, "space_home")).length;
+    await app.evaluate(() => {
+      const f = (window as any).__fake;
+      f.emit("room-list", [{ op: "set", index: 0, value: { ...f.rooms[0], topic: "Fresh topic" } }]);
+    });
+    await expect(home(app).getByText("Fresh topic")).toBeVisible();
+    await expect(app.getByLabel("Search the rooms of this space")).toHaveValue("alp");
+    expect(await fake.calls(app, "space_home")).toHaveLength(loads);
+  });
+
   test("loads more pages on request", async ({ app }) => {
     await openApp(app);
     await fake.setSpaceHome(app, "!garden:x", [[child("!a:x", "Alpha")], [child("!b:x", "Beta")]]);

@@ -235,6 +235,12 @@ export default function Chat(props: {
   /** The last room opened from each space, by space ID. */
   const lastRoomInSpace = new Map<string, string>();
 
+  /** The space whose home can be shown: joined, not only asked for. */
+  const homeSpace = () => {
+    const space = currentSpace();
+    return space && !space.is_invite && !space.is_knocked ? space : undefined;
+  };
+
   /** A joined space is not a conversation: choosing one shows its home. */
   const isHomeOnly = (roomId: string) => {
     const room = rooms.find((r) => r.room_id === roomId);
@@ -612,17 +618,17 @@ export default function Chat(props: {
           keyed
           fallback={
             <Show
-              when={currentSpace() && !currentSpace()!.is_invite && !currentSpace()!.is_knocked ? currentSpace() : undefined}
+              when={homeSpace()?.room_id}
               keyed
               fallback={<div class="empty-main muted">Pick a conversation on the left.</div>}
             >
-              {(space) => (
-                <SpaceHome
-                  space={space}
-                  rooms={rooms}
-                  onOpenRoom={openRoom}
-                  onOpenSpace={openSpaceHome}
-                />
+              {/* By ID: the space changes with each update of the list, its home stays. */}
+              {(_spaceId) => (
+                <Show when={homeSpace()}>
+                  {(space) => (
+                    <SpaceHome space={space()} rooms={rooms} onOpenRoom={openRoom} onOpenSpace={openSpaceHome} />
+                  )}
+                </Show>
               )}
             </Show>
           }
