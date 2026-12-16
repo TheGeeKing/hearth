@@ -14,7 +14,7 @@ use matrix_sdk::{
     Room, RoomState,
     room::{Receipts, edit::EditedContent},
     ruma::{
-        EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId,
+        EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId,
         api::client::receipt::create_receipt::v3::ReceiptType,
         events::{
             Mentions,
@@ -43,6 +43,7 @@ use tokio::sync::Mutex;
 use crate::{
     auth::AppState,
     diff::ListDiff,
+    room_names::{FormerMember, RoomLabel, UNNAMED_ROOM, room_label},
     threads,
     timeline_view::{TimelineItemView, reply_needing_details, timeline_item_view},
 };
@@ -134,9 +135,14 @@ impl ChatState {
 pub struct RoomSummary {
     room_id: String,
     name: String,
+    /// Nobody else is in the room. `name` is then who it was with, if known.
+    is_empty: bool,
     is_dm: bool,
-    /// For a DM with a single other person: their user ID.
+    /// For a DM with a single other person: their user ID. It stays set after
+    /// they leave.
     dm_user: Option<String>,
+    /// For an empty room that isn't marked as a DM: the one person it was with.
+    former_user: Option<String>,
     is_invite: bool,
     /// We asked to join and nobody has answered yet.
     is_knocked: bool,
@@ -162,16 +168,23 @@ pub struct RoomSummary {
 
 impl RoomSummary {
     async fn from_room(room: &Room) -> Self {
-        let name = room
-            .cached_display_name()
-            .map(|n| n.to_string())
-            .or_else(|| room.name())
-            .unwrap_or_else(|| room.room_id().to_string());
+        let label = room_label(room).await.unwrap_or_else(|| RoomLabel {
+            name: UNNAMED_ROOM.to_owned(),
+            is_empty: false,
+            former: None,
+        });
+        let dm_user = dm_user(room).await;
+        let avatar = avatar_url(room, dm_user.as_deref(), label.former.as_ref())
+            .await
+            .and_then(|url| serde_json::to_string(&MediaSource::Plain(url)).ok());
         Self {
             room_id: room.room_id().to_string(),
-            name,
             is_dm: room.direct_targets_length() > 0,
-            dm_user: dm_user(room),
+            former_user: match (&dm_user, &label.former) {
+                (None, Some(former)) => Some(former.user_id.to_string()),
+                _ => None,
+            },
+            dm_user: dm_user.map(|id| id.to_string()),
             is_invite: room.state() == RoomState::Invited,
             is_knocked: room.state() == RoomState::Knocked,
             is_space: room.is_space(),
@@ -186,35 +199,43 @@ impl RoomSummary {
             favourite: room.is_favourite(),
             low_priority: room.is_low_priority(),
             last_activity: room.latest_event_timestamp().map(|ts| u64::from(ts.0)),
-            avatar: avatar_url(room)
-                .await
-                .and_then(|url| serde_json::to_string(&MediaSource::Plain(url)).ok()),
+            avatar,
             children: if room.is_space() {
                 space_children(room).await
             } else {
                 Vec::new()
             },
+            name: label.name,
+            is_empty: label.is_empty,
         }
     }
 }
 
-/// The room avatar, or for a DM without one, the other person's avatar.
-async fn avatar_url(room: &Room) -> Option<matrix_sdk::ruma::OwnedMxcUri> {
+/// The room avatar, or for a DM without one, the other person's avatar. A room
+/// that person has left keeps it.
+async fn avatar_url(
+    room: &Room,
+    dm_user: Option<&UserId>,
+    former: Option<&FormerMember>,
+) -> Option<matrix_sdk::ruma::OwnedMxcUri> {
     if let Some(url) = room.avatar_url() {
         return Some(url);
     }
-    if room.direct_targets_length() == 0 {
-        return None;
-    }
-    let user_id = OwnedUserId::try_from(dm_user(room)?).ok()?;
-    let member = room.get_member_no_sync(&user_id).await.ok()??;
-    member.avatar_url().map(|url| url.to_owned())
+    let user_id = dm_user.or(former.map(|f| f.user_id.as_ref()))?.to_owned();
+    let member = room.get_member_no_sync(&user_id).await.ok().flatten();
+    member
+        .and_then(|m| m.avatar_url().map(ToOwned::to_owned))
+        .or_else(|| former.filter(|f| f.user_id == user_id)?.avatar.clone())
 }
 
-fn dm_user(room: &Room) -> Option<String> {
+/// The other person of a one-to-one DM. For an invitation to one, who sent it.
+pub(crate) async fn dm_user(room: &Room) -> Option<OwnedUserId> {
     let targets = room.direct_targets();
     match targets.len() {
-        1 => targets.iter().next()?.as_user_id().map(|id| id.to_string()),
+        0 if room.state() == RoomState::Invited && room.is_direct().await.unwrap_or(false) => {
+            Some(room.invite_details().await.ok()?.inviter_id)
+        }
+        1 => targets.iter().next()?.as_user_id().map(ToOwned::to_owned),
         _ => None,
     }
 }

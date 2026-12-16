@@ -43,10 +43,15 @@ export const switchAccount = (accountId: string) =>
 
 export type RoomSummary = {
   room_id: string;
+  /** For a room whose last other member left, the name it had with them. */
   name: string;
+  /** Nobody else is in the room, joined or invited. Says nothing about why. */
+  is_empty: boolean;
   is_dm: boolean;
-  /** For a DM with a single other person: their user ID. */
+  /** For a DM with a single other person: their user ID, also once they left. */
   dm_user: string | null;
+  /** For an empty room that isn't marked as a DM: the one person it was with. */
+  former_user: string | null;
   is_invite: boolean;
   /** We asked to join and nobody has answered yet. */
   is_knocked: boolean;
@@ -199,6 +204,8 @@ export type SearchHit = {
   event_id: string;
   room_id: string;
   room_name: string;
+  /** Who the conversation is with, when it is with one person. */
+  dm_user: string | null;
   sender: string;
   sender_name: string | null;
   timestamp: number;

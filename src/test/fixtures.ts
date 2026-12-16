@@ -48,8 +48,10 @@ export function roomSummary(over: Partial<RoomSummary> = {}): RoomSummary {
   return {
     room_id: "!r:hs.org",
     name: "Room",
+    is_empty: false,
     is_dm: false,
     dm_user: null,
+    former_user: null,
     is_invite: false,
     is_knocked: false,
     is_space: false,

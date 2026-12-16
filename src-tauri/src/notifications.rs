@@ -24,7 +24,7 @@ use matrix_sdk::{
 use tauri::{AppHandle, Manager};
 use tauri_plugin_notification::NotificationExt;
 
-use crate::{auth::AppState, rooms::ChatState, session, settings};
+use crate::{auth::AppState, room_names, rooms::ChatState, session, settings};
 
 /// Longest message excerpt shown in a toast.
 const MAX_BODY_CHARS: usize = 200;
@@ -134,7 +134,7 @@ async fn describe(
             let title = if room.direct_targets_length() > 0 {
                 sender
             } else {
-                format!("{sender} in {}", room_name(room))
+                format!("{sender} in {}", room_name(room).await)
             };
             Some((title, message_text(&event.content.msgtype)))
         }
@@ -146,17 +146,16 @@ async fn describe(
             let inviter = display_name(app, me, room, &event.sender).await;
             Some((
                 "New invitation".to_owned(),
-                format!("{inviter} invited you to {}", room_name(room)),
+                format!("{inviter} invited you to {}", room_name(room).await),
             ))
         }
     }
 }
 
-fn room_name(room: &Room) -> String {
-    room.cached_display_name()
-        .map(|n| n.to_string())
-        .or_else(|| room.name())
-        .unwrap_or_else(|| "a room".to_owned())
+async fn room_name(room: &Room) -> String {
+    room_names::room_label(room)
+        .await
+        .map_or_else(|| "a room".to_owned(), |l| l.name)
 }
 
 /// The private alias if one is set, else the room display name, else the localpart.

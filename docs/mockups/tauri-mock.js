@@ -30,7 +30,7 @@
 
   const me = { account_id: "a1", user_id: "@alex:matrix.org", device_id: "HEARTH", homeserver: "https://matrix.org" };
   const room = (o) => ({
-    room_id: "", name: "", is_dm: false, dm_user: null, is_invite: false, is_space: false, encrypted: true,
+    room_id: "", name: "", is_empty: false, is_dm: false, dm_user: null, former_user: null, is_invite: false, is_space: false, encrypted: true,
     unread_messages: 0, unread_notifications: 0, unread_mentions: 0, marked_unread: false,
     last_activity: NOW, avatar: null, children: [], ...o,
   });

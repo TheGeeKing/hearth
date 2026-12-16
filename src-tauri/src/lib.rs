@@ -22,6 +22,7 @@ mod previews;
 mod profile;
 mod push_settings;
 mod room_aliases;
+mod room_names;
 mod room_permissions;
 mod room_settings;
 mod room_upgrade;

@@ -37,6 +37,7 @@ use tauri::{AppHandle, Emitter, Manager, State, async_runtime::JoinHandle};
 
 use crate::{
     auth::AppState,
+    room_names::{UNNAMED_ROOM, room_label},
     search::{Codec, Doc, Engine},
     session,
     timeline_view::TimelineItemView,
@@ -403,6 +404,8 @@ pub struct SearchHitView {
     event_id: String,
     room_id: String,
     room_name: String,
+    /// Who the conversation is with, when it is with one person.
+    dm_user: Option<String>,
     sender: String,
     sender_name: Option<String>,
     timestamp: u64,
@@ -459,12 +462,16 @@ pub async fn search_messages(
             };
             names.insert(key.clone(), name);
         }
+        let label = room_label(&room).await;
+        let dm_user = match crate::rooms::dm_user(&room).await {
+            Some(id) => Some(id),
+            None => label
+                .as_ref()
+                .and_then(|l| Some(l.former.as_ref()?.user_id.clone())),
+        };
         out.push(SearchHitView {
-            room_name: room
-                .cached_display_name()
-                .map(|n| n.to_string())
-                .or_else(|| room.name())
-                .unwrap_or_else(|| hit.room_id.clone()),
+            room_name: label.map_or_else(|| UNNAMED_ROOM.to_owned(), |l| l.name),
+            dm_user: dm_user.map(|id| id.to_string()),
             sender_name: names.get(&key).cloned().flatten(),
             event_id: hit.event_id,
             room_id: hit.room_id,
