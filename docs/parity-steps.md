@@ -410,6 +410,11 @@ steps in the report.
 3. Search for leftovers: avatar markup by hand (`Explore.tsx`, `PackStore.tsx`,
    `ProfileCard.tsx` still use `avatarColor`), unused exports, commands and styles, failures
    that only reach `console.warn` after a click.
+   Also: `read` in `room_aliases.rs` says "no address" when the server refuses to answer (say
+   that it could not be read); the address section says people can join with it even when the
+   room is for invited people only; font sizes in px in `avatar.css`; `UserPermissions`
+   literals with only the old fields in `RoomMenu.tsx`; names exported by `lib/navigation.ts`
+   and other new modules that nothing uses.
 4. Compare with the Element lists in the plan, section 1, and write what still differs.
 5. Rewrite `docs/matrix-parity.md` from the code, with the file that proves each line. No
    percentages. Update the feature list in the README.
