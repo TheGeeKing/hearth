@@ -82,7 +82,8 @@
 
 /* Windows to create a space and to add rooms to one. */
 .field { display: flex; flex-direction: column; gap: 4px; }
-.picture-pick { display: flex; align-items: center; gap: 12px; }
+.picture-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.picture-pick input[type="file"] { flex: 1 1 12rem; min-width: 0; max-width: 100%; }
 .picture-preview {
   display: grid;
   place-items: center;
