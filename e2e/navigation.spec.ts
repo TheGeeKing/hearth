@@ -88,6 +88,19 @@ test.describe("side panels", () => {
     await expect(panel(app, "Search messages")).toHaveCount(0);
   });
 
+  test("Ctrl+F with the search already open goes back to its box and keeps what was typed", async ({ app }) => {
+    await openApp(app);
+    await openRoom(app, "Garden Club", "general");
+    await app.keyboard.press("Control+f");
+    const box = app.getByPlaceholder("Search general");
+    await box.fill("swap");
+    await app.getByPlaceholder("Message #general").click();
+    await expect(box).not.toBeFocused();
+    await app.keyboard.press("Control+f");
+    await expect(box).toBeFocused();
+    await expect(box).toHaveValue("swap");
+  });
+
   test("a reopened search starts empty, and an answer from before does not show", async ({ app }) => {
     await openApp(app);
     await openRoom(app, "Garden Club", "general");

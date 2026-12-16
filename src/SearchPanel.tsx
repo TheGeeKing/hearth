@@ -62,6 +62,12 @@ export default function SearchPanel(props: {
 
   onSettledAsync(async (cleanup) => {
     input.focus();
+    // Ctrl+F opens this panel; pressed again, it goes back to the box.
+    const onFind = (e: KeyboardEvent) => {
+      if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") input.focus();
+    };
+    window.addEventListener("keydown", onFind);
+    cleanup(() => window.removeEventListener("keydown", onFind));
     refreshStatus();
     const unlisten = await listen<SearchIndexProgress>("search-index", (e) => {
       setReading(e.payload.running ? e.payload : null);
