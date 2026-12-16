@@ -63,11 +63,19 @@ export type MessageActions = {
   onPickReaction: (ev: EventItem, anchor: DOMRect) => void;
   /** Open the profile card of `userId` next to the clicked element. */
   onOpenProfile: (userId: string, anchor: Element) => void;
-  /** Scroll to the message with this event ID, if it is loaded. */
+  /** Scroll to the message with this event ID, loading history until it turns up. */
   onJumpToEvent: (eventId: string) => void;
   /** Open (or start) the thread of this message. Absent inside a thread. */
   onOpenThread?: (ev: EventItem) => void;
 };
+
+/** Light a message up for a moment, after jumping to it. */
+export function flashMessage(el: HTMLElement) {
+  el.classList.remove("flash");
+  void el.offsetWidth; // restart the animation if it is already running
+  el.classList.add("flash");
+  setTimeout(() => el.classList.remove("flash"), 2000);
+}
 
 export function displayName(ev: {
   sender: string;
@@ -970,6 +978,7 @@ export default function Message(props: {
     >
       <article
         class={["message", { "group-start": props.showSender, "mentions-me": ev().mentions_me }]}
+        data-event-id={ev().event_id ?? undefined}
         onPointerEnter={() => setQuick(frequentEmoji(3))}
         onContextMenu={onContextMenu}
       >

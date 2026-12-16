@@ -30,7 +30,7 @@ import { applyDiffsPlain, type ListDiff } from "./lib/listDiff";
 import { shiftSpan, type Span } from "./lib/timelineWindow";
 import { formatDay, formatTime } from "./lib/format";
 import Composer from "./Composer";
-import Message, { firstLinks, type MessageActions } from "./Message";
+import Message, { firstLinks, flashMessage, type MessageActions } from "./Message";
 import DeleteDialog from "./DeleteDialog";
 import Thread from "./Thread";
 import { prefs, setPref } from "./lib/prefs";
@@ -43,7 +43,8 @@ import { callProblem, callRoomId, openCall } from "./CallFrame";
 import MembersPanel from "./MembersPanel";
 import PinnedPanel from "./PinnedPanel";
 import SearchPanel from "./SearchPanel";
-import { takeJump } from "./lib/jump";
+import { jumpsAsked, takeJump } from "./lib/jump";
+import "./styles/messages.css";
 
 type TimelineUpdate = { room_id: string; diffs: ListDiff<TimelineItem>[] };
 
@@ -77,7 +78,7 @@ const AT_BOTTOM_THRESHOLD = 50;
 const AWAY_THRESHOLD = 240;
 /** Opening a room with at least this many unread messages lands on the first one. */
 const MANY_UNREAD = 20;
-/** Give up looking for the read marker after this many pages of history. */
+/** Give up looking for a message, or the read marker, after this many pages of history. */
 const MAX_JUMP_PAGES = 60;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -165,14 +166,18 @@ export default function Timeline(props: {
   /** ID of the first unread event: the "New" divider is drawn above it. */
   const [firstUnreadId, setFirstUnreadId] = createSignal<string | null>(null);
   const [barDismissed, setBarDismissed] = createSignal(initialUnread === 0);
-  const [jumping, setJumping] = createSignal(false);
+  /** What is being looked for in the history, while it loads. */
+  const [jumping, setJumping] = createSignal<"unread" | "message" | null>(null);
+  /** Changes when a jump starts or is given up: an older one then stops. */
+  let jumpTurn = 0;
   const [away, setAway] = createSignal(false);
   /** The newest item the user has had in view; what comes after is "new". */
   const [seenNewestId, setSeenNewestId] = createSignal<string | null>(null);
   let receiptSent = false;
   /** "Mark as unread" was used: no automatic receipt until the user scrolls. */
   let holdRead = false;
-  let jumpCancelled = false;
+  /** The backend has sent what the room starts with. */
+  let ready = false;
 
   function countIncoming(from: number) {
     let n = 0;
@@ -380,8 +385,13 @@ export default function Timeline(props: {
     scheduleTrim();
   }
 
+  function cancelJump() {
+    jumpTurn++;
+    setJumping(null);
+  }
+
   function jumpToPresent() {
-    jumpCancelled = true;
+    cancelJump();
     if (!atPresent()) {
       // The newest rows are not rendered: swap them in at once, there is
       // nothing in between worth scrolling through.
@@ -400,52 +410,102 @@ export default function Timeline(props: {
   }
 
   /**
-   * Scroll to the first unread message, loading older pages until the read
-   * marker is there. Pages are added above the view, which stays put, so
-   * nothing moves until the single scroll at the end.
+   * Load older pages until `found`, the start of the room, or too many pages.
+   * They are added above the view, which stays put, so nothing moves meanwhile.
    */
-  async function jumpToFirstUnread() {
-    if (jumping()) return;
-    setJumping(true);
-    jumpCancelled = false;
-    try {
-      for (let pages = 0; firstUnreadIndex() < 0 && pages < MAX_JUMP_PAGES; ) {
-        if (jumpCancelled || reachedStart()) break;
-        if (loadingOlder() || trimming) {
-          await sleep(100);
-          continue;
-        }
-        pages++;
-        setLoadingOlder(true);
-        try {
-          setReachedStart(await paginateBack(roomId));
-        } finally {
-          setLoadingOlder(false);
-        }
-        await sleep(80); // let the timeline update reach us
+  async function loadOlderUntil(found: () => boolean, turn: number) {
+    for (let pages = 0; turn === jumpTurn && !found(); ) {
+      if (!ready || loadingOlder() || trimming) {
+        await sleep(60);
+        continue;
       }
-      if (jumpCancelled) return;
-      const index = firstUnreadIndex() >= 0 ? firstUnreadIndex() : 0;
-      const { lo, hi } = span();
-      let behavior: ScrollBehavior = "smooth";
-      if (index < lo || index >= hi) {
-        // Not rendered: render the rows around it and go there directly.
-        const nlo = Math.max(0, index - ROW_CHUNK);
-        stick = false;
-        setSpan({ lo: nlo, hi: Math.min(items().length, nlo + MAX_ROWS) });
-        flush(); // the row is looked up right below
-        behavior = "instant";
+      if (reachedStart() || pages >= MAX_JUMP_PAGES) return;
+      pages++;
+      setLoadingOlder(true);
+      try {
+        setReachedStart(await paginateBack(roomId));
+      } finally {
+        setLoadingOlder(false);
       }
-      const target = scroller.querySelector(
-        firstUnreadIndex() >= 0 ? ".unread-divider" : ".timeline-start",
-      );
-      if (target) target.scrollIntoView({ behavior, block: "start" });
-      else setError("Could not find the first unread message.");
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setJumping(false);
+      await sleep(80); // let the timeline update reach us
     }
+  }
+
+  /** Look for something in the history, then `show` it. A later jump, or scrolling, takes over. */
+  async function jump(what: "unread" | "message", found: () => boolean, show: () => void) {
+    const turn = ++jumpTurn;
+    const current = () => turn === jumpTurn;
+    setJumping(what);
+    try {
+      await loadOlderUntil(found, turn);
+      if (current()) show();
+    } catch (e) {
+      if (current()) setError(String(e));
+    } finally {
+      if (current()) setJumping(null);
+    }
+  }
+
+  /** Render the rows around a loaded item if they aren't. Returns how to scroll to it. */
+  function reveal(index: number): ScrollBehavior {
+    const { lo, hi } = span();
+    if (index >= lo && index < hi) return "smooth";
+    const nlo = Math.max(0, index - ROW_CHUNK);
+    stick = false;
+    setSpan({ lo: nlo, hi: Math.min(items().length, nlo + MAX_ROWS) });
+    flush(); // the row is looked up right after
+    return "instant";
+  }
+
+  async function jumpToFirstUnread() {
+    if (jumping() === "unread") return;
+    await jump(
+      "unread",
+      () => firstUnreadIndex() >= 0,
+      () => {
+        const behavior = reveal(Math.max(firstUnreadIndex(), 0));
+        const target = scroller.querySelector(
+          firstUnreadIndex() >= 0 ? ".unread-divider" : ".timeline-start",
+        );
+        if (target) target.scrollIntoView({ behavior, block: "start" });
+        else setError("Could not find the first unread message.");
+      },
+    );
+  }
+
+  const indexOfEvent = (eventId: string) =>
+    items().findIndex((i) => i.type === "event" && i.event_id === eventId);
+
+  /**
+   * Go to a message, loading older history until it turns up. Everything that
+   * leads to a message comes through here: pins, quotes, links and search.
+   */
+  async function goToMessage(eventId: string) {
+    setError("");
+    if (indexOfEvent(eventId) >= 0) {
+      cancelJump();
+      return showMessage(eventId);
+    }
+    await jump(
+      "message",
+      () => indexOfEvent(eventId) >= 0,
+      () => {
+        if (indexOfEvent(eventId) >= 0) showMessage(eventId);
+        else if (reachedStart()) setError("That message could not be found in this room.");
+        else setError("That message is too far back to jump to.");
+      },
+    );
+  }
+
+  /** Scroll to a loaded message and flash it. */
+  function showMessage(eventId: string) {
+    const index = indexOfEvent(eventId);
+    const behavior = reveal(index);
+    const el = list.querySelector<HTMLElement>(`[data-key="${CSS.escape(items()[index].id)}"]`);
+    if (!el) return;
+    el.scrollIntoView({ behavior, block: "center" });
+    // Flash the message itself: the row also contains its top margin.
+    flashMessage(el.querySelector<HTMLElement>(".message") ?? el);
   }
 
   async function markAllRead() {
@@ -545,7 +605,7 @@ export default function Timeline(props: {
     onOpenImage: (media) => setViewing(media),
     onPickReaction: (ev, anchor) => setReactPicker({ ev, anchor }),
     onOpenProfile: (userId, anchor) => openProfile(userId, anchor, roomId),
-    onJumpToEvent: (eventId) => jumpToEvent(eventId),
+    onJumpToEvent: (eventId) => void goToMessage(eventId),
     onOpenThread: (ev) => ev.event_id && setThreadId(ev.event_id),
   };
 
@@ -557,49 +617,6 @@ export default function Timeline(props: {
       setShowMembers(false);
       setThreadIdRaw(null);
     }
-  }
-
-  /** Go to a message, loading older history until it turns up. */
-  async function goToMessage(eventId: string) {
-    const loaded = () => items().some((i) => i.type === "event" && i.event_id === eventId);
-    for (let pages = 0; !loaded() && !reachedStart() && pages < MAX_JUMP_PAGES; pages++) {
-      try {
-        setReachedStart(await paginateBack(roomId));
-      } catch (e) {
-        setError(String(e));
-        return;
-      }
-      await new Promise((r) => setTimeout(r, 60));
-    }
-    if (loaded()) jumpToEvent(eventId);
-    else setError("That message is too far back to jump to.");
-  }
-
-  /** Scroll to a loaded message and flash it. Does nothing if it isn't loaded. */
-  function jumpToEvent(eventId: string) {
-    const index = items().findIndex((i) => i.type === "event" && i.event_id === eventId);
-    if (index < 0) return;
-    const key = items()[index].id;
-    jumpCancelled = true;
-    const { lo, hi } = span();
-    let behavior: ScrollBehavior = "smooth";
-    if (index < lo || index >= hi) {
-      // Not rendered: render the rows around it and go there directly.
-      const nlo = Math.max(0, index - ROW_CHUNK);
-      stick = false;
-      setSpan({ lo: nlo, hi: Math.min(items().length, nlo + MAX_ROWS) });
-      flush(); // the row is looked up right below
-      behavior = "instant";
-    }
-    const el = list.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
-    if (!el) return;
-    el.scrollIntoView({ behavior, block: "center" });
-    // Flash the message itself: the row also contains its top margin.
-    const msg = el.querySelector<HTMLElement>(".message") ?? el;
-    msg.classList.remove("flash");
-    void msg.offsetWidth; // restart the animation if it is already running
-    msg.classList.add("flash");
-    setTimeout(() => msg.classList.remove("flash"), 2000);
   }
 
   // Reaction tooltips need the reactors' display names: fetch the ones we
@@ -654,9 +671,7 @@ export default function Timeline(props: {
   onSettledAsync(async (cleanup, gone) => {
     window.addEventListener("keydown", onFind);
     cleanup(() => window.removeEventListener("keydown", onFind));
-    // Arrived from a search result in another room.
-    const target = takeJump(roomId);
-    if (target) setTimeout(() => goToMessage(target), 600);
+    cleanup(() => jumpTurn++);
     roomPermissions(roomId).then(setPermissions, () => {});
     pinnedEvents(roomId).then(setPinnedIds, () => {});
     const unlistenTyping = await listen<TypingUpdate>("typing", (e) => {
@@ -669,6 +684,7 @@ export default function Timeline(props: {
       setSpan(shiftSpan(span(), old.length, e.payload.diffs, MAX_ROWS));
       setItems(applyDiffsPlain(old, e.payload.diffs));
       flush(); // everything below is about the new list
+      ready = true;
       restoreAnchor();
       // Someone (un)pinned a message: room state events are rare, so refresh.
       if (JSON.stringify(e.payload.diffs).includes('"kind":"state"'))
@@ -739,11 +755,21 @@ export default function Timeline(props: {
     try {
       await openRoom(roomId);
     } catch (e) {
+      if (!gone()) cancelJump(); // nothing will load
       setError(String(e));
     }
     // Lots of unread messages: start at the first one instead of the bottom.
-    if (initialUnread >= MANY_UNREAD) jumpToFirstUnread();
+    if (!gone() && !jumping() && initialUnread >= MANY_UNREAD) jumpToFirstUnread();
   });
+
+  // A link, or a search result in another room, leads to a message of this one.
+  createEffect(
+    jumpsAsked,
+    () => {
+      const target = takeJump(roomId);
+      if (target) untrack(() => void goToMessage(target));
+    },
+  );
 
   /**
    * Show the avatar and name only at the start of a run of messages: a new
@@ -872,8 +898,8 @@ export default function Timeline(props: {
             {unreadCount()} new message{unreadCount() === 1 ? "" : "s"}
             <Show when={firstUnreadTime()}>{(t) => <> since {t()}</>}</Show>
           </span>
-          <button class="unread-bar-action" onClick={jumpToFirstUnread} disabled={jumping()}>
-            {jumping() ? "Loading…" : "Jump to first unread"}
+          <button class="unread-bar-action" onClick={jumpToFirstUnread} disabled={jumping() === "unread"}>
+            {jumping() === "unread" ? "Loading…" : "Jump to first unread"}
           </button>
           <button class="unread-bar-action" onClick={markAllRead}>
             Mark as read
@@ -885,11 +911,11 @@ export default function Timeline(props: {
         ref={scroller}
         onScroll={onScroll}
         onWheel={() => {
-          jumpCancelled = true;
+          cancelJump();
           headingToPresent = false;
         }}
         onTouchMove={() => {
-          jumpCancelled = true;
+          cancelJump();
           headingToPresent = false;
         }}
       >
@@ -943,6 +969,11 @@ export default function Timeline(props: {
           </For>
         </div>
       </div>
+      <Show when={jumping() === "message"}>
+        <div class="jump-loading" role="status">
+          Loading the message…
+        </div>
+      </Show>
       <Show when={away() || !atPresent()}>
         <button class="jump-present" onClick={jumpToPresent}>
           {newSinceAway() > 0
@@ -1010,7 +1041,7 @@ export default function Timeline(props: {
       <SearchPanel
         roomId={roomId}
         roomName={name()}
-        onOpen={(hit) => (hit.room_id === roomId ? goToMessage(hit.event_id) : props.onOpenMessage(hit.room_id, hit.event_id))}
+        onOpen={(hit) => (hit.room_id === roomId ? void goToMessage(hit.event_id) : props.onOpenMessage(hit.room_id, hit.event_id))}
         onClose={() => setShowSearch(false)}
       />
     </Show>
@@ -1026,7 +1057,7 @@ export default function Timeline(props: {
         roomId={roomId}
         pinned={pinned()}
         canUnpin={permissions().can_pin}
-        onJump={jumpToEvent}
+        onJump={(id) => void goToMessage(id)}
         onUnpin={(id) => report(setPinned(roomId, id, false).then(setPinnedIds))}
         onClose={() => setShowPins(false)}
       />

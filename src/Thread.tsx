@@ -13,7 +13,7 @@ import Composer from "./Composer";
 import DeleteDialog from "./DeleteDialog";
 import { FloatingEmojiPicker } from "./Pickers";
 import { applyDiffsPlain, type ListDiff } from "./lib/listDiff";
-import Message, { type MessageActions } from "./Message";
+import Message, { flashMessage, type MessageActions } from "./Message";
 import { CloseIcon, ThreadIcon } from "./icons";
 
 type ThreadUpdate = { room_id: string; thread_id: string; diffs: ListDiff<TimelineItem>[] };
@@ -61,6 +61,13 @@ export default function Thread(props: {
       );
     },
     onPickReaction: (ev, anchor) => setReactPicker({ ev, anchor }),
+    onJumpToEvent: (eventId) => {
+      // The room's own timeline doesn't have the replies of a thread.
+      const here = scroller.querySelector<HTMLElement>(`.message[data-event-id="${CSS.escape(eventId)}"]`);
+      if (!here) return props.actions.onJumpToEvent(eventId);
+      here.scrollIntoView({ behavior: "smooth", block: "center" });
+      flashMessage(here);
+    },
   }));
 
   function editLastOwnMessage() {

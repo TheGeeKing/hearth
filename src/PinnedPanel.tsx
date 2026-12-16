@@ -7,7 +7,7 @@ import { Async } from "./ui";
 
 /**
  * The side panel listing a room's pinned messages. Clicking one jumps to it
- * in the timeline (when it is loaded).
+ * in the timeline.
  */
 export default function PinnedPanel(props: {
   roomId: string;

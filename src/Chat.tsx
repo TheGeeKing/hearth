@@ -36,7 +36,7 @@ import CallFrame from "./CallFrame";
 import JoinRequests from "./JoinRequests";
 import LiveShareBar from "./LiveShareBar";
 import { resetLiveShares } from "./lib/liveShare";
-import { requestJump } from "./lib/jump";
+import { requestJump, resetJump } from "./lib/jump";
 import { closeDialog, openDialog } from "./lib/dialogs";
 import ProfileCard from "./ProfileCard";
 import { accountUnread, unreadElsewhere } from "./lib/accounts";
@@ -321,6 +321,7 @@ export default function Chat(props: {
       closeDialog();
       closeMenuDialog();
       resetRoomMenu();
+      resetJump();
       resetToasts();
       clearPreviewCache();
     }),
