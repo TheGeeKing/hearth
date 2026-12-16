@@ -23,6 +23,7 @@ mod presence;
 mod previews;
 mod profile;
 mod push_settings;
+mod receipts;
 mod room_aliases;
 mod room_menu;
 mod room_names;
@@ -131,6 +132,8 @@ pub fn run() {
             live_location::start_live_share,
             live_location::send_live_position,
             live_location::stop_live_share,
+            // Own account and privacy
+            settings::set_private_receipts,
             devices::list_devices,
             devices::rename_device,
             devices::sign_out_devices,

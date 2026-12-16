@@ -77,6 +77,8 @@ pub struct Settings {
     pub notifications: bool,
     /// Closing the window keeps the app running in the system tray.
     pub close_to_tray: bool,
+    /// Read receipts go to the homeserver only, not to the people in the room.
+    pub private_receipts: bool,
     /// Mutes of each account, by Matrix user ID.
     pub account_mutes: HashMap<String, AccountMutes>,
     /// Mutes from before accounts had their own: moved into `account_mutes` the
@@ -145,6 +147,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             notifications: true,
+            private_receipts: false,
             account_mutes: HashMap::new(),
             muted_rooms: HashMap::new(),
             muted_users: BTreeSet::new(),
@@ -240,12 +243,14 @@ pub struct SettingsView {
     has_klipy_key: bool,
     notifications: bool,
     close_to_tray: bool,
+    private_receipts: bool,
 }
 
 fn view(settings: &Settings) -> SettingsView {
     SettingsView {
         notifications: settings.notifications,
         close_to_tray: settings.close_to_tray,
+        private_receipts: settings.private_receipts,
         gif_provider: settings.gif_provider,
         gif_send_mode: settings.gif_send_mode,
         gif_rating: settings.gif_rating,
@@ -283,6 +288,35 @@ pub fn update_desktop_settings(
     let mut settings = load(&app);
     settings.notifications = notifications;
     settings.close_to_tray = close_to_tray;
+    save(&app, &settings).map_err(|e| format!("{e:#}"))?;
+    Ok(view(&settings))
+}
+
+/// Whether read receipts are to be sent privately.
+pub fn private_receipts(app: &AppHandle) -> bool {
+    load(app).private_receipts
+}
+
+/// Send read receipts privately from now on, or publicly again. Applies to
+/// every account. Refused when the homeserver doesn't know private receipts:
+/// rooms would stay unread.
+#[tauri::command]
+pub async fn set_private_receipts(
+    app: AppHandle,
+    auth: State<'_, AppState>,
+    private: bool,
+) -> CmdResult<SettingsView> {
+    if private {
+        let client = auth.client.lock().await.clone().ok_or("Not signed in")?;
+        let supported = crate::receipts::private_supported(&client)
+            .await
+            .map_err(|e| format!("Could not ask the homeserver: {e}"))?;
+        if !supported {
+            return Err("Your homeserver doesn't support private read receipts".into());
+        }
+    }
+    let mut settings = load(&app);
+    settings.private_receipts = private;
     save(&app, &settings).map_err(|e| format!("{e:#}"))?;
     Ok(view(&settings))
 }
@@ -395,6 +429,16 @@ pub async fn set_gif_key(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file from before this setting keeps what it has, and stays public.
+    #[test]
+    fn receipts_are_public_until_asked_otherwise() {
+        let old = r#"{ "notifications": false, "close_to_tray": true, "gif_rating": "pg" }"#;
+        let settings: Settings = serde_json::from_str(old).unwrap();
+        assert!(!settings.private_receipts);
+        assert!(!settings.notifications && settings.close_to_tray);
+        assert_eq!(settings.gif_rating, GifRating::Pg);
+    }
 
     #[test]
     fn old_mutes_move_to_every_account_once() {

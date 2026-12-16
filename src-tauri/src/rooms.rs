@@ -15,7 +15,6 @@ use matrix_sdk::{
     room::{Receipts, edit::EditedContent},
     ruma::{
         EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId,
-        api::client::receipt::create_receipt::v3::ReceiptType,
         events::{
             Mentions,
             room::message::{
@@ -1237,6 +1236,7 @@ pub async fn retry_decryption(
 /// open or not.
 #[tauri::command]
 pub async fn set_room_unread(
+    app: AppHandle,
     auth: State<'_, AppState>,
     room_id: String,
     unread: bool,
@@ -1249,11 +1249,9 @@ pub async fn set_room_unread(
     }
     room.set_unread_flag(false).await.map_err(err)?;
     let timeline = room.timeline().await.map_err(err)?;
-    timeline
-        .mark_as_read(ReceiptType::Read)
+    crate::receipts::mark_read(&timeline, crate::settings::private_receipts(&app))
         .await
-        .map_err(err)?;
-    Ok(())
+        .map_err(err)
 }
 
 /// Mark a message and everything after it as unread: the fully-read marker
@@ -1281,22 +1279,13 @@ pub async fn mark_unread_from(
 /// when the newest message is on screen and the window is focused, or when the
 /// user asks for it with "Mark as read".
 #[tauri::command]
-pub async fn mark_read(chat: State<'_, ChatState>, room_id: String) -> CmdResult<()> {
+pub async fn mark_read(
+    app: AppHandle,
+    chat: State<'_, ChatState>,
+    room_id: String,
+) -> CmdResult<()> {
     let timeline = open_timeline(&chat, &room_id).await?;
-    timeline
-        .mark_as_read(ReceiptType::Read)
+    crate::receipts::mark_read(&timeline, crate::settings::private_receipts(&app))
         .await
-        .map_err(err)?;
-    // A read receipt does not move the fully-read marker, which is what the
-    // "N new messages since ..." bar is drawn from: without this it stays on
-    // the first message ever seen as unread. It also covers the case where the
-    // newest message is our own (the read receipt is then redirected to an
-    // older one and often not sent at all).
-    if let Some(latest) = timeline.latest_event_id().await {
-        timeline
-            .send_multiple_receipts(Receipts::new().fully_read_marker(latest))
-            .await
-            .map_err(err)?;
-    }
-    Ok(())
+        .map_err(err)
 }
