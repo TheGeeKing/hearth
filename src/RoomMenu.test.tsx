@@ -37,7 +37,11 @@ const last = (items: MenuItem[]) => items[items.length - 1];
 /** The menu as read: groups split by "|", ticks shown. */
 const read = (items: MenuItem[]) =>
   items
-    .map((i) => (i === "separator" ? "|" : "heading" in i ? `# ${i.heading}` : `${i.checked ? "✓ " : ""}${i.label}`))
+    .map((i) => {
+      if (i === "separator") return "|";
+      if ("heading" in i) return `# ${i.heading}`;
+      return "row" in i ? i.row : `${i.checked ? "✓ " : ""}${i.label}`;
+    })
     .join(" · ");
 const menuOf = (room: RoomSummary, context: RoomMenuContext = { info: info() }) => read(roomMenuItems(room, context));
 const entry = (room: RoomSummary, label: string, context: RoomMenuContext = { info: info() }) =>
