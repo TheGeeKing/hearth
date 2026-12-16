@@ -36,7 +36,7 @@
 
 /* The row of chips above the room list. */
 .list-filter { padding: 0 8px 6px; display: flex; flex-direction: column; gap: 6px; }
-.list-chips { display: flex; flex-wrap: nowrap; align-items: center; gap: 3px; }
+.list-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 3px; }
 .list-chip {
   min-height: 0;
   padding: 3px 7px;
