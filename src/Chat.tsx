@@ -26,6 +26,8 @@ import {
 } from "./icons";
 import SettingsDialog from "./Settings";
 import RoomDialogs from "./RoomDialogs";
+import Toasts from "./Toasts";
+import { resetToasts } from "./lib/toast";
 import { ReplacedBanner } from "./RoomUpgrade";
 import CallFrame from "./CallFrame";
 import JoinRequests from "./JoinRequests";
@@ -262,6 +264,7 @@ export default function Chat(props: {
       closeSource();
       closeModeration();
       closeDialog();
+      resetToasts();
       clearPreviewCache();
     }),
   );
@@ -533,6 +536,7 @@ export default function Chat(props: {
       <Show when={newDialog() === "new-room"}>
         <NewRoomDialog onClose={() => setNewDialog(null)} onOpened={openRoom} />
       </Show>
+      <Toasts />
       <RoomDialogs
         rooms={rooms}
         ownUserId={props.user.user_id}
