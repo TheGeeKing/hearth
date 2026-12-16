@@ -235,6 +235,35 @@ test.describe("one thing on top of another: Escape closes only the top one", () 
     expect(await fake.calls(app, "kick_user")).toHaveLength(0);
   });
 
+  test("the kick confirmation over a profile card takes clicks, and both close when it is done", async ({ app }) => {
+    await fake.answer(app, "kick_user", undefined);
+    await row(app, SWAP).locator(".sender").click();
+    await card(app).getByRole("button", { name: "Kick from room" }).click();
+    const confirm = app.getByRole("dialog", { name: "Kick from room" });
+    await confirm.getByRole("button", { name: "Cancel" }).click();
+    await expect(confirm).toHaveCount(0);
+    await card(app).getByRole("button", { name: "Kick from room" }).click();
+    await confirm.getByRole("button", { name: "Kick", exact: true }).click();
+    await expect(app.getByRole("dialog")).toHaveCount(0);
+    expect(await fake.calls(app, "kick_user")).toHaveLength(1);
+  });
+
+  test("a verification request over the settings can be answered there", async ({ app }) => {
+    await fake.answer(app, "accept_verification", undefined);
+    await app.getByRole("button", { name: "Settings", exact: true }).click();
+    const settings = app.getByRole("dialog", { name: "Settings" });
+    await fake.emit(app, "verification", {
+      stage: "requested", we_started: false, is_self: true, other_user: "@alex:matrix.org", other_device: "PHONE", emojis: [], decimals: null, reason: null,
+    });
+    const verify = app.getByRole("dialog", { name: "Verify device" });
+    await verify.getByRole("button", { name: "Accept" }).click();
+    await expect.poll(() => fake.calls(app, "accept_verification")).toHaveLength(1);
+    // It asks for an answer: Escape neither dismisses it nor closes what is behind it.
+    await app.keyboard.press("Escape");
+    await expect(verify).toBeVisible();
+    await expect(settings).toBeVisible();
+  });
+
   test("a profile card over the member list", async ({ app }) => {
     await headerButton(app, "Member list");
     const members = app.getByRole("complementary", { name: "Members", exact: true });
