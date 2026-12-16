@@ -598,6 +598,34 @@ export const createRoom = (opts: {
   encrypted: boolean;
 }) => invoke<string>("create_room", opts);
 
+// --- Room menu (src-tauri/src/room_menu.rs) ---
+
+export type RoomMenuInfo = {
+  can_invite: boolean;
+  /** One other person is in it, and it isn't marked as a direct message. */
+  can_be_dm: boolean;
+  /** The spaces whose rooms we may change. Empty for a space or a conversation. */
+  spaces: { room_id: string; contains: boolean }[];
+  /** For a conversation with one person: their identity is verified. */
+  verified: boolean;
+  /** For a conversation with one person: we ignore them. */
+  ignored: boolean;
+};
+
+/** What a room's menu needs beyond the room list. Read from this device: no request is made. */
+export const roomMenuInfo = (roomId: string) => invoke<RoomMenuInfo>("room_menu_info", { roomId });
+
+/** List a room with the direct messages, or with the rooms. Nobody else sees the difference. */
+export const setRoomDirect = (roomId: string, direct: boolean) =>
+  invoke<void>("set_room_direct", { roomId, direct });
+
+/** Put a room in a space, or take it out. */
+export const setSpaceChild = (spaceId: string, roomId: string, inside: boolean) =>
+  invoke<void>("set_space_child", { spaceId, roomId, inside });
+
+/** `last_admin`: nobody who stays could give ranks any more. May ask the server for the members. */
+export const leaveInfo = (roomId: string) => invoke<{ last_admin: boolean }>("leave_info", { roomId });
+
 // --- Settings, GIFs and stickers (settings.rs, gifs.rs, stickers.rs) ---
 
 export type GifProvider = "giphy" | "klipy";

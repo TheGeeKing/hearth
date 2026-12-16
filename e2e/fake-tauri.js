@@ -154,6 +154,15 @@
     set_room_tag: () => undefined,
     room_push_mode: () => ({ custom: null, effective: "all" }),
     push_settings: () => pushSettings,
+    // --- Room menu ---
+    room_menu_info: ({ roomId }) => ({
+      can_invite: true, can_be_dm: false, verified: false, ignored: false,
+      spaces: rooms.filter((r) => r.is_space && !r.is_invite && r.room_id !== roomId)
+        .map((s) => ({ room_id: s.room_id, contains: s.children.includes(roomId) })),
+    }),
+    set_room_direct: () => undefined, set_space_child: () => undefined, set_user_ignored: () => undefined,
+    leave_info: () => ({ last_admin: false }), leave_room: () => undefined, cancel_knock: () => undefined,
+    // --- Invitations ---
     invite_details: () => ({ inviter_id: "@maya:matrix.org", inviter_name: "Maya", is_dm: false }),
     accept_invite: () => undefined, decline_invite: () => undefined,
     // --- People picker ---

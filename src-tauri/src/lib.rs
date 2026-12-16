@@ -24,6 +24,7 @@ mod previews;
 mod profile;
 mod push_settings;
 mod room_aliases;
+mod room_menu;
 mod room_names;
 mod room_permissions;
 mod room_settings;
@@ -196,6 +197,10 @@ pub fn run() {
             room_aliases::remove_room_alias,
             room_permissions::room_requirements,
             room_permissions::update_room_permissions,
+            room_menu::room_menu_info,
+            room_menu::set_room_direct,
+            room_menu::set_space_child,
+            room_menu::leave_info,
             room_upgrade::room_upgrade_info,
             room_upgrade::upgrade_room,
             membership::invite_details,
