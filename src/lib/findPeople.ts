@@ -45,7 +45,7 @@ export function splitUserIds(text: string): { ids: string[]; rest: string } {
 }
 
 /** Lower case and without accents: "Zoë" is found by "zoe". */
-const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+export const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 /** Whether every word typed is in their alias, their name or their ID. */
 export function matchesPerson(person: FoundPerson, typed: string): boolean {
