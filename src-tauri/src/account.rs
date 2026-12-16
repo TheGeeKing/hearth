@@ -5,6 +5,7 @@ use matrix_sdk::{
     AuthSession, Client, HttpError,
     config::RequestConfig,
     ruma::{
+        UserId,
         api::{
             client::{
                 account::change_password,
@@ -13,7 +14,10 @@ use matrix_sdk::{
             },
             error::ErrorKind,
         },
-        events::{ignored_user_list::IgnoredUserListEventContent, room::MediaSource},
+        events::{
+            ignored_user_list::{IgnoredUser, IgnoredUserListEventContent},
+            room::MediaSource,
+        },
     },
 };
 use mime::Mime;
@@ -234,7 +238,7 @@ fn refusal(e: &HttpError, secrets: &[&str]) -> String {
 // Ignored people
 // ---------------------------------------------------------------------------
 
-/// Serializes read-modify-write of the ignore list.
+/// Serializes read-modify-write of the ignore list, for every way of changing it.
 static IGNORE_LIST: Mutex<()> = Mutex::const_new(());
 
 /// The list as the server has it: the local copy only follows with the next sync.
@@ -264,19 +268,36 @@ pub async fn ignored_users(auth: State<'_, AppState>) -> CmdResult<Vec<String>> 
 #[tauri::command]
 pub async fn stop_ignoring(auth: State<'_, AppState>, user_id: String) -> CmdResult<Vec<String>> {
     let client = current_client(&auth).await?;
-    remove_ignored(&client, &user_id).await
+    let user_id = <&UserId>::try_from(user_id.trim())
+        .map_err(|_| format!("\"{user_id}\" is not a valid user ID"))?;
+    change_ignored(&client, user_id, false).await
 }
 
-async fn remove_ignored(client: &Client, user_id: &str) -> CmdResult<Vec<String>> {
+/// Put a person on the ignore list, or take them off it, starting from the list
+/// the server has, and one change at a time so none is lost. Returns who is
+/// ignored afterwards.
+pub(crate) async fn change_ignored(
+    client: &Client,
+    user_id: &UserId,
+    ignore: bool,
+) -> CmdResult<Vec<String>> {
+    if ignore && client.user_id() == Some(user_id) {
+        return Err("You can't ignore yourself".to_owned());
+    }
     let _guard = IGNORE_LIST.lock().await;
     let mut list = fetch_ignored(client).await?;
-    let before = list.ignored_users.len();
-    list.ignored_users.retain(|id, _| id.as_str() != user_id);
-    let left = user_ids(&list);
-    if left.len() != before {
+    let changed = if ignore {
+        list.ignored_users
+            .insert(user_id.to_owned(), IgnoredUser::new())
+            .is_none()
+    } else {
+        list.ignored_users.remove(user_id).is_some()
+    };
+    let now = user_ids(&list);
+    if changed {
         client.account().set_account_data(list).await.map_err(err)?;
     }
-    Ok(left)
+    Ok(now)
 }
 
 #[cfg(test)]
@@ -286,9 +307,10 @@ mod tests {
         test_utils::mocks::MatrixMockServer,
     };
     use serde_json::{Value, json};
+    use std::sync::Arc;
     use wiremock::{
         Mock, Request, ResponseTemplate,
-        matchers::{method, path},
+        matchers::{method, path, path_regex},
     };
 
     use super::*;
@@ -426,11 +448,115 @@ mod tests {
             .mount()
             .await;
         assert_eq!(
-            remove_ignored(&client, spam.as_str()).await.unwrap(),
+            change_ignored(&client, &spam, false).await.unwrap(),
             ["@troll:x"]
         );
         // Someone who isn't on the list changes nothing.
-        assert_eq!(remove_ignored(&client, "@nobody:x").await.unwrap().len(), 2);
+        let nobody = owned_user_id!("@nobody:x");
+        assert_eq!(
+            change_ignored(&client, &nobody, false).await.unwrap().len(),
+            2
+        );
+    }
+
+    /// A homeserver that keeps the ignore list, and is slow to give it.
+    async fn ignore_server(
+        start: &[&str],
+    ) -> (MatrixMockServer, Arc<std::sync::Mutex<Vec<String>>>) {
+        let server = MatrixMockServer::new().await;
+        let stored = Arc::new(std::sync::Mutex::new(
+            start.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>(),
+        ));
+        let on_get = stored.clone();
+        Mock::given(method("GET"))
+            .and(path_regex(r"/account_data/m\.ignored_user_list$"))
+            .respond_with(move |_: &Request| {
+                let users: serde_json::Map<String, Value> = on_get
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .map(|id| (id.clone(), json!({})))
+                    .collect();
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({ "ignored_users": users }))
+                    .set_delay(std::time::Duration::from_millis(50))
+            })
+            .mount(server.server())
+            .await;
+        let on_put = stored.clone();
+        Mock::given(method("PUT"))
+            .and(path_regex(r"/account_data/m\.ignored_user_list$"))
+            .respond_with(move |request: &Request| {
+                let body: Value = request.body_json().unwrap();
+                *on_put.lock().unwrap() = body["ignored_users"]
+                    .as_object()
+                    .unwrap()
+                    .keys()
+                    .cloned()
+                    .collect();
+                ResponseTemplate::new(200).set_body_json(json!({}))
+            })
+            .mount(server.server())
+            .await;
+        (server, stored)
+    }
+
+    #[tokio::test]
+    async fn ignoring_keeps_who_was_ignored_on_another_device() {
+        let (server, stored) = ignore_server(&["@spam:x"]).await;
+        // This device has not synced: its own copy of the list is empty.
+        let client = server.client_builder().build().await;
+        let troll = owned_user_id!("@troll:x");
+        let now = change_ignored(&client, &troll, true).await.unwrap();
+        assert_eq!(now, ["@spam:x", "@troll:x"]);
+        assert_eq!(*stored.lock().unwrap(), ["@spam:x", "@troll:x"]);
+        // Already there: nothing to send.
+        let puts = |r: &Request| r.method.as_str() == "PUT";
+        let before = server
+            .server()
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|r| puts(r))
+            .count();
+        change_ignored(&client, &troll, true).await.unwrap();
+        let after = server
+            .server()
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|r| puts(r))
+            .count();
+        assert_eq!(before, after);
+    }
+
+    #[tokio::test]
+    async fn two_changes_at_the_same_time_both_stay() {
+        let (server, stored) = ignore_server(&[]).await;
+        let client = server.client_builder().build().await;
+        let (a, b) = (owned_user_id!("@a:x"), owned_user_id!("@b:x"));
+        let (first, second) = tokio::join!(
+            change_ignored(&client, &a, true),
+            change_ignored(&client, &b, true)
+        );
+        first.unwrap();
+        second.unwrap();
+        let mut list = stored.lock().unwrap().clone();
+        list.sort();
+        assert_eq!(list, ["@a:x", "@b:x"]);
+        change_ignored(&client, &a, false).await.unwrap();
+        assert_eq!(*stored.lock().unwrap(), ["@b:x"]);
+    }
+
+    #[tokio::test]
+    async fn you_cannot_ignore_yourself() {
+        let (server, stored) = ignore_server(&[]).await;
+        let client = server.client_builder().build().await;
+        let me = client.user_id().unwrap().to_owned();
+        assert!(change_ignored(&client, &me, true).await.is_err());
+        assert!(stored.lock().unwrap().is_empty());
     }
 
     #[test]

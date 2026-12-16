@@ -366,12 +366,9 @@ pub async fn set_user_ignored(
 ) -> CmdResult<()> {
     let client = current_client(&auth).await?;
     let target = parse_user_id(&user_id)?;
-    let account = client.account();
-    if ignored {
-        account.ignore_user(target).await.map_err(err)
-    } else {
-        account.unignore_user(target).await.map_err(err)
-    }
+    crate::account::change_ignored(&client, target, ignored)
+        .await
+        .map(drop)
 }
 
 // ---------------------------------------------------------------------------
