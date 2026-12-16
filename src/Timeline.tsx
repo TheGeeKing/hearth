@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, flush, For, Match, Show, Switch, untrack } from "solid-js";
 import { onSettledAsync } from "./lib/lifecycle";
+import { messageNav } from "./lib/messageNav";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
@@ -764,6 +765,7 @@ export default function Timeline(props: {
 
   onSettledAsync(async (cleanup, gone) => {
     cleanup(takeRoomKeys({ find: findInRoom, markRead: markReadFromKey }));
+    cleanup(messageNav(list));
     cleanup(() => jumpTurn++);
     const loadPermissions = () => roomPermissions(roomId).then((p) => void (gone() || setPermissions(p)), () => {});
     void loadPermissions();

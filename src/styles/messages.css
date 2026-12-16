@@ -32,6 +32,10 @@
   text-align: center;
 }
 
+/* A message is a stop for the keyboard: ↑ ↓ move between them. */
+.message:focus { outline: none; }
+.message:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 4px; }
+
 .message-actions button[aria-expanded="true"] { background: var(--hover-strong); color: var(--text); }
 
 /* The pale lilac of pills is for dark backgrounds. */

@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { onSettledAsync } from "./lib/lifecycle";
+import { messageNav } from "./lib/messageNav";
 import { listen } from "@tauri-apps/api/event";
 import {
   closeThread,
@@ -80,6 +81,7 @@ export default function Thread(props: {
   const replies = () => events().filter((e) => e.event_id !== props.threadId);
 
   onSettledAsync(async (cleanup, gone) => {
+    cleanup(messageNav(scroller));
     const unlisten = await listen<ThreadUpdate>("thread-timeline", (e) => {
       if (e.payload.room_id !== props.roomId || e.payload.thread_id !== props.threadId) return;
       setItems((old) => applyDiffsPlain(old, e.payload.diffs));

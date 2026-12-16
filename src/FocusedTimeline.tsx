@@ -6,6 +6,7 @@ import { listen } from "@tauri-apps/api/event";
 import { closeFocused, openFocused, paginateFocused, type TimelineItem } from "./lib/api";
 import { formatDay } from "./lib/format";
 import { onSettledAsync } from "./lib/lifecycle";
+import { messageNav } from "./lib/messageNav";
 import { applyDiffsPlain, type ListDiff } from "./lib/listDiff";
 import Message, { flashMessage, type MessageActions } from "./Message";
 import { ArrowDownIcon } from "./icons";
@@ -85,6 +86,7 @@ export default function FocusedTimeline(props: {
   }
 
   onSettledAsync(async (cleanup, gone) => {
+    cleanup(messageNav(scroller));
     cleanup(() => void closeFocused(view).catch(() => {}));
     const unlisten = await listen<FocusedUpdate>("focused-timeline", (e) => {
       if (e.payload.view !== view || gone()) return;
