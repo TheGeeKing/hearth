@@ -144,6 +144,15 @@ test.describe("what a menu action says", () => {
     await expect(alert).toHaveCount(0);
   });
 
+  test("a mute the backend refuses is undone", async ({ app }) => {
+    await fake.fail(app, "set_room_mute", "disk full");
+    await general(app).click({ button: "right" });
+    await entry(app, "Mute general").click();
+    await entry(app, "For 1 hour").click();
+    await expect(app.getByRole("alert")).toContainText("Could not mute: disk full");
+    await expect(general(app)).not.toHaveClass(/muted/);
+  });
+
   test("choices that cannot load say so in the submenu", async ({ app }) => {
     await fake.fail(app, "room_push_mode", "no rules");
     await general(app).click({ button: "right" });
