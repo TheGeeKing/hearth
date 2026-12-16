@@ -1,20 +1,29 @@
 import { flush } from "solid-js";
-import { describe, expect, it } from "vitest";
-import { buildFilter, listFilter, listFilterText, resetListFilter, setListFilter, setListFilterText } from "./listFilter";
+import { afterEach, describe, expect, it } from "vitest";
+import { buildFilter, listFilter, listFilterText, resetListFilter, setListFilterText } from "./listFilter";
+import { setPref } from "./prefs";
 import { roomSummary } from "../test/fixtures";
 
 describe("listFilter", () => {
-  it("holds nothing at first, then the function itself, then nothing again", () => {
-    expect(listFilter()).toBeNull();
-    const dms = (r: { is_dm: boolean }) => r.is_dm;
-    setListFilter(dms);
-    flush();
-    // The function is stored, not called as an update.
-    expect(listFilter()).toBe(dms);
-    expect(listFilter()?.(roomSummary({ is_dm: true }))).toBe(true);
+  const context = { open: null, muted: new Set<string>(), view: "home" };
+  afterEach(() => {
+    setPref("listFilter", "all");
     resetListFilter();
     flush();
-    expect(listFilter()).toBeNull();
+  });
+
+  it("follows the chip and the text", () => {
+    expect(listFilter(context)).toBeNull();
+    setPref("listFilter", "people");
+    flush();
+    expect(listFilter(context)?.(roomSummary({ is_dm: false }))).toBe(false);
+    // The Rooms view lists no people: the chip does nothing there.
+    expect(listFilter({ ...context, view: "rooms" })).toBeNull();
+    setPref("listFilter", "all");
+    setListFilterText("maya");
+    flush();
+    expect(listFilter(context)?.(roomSummary({ name: "Maya" }))).toBe(true);
+    expect(listFilter(context)?.(roomSummary({ name: "General" }))).toBe(false);
   });
 });
 

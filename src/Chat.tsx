@@ -246,8 +246,9 @@ export default function Chat(props: {
 
   /** The sidebar as it was when it last listed the open room, top to bottom. */
   let around: string[] = [];
+  const filter = createMemo(() => listFilter({ open: selectedId(), muted: muted(), view: view() }) ?? undefined);
   const listed = createMemo(() =>
-    listSections(rooms, view(), muted(), listFilter() ?? undefined).flatMap((s) => s.rooms.map((r) => r.room_id)),
+    listSections(rooms, view(), muted(), filter()).flatMap((s) => s.rooms.map((r) => r.room_id)),
   );
   createEffect(
     () => (listed().includes(selectedId() ?? "") ? listed() : null),
@@ -511,10 +512,10 @@ export default function Chat(props: {
         <Show when={error()}>
           <p class="error pad">{error()}</p>
         </Show>
-        <ListFilter rooms={rooms} view={view()} muted={muted()} selected={selectedId()} />
+        <ListFilter rooms={rooms} view={view()} muted={muted()} filter={filter()} />
         <RoomList
           rooms={rooms}
-          filter={listFilter() ?? undefined}
+          filter={filter()}
           muted={muted()}
           view={view()}
           selected={selectedId()}

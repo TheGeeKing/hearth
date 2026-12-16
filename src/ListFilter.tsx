@@ -1,6 +1,6 @@
-import { createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
+import { createMemo, createSignal, For, Show, untrack } from "solid-js";
 import type { RoomSummary } from "./lib/api";
-import { bindListFilter, chipFor, listFilter, listFilterText, setListFilterText } from "./lib/listFilter";
+import { chipFor, listFilterText, setListFilterText, type RoomFilter } from "./lib/listFilter";
 import { prefs, setPref, type ListChip } from "./lib/prefs";
 import { listSections, type View } from "./RoomList";
 import { CloseIcon, SearchIcon } from "./icons";
@@ -18,8 +18,8 @@ export default function ListFilter(props: {
   rooms: readonly RoomSummary[];
   view: View;
   muted: Set<string>;
-  /** The open room: it stays listed. */
-  selected: string | null;
+  /** What the chip and the text let through: the list below shows the same. */
+  filter?: RoomFilter;
 }) {
   const [searching, setSearching] = createSignal(untrack(listFilterText) !== "");
   let input: HTMLInputElement | undefined;
@@ -28,12 +28,8 @@ export default function ListFilter(props: {
   const chips = () => CHIPS.filter((c) => c.chip !== "people" || props.view !== "rooms");
   const chip = (): ListChip => chipFor(prefs().listFilter, props.view);
 
-  // The chat lists what this lets through: it reads these where it lists.
-  onCleanup(bindListFilter({ open: () => props.selected, muted: () => props.muted, view: () => props.view }));
-  const filter = listFilter;
-
   const nothing = createMemo(
-    () => filter() !== null && listSections([...props.rooms], props.view, props.muted, filter() ?? undefined).length === 0,
+    () => !!props.filter && listSections([...props.rooms], props.view, props.muted, props.filter).length === 0,
   );
   const emptyText = () =>
     listFilterText().trim() ? "Nothing matches" : (CHIPS.find((c) => c.chip === chip())?.empty ?? "Nothing to show");
