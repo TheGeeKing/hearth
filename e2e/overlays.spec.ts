@@ -285,6 +285,19 @@ test.describe("one thing on top of another: Escape closes only the top one", () 
     await expect(app.getByPlaceholder("Reply in thread")).toHaveValue("unsent");
   });
 
+  test("the reaction picker over a thread, which a click outside closes too", async ({ app }) => {
+    await openedThread(app, message("$root", ...MAYA, "Root", { thread }));
+    const picker = app.locator(".floating-picker");
+    for (const leave of [() => app.keyboard.press("Escape"), () => app.locator(".timeline-header h2").click()]) {
+      await threadPanel(app).locator(".message").hover();
+      await threadPanel(app).getByTitle("Add reaction").click();
+      await expect(picker.getByPlaceholder("Search emoji")).toBeFocused();
+      await leave();
+      await expect(picker).toHaveCount(0);
+      await expect(threadPanel(app)).toBeVisible();
+    }
+  });
+
   test("the pack store, which takes the place of the settings it was opened from", async ({ app }) => {
     await app.getByRole("button", { name: "Settings", exact: true }).click();
     const settings = app.getByRole("dialog", { name: "Settings" });

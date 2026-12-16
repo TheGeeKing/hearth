@@ -291,6 +291,23 @@ test.describe("the pop-ups of the message box", () => {
     await expect(box(app)).toHaveValue("@sa");
   });
 
+  test("the emoji panel closes with Escape, a click outside and its button, and the reply stays", async ({ app }) => {
+    const toggle = app.getByRole("button", { name: "Emoji, GIFs and stickers" });
+    const panel = app.locator(".expression-panel");
+    await act(app, PHOTO, "Reply");
+    for (const close of [
+      () => app.keyboard.press("Escape"),
+      () => app.locator(".timeline-header h2").click(),
+      () => toggle.click(),
+    ]) {
+      await toggle.click();
+      await expect(app.getByPlaceholder("Search emoji")).toBeFocused();
+      await close();
+      await expect(panel).toHaveCount(0);
+      await expect(context(app)).toBeVisible();
+    }
+  });
+
   test("the emoji panel does not stay open in the next room", async ({ app }) => {
     await app.getByRole("button", { name: "Emoji, GIFs and stickers" }).click();
     await expect(app.locator(".expression-panel")).toBeVisible();

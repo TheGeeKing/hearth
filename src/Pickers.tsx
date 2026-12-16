@@ -103,6 +103,29 @@ export function EmojiPicker(props: { onPick: (emoji: string) => void; autofocus?
   let gridObserver: ResizeObserver | undefined;
   onCleanup(() => gridObserver?.disconnect());
 
+  /** A component of its own: it settles, and can take the focus, once the emoji are loaded. */
+  const Search = () => {
+    let input!: HTMLInputElement;
+    onSettled(() => {
+      if (props.autofocus) input.focus();
+    });
+    return (
+      <input
+        ref={input}
+        type="search"
+        placeholder="Search emoji"
+        value={query()}
+        onInput={(e) => setQuery(e.currentTarget.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && results()[0]) {
+            e.preventDefault();
+            pick(withTone(results()[0], tone()));
+          }
+        }}
+      />
+    );
+  };
+
   const Cell = (p: { emoji: Emoji }) => {
     const value = () => withTone(p.emoji, tone());
     return (
@@ -129,21 +152,7 @@ export function EmojiPicker(props: { onPick: (emoji: string) => void; autofocus?
     >
     <div class="emoji-picker">
       <div class="picker-search">
-        <input
-          ref={(el) => {
-            if (props.autofocus) queueMicrotask(() => el.focus());
-          }}
-          type="search"
-          placeholder="Search emoji"
-          value={query()}
-          onInput={(e) => setQuery(e.currentTarget.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && results()[0]) {
-              e.preventDefault();
-              pick(withTone(results()[0], tone()));
-            }
-          }}
-        />
+        <Search />
         <select
           class="tone-select"
           title="Skin tone"
