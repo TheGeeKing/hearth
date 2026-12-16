@@ -24,7 +24,7 @@
   --danger: #f23f43;
   --success: #23a559;
   --warning: #f0b232;
-  --badge: #f23f43;
+  --badge: #da373c;
   --mention: #c9cdfb;
   --shadow: 0 8px 16px rgb(0 0 0 / 0.24);
 
@@ -231,7 +231,7 @@ a { color: var(--link); }
   height: 16px;
   padding: 0 4px;
   border-radius: 8px;
-  background: var(--danger);
+  background: var(--badge);
   box-shadow: 0 0 0 3px var(--rail);
   color: #fff;
   font-size: 12px;
