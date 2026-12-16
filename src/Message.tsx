@@ -16,17 +16,16 @@ import {
   type RoomPermissions,
 } from "./lib/api";
 import {
-  avatarColor,
   formatDay,
   formatSize,
   formatStamp,
   formatTime,
-  initials,
 } from "./lib/format";
-import { avatarOf, ensureRoomMembers, notes, userName } from "./lib/people";
+import { ensureRoomMembers, notes, userName } from "./lib/people";
 import { formatPoint, mapUrl } from "./lib/geo";
 import { highlightHtml, splitFences } from "./lib/code";
 import { frequentEmoji } from "./lib/emoji";
+import { UserAvatar } from "./Avatar";
 import { LinkPreviewCard } from "./LinkPreview";
 import { openContextMenu, type MenuItem } from "./ContextMenu";
 import { openUserMenu } from "./UserActions";
@@ -341,16 +340,6 @@ function readBySummary(ids: string[]): string {
   return `${names[0]}, ${names[1]} and ${names.length - 2} other${names.length === 3 ? "" : "s"}`;
 }
 
-function ReadByAvatar(props: { userId: string }) {
-  return (
-    <span class="avatar read-by-avatar" style={{ background: avatarColor(props.userId) }}>
-      <Show when={avatarOf(props.userId)} fallback={initials(userName(props.userId))}>
-        {(src) => <img class="avatar-fill" src={mediaUrl(src(), { thumb: 32 })} alt="" />}
-      </Show>
-    </span>
-  );
-}
-
 /** A compact stack of avatars; hover or click lists everyone who has read up to here. */
 function ReadBy(props: { roomId: string; ids: string[] }) {
   createEffect(
@@ -381,10 +370,7 @@ function ReadBy(props: { roomId: string; ids: string[] }) {
   };
 
   return (
-    <div
-      class={["read-by", { text: prefs().readByStyle === "text" }]}
-      style={{ "--read-by-size": `${prefs().readByAvatarSize}px` }}
-    >
+    <div class={["read-by", { text: prefs().readByStyle === "text" }]}>
       <button
         ref={button}
         type="button"
@@ -399,10 +385,15 @@ function ReadBy(props: { roomId: string; ids: string[] }) {
           fallback={<span class="muted small">Seen by {readBySummary(props.ids)}</span>}
         >
           <For each={props.ids.slice(0, props.ids.length > MAX_READ_AVATARS ? MAX_READ_AVATARS - 1 : MAX_READ_AVATARS)}>
-            {(id) => <ReadByAvatar userId={id} />}
+            {(id) => <UserAvatar userId={id} size={prefs().readByAvatarSize} class="read-by-avatar" />}
           </For>
           <Show when={props.ids.length > MAX_READ_AVATARS}>
-            <span class="avatar read-by-avatar read-by-more">+{props.ids.length - (MAX_READ_AVATARS - 1)}</span>
+            <span
+              class="avatar read-by-avatar read-by-more"
+              style={{ "--avatar-size": `${prefs().readByAvatarSize}px` }}
+            >
+              +{props.ids.length - (MAX_READ_AVATARS - 1)}
+            </span>
           </Show>
         </Show>
       </button>
@@ -420,7 +411,7 @@ function ReadBy(props: { roomId: string; ids: string[] }) {
               <For each={props.ids}>
                 {(id) => (
                   <div class="read-by-row">
-                    <ReadByAvatar userId={id} />
+                    <UserAvatar userId={id} size={20} />
                     <span>{userName(id)}</span>
                   </div>
                 )}
@@ -997,8 +988,7 @@ export default function Message(props: {
             }
           >
             <button
-              class="avatar message-avatar user-link"
-              style={{ background: avatarColor(ev().sender) }}
+              class="avatar-button message-avatar"
               title={ev().sender}
               onContextMenu={(e) => {
                 e.stopPropagation();
@@ -1008,9 +998,7 @@ export default function Message(props: {
                 props.actions.onOpenProfile(ev().sender, e.currentTarget)
               }
             >
-              <Show when={ev().sender_avatar} fallback={initials(displayName(ev()))}>
-                {(src) => <img class="avatar-fill" src={mediaUrl(src(), { thumb: 40 })} alt="" />}
-              </Show>
+              <UserAvatar userId={ev().sender} name={ev().sender_name} src={ev().sender_avatar} size={40} />
             </button>
           </Show>
           <div class="message-content">

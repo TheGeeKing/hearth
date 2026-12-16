@@ -1,6 +1,5 @@
 import { createMemo, createSignal, For, refresh, Show } from "solid-js";
 import {
-  mediaUrl,
   removeRoomAvatar,
   roomSettings,
   setRoomAvatar,
@@ -8,7 +7,7 @@ import {
   type RoomSettings,
   type RoomSummary,
 } from "./lib/api";
-import { avatarColor, initials } from "./lib/format";
+import { RoomAvatar } from "./Avatar";
 import { Async, Modal, useAction } from "./ui";
 import RoomAliasesSection from "./RoomAliases";
 import RoomPermissionsSection from "./RoomPermissions";
@@ -80,16 +79,7 @@ export default function RoomSettingsDialog(props: {
         {(s) => (
           <>
             <div class="room-settings-picture">
-              <Show
-                when={s().avatar}
-                fallback={
-                  <span class="avatar large" style={{ background: avatarColor(roomId()) }}>
-                    {initials(props.room.name)}
-                  </span>
-                }
-              >
-                {(src) => <img class="avatar large avatar-img" src={mediaUrl(src(), { thumb: 96 })} alt="" />}
-              </Show>
+              <RoomAvatar room={props.room} src={s().avatar} size={72} />
               <Show when={s().can_edit_avatar}>
                 <div class="room-settings-picture-actions">
                   <input

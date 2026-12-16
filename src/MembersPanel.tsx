@@ -1,8 +1,8 @@
-import { createMemo, Errored, For, Loading, Show } from "solid-js";
-import { listRoomMembers, mediaUrl } from "./lib/api";
-import { avatarColor, initials } from "./lib/format";
+import { createMemo, Errored, For, Loading } from "solid-js";
+import { listRoomMembers } from "./lib/api";
 import { userName } from "./lib/people";
 import { CloseIcon, UsersIcon } from "./icons";
+import { UserAvatar } from "./Avatar";
 import PresenceDot from "./PresenceDot";
 import { Async } from "./ui";
 import { watchPresence } from "./lib/presence";
@@ -41,10 +41,8 @@ export default function MembersPanel(props: {
         <For each={list()}>
           {(m) => (
             <button class="member-item" onClick={(e) => props.onOpenProfile(m.user_id, e.currentTarget)}>
-              <span class="avatar member-avatar" style={{ background: avatarColor(m.user_id) }}>
-                <Show when={m.avatar} fallback={initials(userName(m.user_id, m.display_name))}>
-                  {(src) => <img class="avatar-fill" src={mediaUrl(src(), { thumb: 32 })} alt="" />}
-                </Show>
+              <span class="presence-wrap">
+                <UserAvatar userId={m.user_id} name={m.display_name} src={m.avatar} size={32} />
                 <PresenceDot userId={m.user_id} />
               </span>
               <span class="member-text">

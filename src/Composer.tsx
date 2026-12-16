@@ -2,7 +2,6 @@ import { createEffect, createSignal, flush, For, onCleanup, onSettled, Show, unt
 import {
   editMessage,
   listRoomMembers,
-  mediaUrl,
   sendFileBytes,
   sendMessage,
   typingNotice,
@@ -11,7 +10,7 @@ import {
 } from "./lib/api";
 import { prefs } from "./lib/prefs";
 import { loadDraft, returned, returnToDraft, saveDraft } from "./lib/drafts";
-import { avatarColor, initials } from "./lib/format";
+import { UserAvatar } from "./Avatar";
 import {
   finalizeMentions,
   matchMembers,
@@ -485,14 +484,9 @@ export default function Composer(props: {
                 }}
                 onMouseEnter={() => setActive(i)}
               >
-                <span
-                  class="avatar mention-avatar"
-                  style={{ background: avatarColor(c().userId ?? "@room") }}
-                >
-                  <Show when={c().avatar} fallback={c().userId ? initials(c().label) : "@"}>
-                    <img src={mediaUrl(c().avatar!, { thumb: 24 })} alt="" />
-                  </Show>
-                </span>
+                <Show when={c().userId} fallback={<span class="avatar mention-everyone">@</span>}>
+                  {(id) => <UserAvatar userId={id()} name={c().realName} src={c().avatar} size={24} />}
+                </Show>
                 <span class="mention-label">{c().label}</span>
                 <span class="mention-detail small muted">{c().detail}</span>
               </button>

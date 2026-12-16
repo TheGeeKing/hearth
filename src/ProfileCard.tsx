@@ -1,9 +1,10 @@
 import { createMemo, createSignal, For, Loading, onSettled, refresh, Show } from "solid-js";
-import { getUserProfile, mediaUrl, setUserRank, userPermissions } from "./lib/api";
-import { avatarColor, initials } from "./lib/format";
+import { getUserProfile, setUserRank, userPermissions } from "./lib/api";
+import { avatarColor } from "./lib/format";
 import { describeAgo, presenceOf, watchPresence } from "./lib/presence";
 import { closeProfile, localpart, notes, saveUserNote, type ProfileTarget } from "./lib/people";
 import { clickOutside, useAction, useEscape } from "./ui";
+import { UserAvatar } from "./Avatar";
 import { userMenuItems } from "./UserActions";
 
 const CARD_WIDTH = 300;
@@ -82,16 +83,13 @@ export default function ProfileCard(props: {
       <div class="profile-card" ref={card} role="dialog" aria-label={`Profile of ${userId()}`} style={{ width: `${CARD_WIDTH}px` }}>
         <Loading fallback={<p class="muted small pad">Loading…</p>}>
         <div class="profile-banner" style={{ background: avatarColor(userId()) }} />
-        <Show
-          when={profile()?.avatar}
-          fallback={
-            <span class="avatar profile-avatar" style={{ background: avatarColor(userId()) }}>
-              {initials(displayName())}
-            </span>
-          }
-        >
-          {(src) => <img class="avatar profile-avatar avatar-img" src={mediaUrl(src(), { thumb: 80 })} alt="" />}
-        </Show>
+        <UserAvatar
+          userId={userId()}
+          name={displayName()}
+          src={profile()?.avatar ?? null}
+          size={80}
+          class="profile-avatar"
+        />
         <div class="profile-body">
           <h3 class="profile-name">{alias().trim() || saved().alias || displayName()}</h3>
           <Show when={saved().alias}>

@@ -1,7 +1,8 @@
 import { createEffect, createMemo, createSignal, createStore, For, onCleanup, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { listen } from "@tauri-apps/api/event";
-import RoomList, { RoomAvatar, isSpaceView, roomsInSpaces, spaceRoomIds, type View } from "./RoomList";
+import { RoomAvatar, UserAvatar } from "./Avatar";
+import RoomList, { isSpaceView, roomsInSpaces, spaceRoomIds, type View } from "./RoomList";
 import { prefs, setPref, type RoomSort } from "./lib/prefs";
 import { isMutedNow, loadMutedUsers, loadMutes, mutedRoomIds, resetMutes } from "./lib/mute";
 import { clearMentionRequest } from "./lib/mentions";
@@ -23,7 +24,6 @@ import {
   SortIcon,
   StickerIcon,
 } from "./icons";
-import { avatarColor, initials } from "./lib/format";
 import SettingsDialog from "./Settings";
 import RoomSettingsDialog from "./RoomSettingsDialog";
 import { ReplacedBanner } from "./RoomUpgrade";
@@ -34,7 +34,7 @@ import { resetLiveShares } from "./lib/liveShare";
 import { requestJump } from "./lib/jump";
 import ProfileCard from "./ProfileCard";
 import { accountUnread, unreadElsewhere } from "./lib/accounts";
-import { loadUserNotes, openProfile, profileTarget, resetPeople, roomName } from "./lib/people";
+import { loadUserNotes, localpart, openProfile, profileTarget, resetPeople, roomName } from "./lib/people";
 import PackStore from "./PackStore";
 import Timeline from "./Timeline";
 import {
@@ -55,7 +55,6 @@ import {
   type Verification,
   getUserProfile,
   listAccounts,
-  mediaUrl,
   setTrayUnread,
 } from "./lib/api";
 import { applyDiffs, type ListDiff } from "./lib/listDiff";
@@ -366,7 +365,7 @@ export default function Chat(props: {
                   setSelectedId(room.room_id);
                 }}
               >
-                <RoomAvatar room={room} class="rail-avatar" />
+                <RoomAvatar room={room} size={36} />
               </button>
               <Show when={room.unread_mentions || room.unread_notifications}>
                 <span class="rail-badge">{room.unread_mentions || room.unread_notifications}</span>
@@ -414,7 +413,7 @@ export default function Chat(props: {
                 }
                 onClick={() => !justDragged && openSpace(space.room_id)}
               >
-                <RoomAvatar room={space} class="rail-avatar" />
+                <RoomAvatar room={space} size={48} />
               </RailButton>
             );
           }}
@@ -451,14 +450,11 @@ export default function Chat(props: {
         <RoomList rooms={rooms} muted={muted()} view={view()} selected={selectedId()} onSelect={selectRoom} />
         <footer class="user-panel">
           <button
-            class="avatar user-link"
-            style={{ background: avatarColor(props.user.user_id) }}
+            class="avatar-button"
             title="Your profile"
             onClick={(e) => openProfile(props.user.user_id, e.currentTarget)}
           >
-            <Show when={ownAvatar()} fallback={initials(props.user.user_id.slice(1))}>
-              {(src) => <img class="avatar-fill" src={mediaUrl(src(), { thumb: 32 })} alt="" />}
-            </Show>
+            <UserAvatar userId={props.user.user_id} name={localpart(props.user.user_id)} src={ownAvatar()} size={32} />
           </button>
           <button
             class="user-panel-text user-link"
@@ -614,10 +610,6 @@ export default function Chat(props: {
       </Show>
     </div>
   );
-}
-
-function localpart(userId: string) {
-  return userId.slice(1).split(":")[0];
 }
 
 /** A round rail icon with Discord's left-edge pill for selection and unread. */

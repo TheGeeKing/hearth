@@ -1,8 +1,7 @@
 import { createSignal, For, Show } from "solid-js";
 import type { RoomSummary } from "./lib/api";
-import { mediaUrl } from "./lib/api";
 import { prefs, setPref } from "./lib/prefs";
-import { avatarColor, initials } from "./lib/format";
+import { RoomAvatar } from "./Avatar";
 import { HashIcon } from "./icons";
 import { roomName } from "./lib/people";
 import { roomMenuHandler } from "./RoomMenu";
@@ -30,35 +29,11 @@ export function spaceRoomIds(rooms: RoomSummary[], spaceId: string): Set<string>
   return found;
 }
 
-/**
- * Thumbnail size for room avatars: the largest place they're shown (the 48px
- * space rail), so the 32px room list reuses the same cached image.
- */
-const AVATAR_SIZE = 48;
-
 /** IDs of every room listed by some joined space. */
 export function roomsInSpaces(rooms: RoomSummary[]): Set<string> {
   const ids = new Set<string>();
   for (const space of rooms) if (space.is_space) space.children.forEach((c) => ids.add(c));
   return ids;
-}
-
-/** A room or space avatar: the image when there is one, initials otherwise. */
-export function RoomAvatar(props: { room: RoomSummary; class?: string }) {
-  return (
-    <Show
-      when={props.room.avatar}
-      fallback={
-        <span class={props.class ?? "avatar"} style={{ background: avatarColor(props.room.room_id) }}>
-          {initials(props.room.name)}
-        </span>
-      }
-    >
-      {(src) => (
-        <img class={[props.class ?? "avatar", "avatar-img"]} src={mediaUrl(src(), { thumb: AVATAR_SIZE })} alt="" />
-      )}
-    </Show>
-  );
 }
 
 type Props = {
@@ -177,13 +152,18 @@ function Section(props: Props & { title: string; filter: (r: RoomSummary) => boo
                 }
               >
                 <span class="presence-wrap">
-                  <RoomAvatar room={room} />
+                  <RoomAvatar room={room} size={32} />
                   <Show when={room.dm_user && !room.is_invite}>
                     <PresenceDot userId={room.dm_user!} />
                   </Show>
                 </span>
               </Show>
               <span class="room-name">{roomName(room)}</span>
+              <Show when={room.is_empty && roomName(room) !== "Empty room"}>
+                <span class="room-empty" title="Nobody else is in this conversation">
+                  empty
+                </span>
+              </Show>
               <Show when={!muted() && (room.unread_mentions > 0 || (room.is_dm && room.unread_notifications > 0))}>
                 <span class="badge mention">{room.unread_mentions || room.unread_notifications}</span>
               </Show>

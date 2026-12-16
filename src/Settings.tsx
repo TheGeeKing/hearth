@@ -14,7 +14,8 @@ import {
   type Settings,
   type UserInfo,
 } from "./lib/api";
-import { avatarColor, initials } from "./lib/format";
+import { UserAvatar } from "./Avatar";
+import { localpart } from "./lib/people";
 import { CloseIcon } from "./icons";
 import { prefs, setPref, type AnimatedImages, type SpaceSort } from "./lib/prefs";
 import { Async, Toggle, useAction, useEscape } from "./ui";
@@ -358,11 +359,9 @@ export default function SettingsDialog(props: {
           <Show when={page() === "account"}>
             <SettingsPage title="My account">
               <div class="account-card">
-                <span class="avatar large" style={{ background: avatarColor(props.user.user_id) }}>
-                  {initials(props.user.user_id.slice(1))}
-                </span>
+                <UserAvatar userId={props.user.user_id} name={localpart(props.user.user_id)} size={72} />
                 <div>
-                  <strong>{props.user.user_id.slice(1).split(":")[0]}</strong>
+                  <strong>{localpart(props.user.user_id)}</strong>
                   <div class="muted">{props.user.user_id}</div>
                 </div>
               </div>

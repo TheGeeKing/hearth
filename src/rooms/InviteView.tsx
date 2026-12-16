@@ -1,7 +1,7 @@
 // Rooms we are not in yet: an invitation to answer, or a request we sent.
 import { createMemo, Show } from "solid-js";
 import { acceptInvite, cancelKnock, declineInvite, inviteDetails, type RoomSummary } from "../lib/api";
-import { RoomAvatar } from "../RoomList";
+import { RoomAvatar } from "../Avatar";
 import { Async, useAction } from "../ui";
 
 /** Shown instead of the timeline for rooms we're invited to. */
@@ -12,7 +12,7 @@ export function InviteView(props: { room: RoomSummary; onDeclined: () => void })
 
   return (
     <section class="invite-view">
-      <RoomAvatar room={props.room} class="avatar large" />
+      <RoomAvatar room={props.room} size={72} />
       <h2>{props.room.name}</h2>
       <p class="muted">
         <Async loading="Loading invite…" failed="Could not load the invite details">
@@ -52,7 +52,7 @@ export function KnockedView(props: { room: RoomSummary; onCancelled: () => void 
   const { busy, error, run } = useAction();
   return (
     <section class="invite-view">
-      <RoomAvatar room={props.room} class="avatar large" />
+      <RoomAvatar room={props.room} size={72} />
       <h2>{props.room.name}</h2>
       <p class="muted">
         You asked to join this room. You'll get an invitation if the people in charge accept.
