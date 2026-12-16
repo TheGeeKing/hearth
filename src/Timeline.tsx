@@ -14,6 +14,7 @@ import {
   pinnedEvents,
   roomPermissions,
   setPinned,
+  setRoomUnread,
   saveMedia,
   sendFiles,
   toggleReaction,
@@ -45,6 +46,7 @@ import RoomHeader from "./RoomHeader";
 import PinnedPanel from "./PinnedPanel";
 import SearchPanel from "./SearchPanel";
 import { jumpsAsked, takeJump } from "./lib/jump";
+import { takeRoomKeys } from "./lib/roomKeys";
 import "./styles/messages.css";
 
 type TimelineUpdate = { room_id: string; diffs: ListDiff<TimelineItem>[] };
@@ -670,6 +672,7 @@ export default function Timeline(props: {
     const open = !showSearch();
     setShowSearch(open);
     if (open) {
+      setSearchStart({ query: "", everywhere: false });
       setShowPins(false);
       setShowMembers(false);
       setThreadIdRaw(null);
@@ -723,19 +726,38 @@ export default function Timeline(props: {
     return "Several people are typing…";
   };
 
-  const onFind = (e: KeyboardEvent) => {
-    if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
-      e.preventDefault();
-      setShowSearch(true);
-      setShowPins(false);
-      setShowMembers(false);
-      setThreadIdRaw(null);
-    }
-  };
+  /** What the search panel starts with: a new one each time something is looked for from outside. */
+  const [searchStart, setSearchStart] = createSignal({ query: "", everywhere: false });
+  /** Open the search panel (Ctrl+F), with a text in it when one is given (the quick switcher). */
+  function findInRoom(text?: string) {
+    // Pressed again, with the panel open: it takes the focus on its own, and keeps what was typed.
+    if (text) setSearchStart({ query: text, everywhere: true });
+    else if (!showSearch()) setSearchStart({ query: "", everywhere: false });
+    setShowSearch(true);
+    setShowPins(false);
+    setShowMembers(false);
+    setThreadIdRaw(null);
+  }
+
+  /** Escape: the room is read, if nothing else is going on with it. */
+  function markReadFromKey(): boolean {
+    const room = props.room;
+    // Old messages cover the live ones, or are on their way: nothing here has been seen.
+    // A reply or an edit under way is what Escape would leave first.
+    if (covered() || focused() || replyTo() || editing()) return false;
+    if (!(room.marked_unread || room.unread_notifications > 0 || room.unread_mentions > 0)) return false;
+    setRoomUnread(roomId, false).then(
+      () => {
+        receiptSent = true;
+        setBarDismissed(true);
+      },
+      (e) => setError(String(e)),
+    );
+    return true;
+  }
 
   onSettledAsync(async (cleanup, gone) => {
-    window.addEventListener("keydown", onFind);
-    cleanup(() => window.removeEventListener("keydown", onFind));
+    cleanup(takeRoomKeys({ find: findInRoom, markRead: markReadFromKey }));
     cleanup(() => jumpTurn++);
     const loadPermissions = () => roomPermissions(roomId).then((p) => void (gone() || setPermissions(p)), () => {});
     void loadPermissions();
@@ -1060,13 +1082,17 @@ export default function Timeline(props: {
         {(media) => <ImageViewer media={media()} onClose={() => setViewing(null)} />}
       </Show>
     </section>
-    <Show when={showSearch()}>
+    {/* Keyed: a new look-up from outside starts the panel again with its text. */}
+    <Show when={showSearch() ? searchStart() : null} keyed>
+      {(start) => (
       <SearchPanel
+        initial={start}
         roomId={roomId}
         roomName={name()}
         onOpen={(hit) => (hit.room_id === roomId ? void goToMessage(hit.event_id) : props.onOpenMessage(hit.room_id, hit.event_id))}
         onClose={() => setShowSearch(false)}
       />
+      )}
     </Show>
     <Show when={showMembers()}>
       <MembersPanel

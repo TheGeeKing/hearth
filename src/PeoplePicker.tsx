@@ -24,9 +24,11 @@ export type PickedPeople = ReturnType<typeof createPickedPeople>;
 export function createPickedPeople(options: {
   ownUserId: () => string;
   unavailable?: (userId: string) => string | undefined;
+  /** What the search box starts with. */
+  initialText?: string;
 }) {
   const [people, setPeople] = createSignal<FoundPerson[]>([]);
-  const [text, setText] = createSignal("");
+  const [text, setText] = createSignal(options.initialText ?? "");
   const refusal = (userId: string) =>
     userId === options.ownUserId() ? "That's you" : options.unavailable?.(userId);
   const isPicked = (userId: string) => people().some((p) => p.user_id === userId);

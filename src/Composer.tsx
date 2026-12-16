@@ -646,7 +646,7 @@ export default function Composer(props: {
             } else if (e.key === "Escape" && (props.replyTo || props.editing)) {
               e.preventDefault();
               props.onCancel();
-            } else if (e.key === "ArrowUp" && !text() && !props.editing) {
+            } else if (e.key === "ArrowUp" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !text() && !props.editing) {
               e.preventDefault();
               props.onEditLast();
             }

@@ -38,11 +38,13 @@ function Highlighted(props: { text: string; ranges: [number, number][] }) {
 export default function SearchPanel(props: {
   roomId: string;
   roomName: string;
+  /** What the panel starts with, when it is opened to look for something. */
+  initial?: { query: string; everywhere: boolean };
   onOpen: (hit: SearchHit) => void;
   onClose: () => void;
 }) {
-  const [query, setQuery] = createSignal("");
-  const [everywhere, setEverywhere] = createSignal(false);
+  const [query, setQuery] = createSignal(props.initial?.query ?? "");
+  const [everywhere, setEverywhere] = createSignal(props.initial?.everywhere ?? false);
   const [hits, setHits] = createSignal<SearchHit[]>([]);
   const [error, setError] = createSignal("");
   const [enabled, setEnabled] = createSignal(true);

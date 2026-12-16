@@ -1,0 +1,35 @@
+/* The quick switcher, the list of shortcuts, the list filter, the header and the start of a room. */
+
+/* A window near the top, as the field is what it is about. */
+.modal-backdrop:has(> .switcher) { place-items: start center; padding-top: 12vh; }
+.modal.switcher { width: min(560px, 100%); padding: 12px; }
+.switcher input { width: 100%; }
+.switcher-results { max-height: min(420px, 55vh); overflow-y: auto; margin: 8px -4px 0; }
+.switcher-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.switcher-row:hover { background: var(--hover); }
+.switcher-row.active { background: var(--selected); }
+.switcher-row.action { color: var(--text-strong); }
+.switcher-row.action:first-of-type { margin-top: 0; }
+.switcher-icon { display: grid; place-items: center; width: 32px; height: 32px; flex-shrink: 0; color: var(--text-muted); }
+.switcher-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.switcher-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.switcher-text strong { font-weight: 500; color: var(--text-strong); }
+
+.shortcut-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.shortcut-list li { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 6px 0; }
+.shortcut-list kbd {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--rail);
+  font: inherit;
+  font-size: 0.9333rem;
+  color: var(--text-strong);
+}

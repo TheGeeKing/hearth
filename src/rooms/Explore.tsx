@@ -1,10 +1,11 @@
 import { createSignal, For, onSettled, Show } from "solid-js";
 import { joinRoom, knockRoom, searchPublicRooms, type PublicRoom } from "../lib/api";
 import { avatarColor, initials } from "../lib/format";
+import { takeText } from "../lib/prefill";
 import { Modal, useAction } from "../ui";
 
 export function ExploreDialog(props: { onClose: () => void; onOpened: (roomId: string) => void }) {
-  const [query, setQuery] = createSignal("");
+  const [query, setQuery] = createSignal(takeText("explore"));
   const [server, setServer] = createSignal("");
   const [rooms, setRooms] = createSignal<PublicRoom[]>([]);
   const [nextBatch, setNextBatch] = createSignal<string | null>(null);

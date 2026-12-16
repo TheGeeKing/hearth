@@ -1,6 +1,7 @@
 import { createSignal, Show } from "solid-js";
 import { createRoom, startDm, type RoomSummary } from "../lib/api";
 import PeoplePicker, { createPickedPeople, type PickedPeople } from "../PeoplePicker";
+import { takeText } from "../lib/prefill";
 import { Modal, useAction } from "../ui";
 import { createInviting, InviteProblems } from "./InvitePeople";
 
@@ -20,6 +21,8 @@ export function StartChatDialog(props: {
   const [group, setGroup] = createSignal<string | null>(null);
   const picked: PickedPeople = createPickedPeople({
     ownUserId: () => props.ownUserId,
+    // The quick switcher may have been asked to find somebody.
+    initialText: takeText("people"),
     unavailable: (id) => (inviting.isInvited(id) ? "Already invited" : undefined),
   });
   const inviting = createInviting(picked);
