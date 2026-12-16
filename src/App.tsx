@@ -6,6 +6,7 @@ import UpdateBanner from "./UpdateBanner";
 import { logout, restoreSession, switchAccount, type UserInfo } from "./lib/api";
 import { checkForUpdate } from "./lib/updater";
 import { onSettledAsync } from "./lib/lifecycle";
+import { listenKnocks } from "./lib/knocks";
 import { startOpenRequests } from "./lib/openRequest";
 import { clearAccountUnread, listenAccountUnread } from "./lib/accounts";
 import { clearDrafts, setDraftOwner } from "./lib/drafts";
@@ -59,6 +60,8 @@ function App() {
       setNotice(`${e.payload ?? "An account"} was signed out: its session has ended.`);
     });
     cleanup(unlistenExpired);
+
+    cleanup(await listenKnocks());
 
     // A click on a desktop notification, also one made before the app was ready.
     cleanup(

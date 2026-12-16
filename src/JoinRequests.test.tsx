@@ -4,6 +4,7 @@ import JoinRequests from "./JoinRequests";
 import type { KnockList } from "./lib/api";
 import { loadUserNotes, resetPeople } from "./lib/people";
 import { backend, callsTo, fire, listenerCount } from "./test/backend";
+import { listenKnocks } from "./lib/knocks";
 import { $, $$, byText, click, mount, settle } from "./test/mount";
 
 const list = (names: string[], can_answer = true): KnockList => ({
@@ -118,6 +119,7 @@ describe("JoinRequests", () => {
   it("reloads when the backend says its room changed, not on a timer, and stops once the room view is gone", async () => {
     vi.useFakeTimers();
     backend({ knock_requests: list([]) });
+    const unlisten = await listenKnocks();
     const [show, setShow] = createSignal(true);
     mount(() => (
       <Show when={show()}>
@@ -140,10 +142,11 @@ describe("JoinRequests", () => {
 
     setShow(false);
     await vi.advanceTimersByTimeAsync(0);
-    expect(listenerCount("knocks-changed")).toBe(0);
     fire("knocks-changed", "!r:hs.org");
     await vi.advanceTimersByTimeAsync(0);
     expect(callsTo("knock_requests")).toHaveLength(2);
+    unlisten();
+    expect(listenerCount("knocks-changed")).toBe(0);
   });
 
   it("looks once when the window becomes visible again, not while it is hidden", async () => {
