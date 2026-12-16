@@ -53,15 +53,15 @@ export default function MembersPanel(props: {
 
   // The room's member count changes: somebody joined, left or was removed.
   onSettledAsync(async (cleanup, gone) => {
-    const seen = new Map<string, number>();
+    /** Unknown at first: the first update may be the change itself, so it reads the list again too. */
+    let count: number | null = null;
     const unlisten = await listen<ListDiff<{ room_id: string; member_count: number }>[]>("room-list", (e) => {
       for (const diff of e.payload) {
         const values = "values" in diff ? diff.values : "value" in diff ? [diff.value] : [];
         for (const room of values) {
-          if (room.room_id !== props.roomId) continue;
-          const before = seen.get(room.room_id);
-          seen.set(room.room_id, room.member_count);
-          if (before !== undefined && before !== room.member_count) setReloads((n) => n + 1);
+          if (room.room_id !== props.roomId || room.member_count === count) continue;
+          count = room.member_count;
+          setReloads((n) => n + 1);
         }
       }
     });

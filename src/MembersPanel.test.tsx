@@ -185,16 +185,16 @@ describe("MembersPanel", () => {
     const { names } = setup();
     await settle();
     const room = (count: number) => [{ op: "set", index: 0, value: { room_id: "!a:hs.org", member_count: count } }];
-    // The first time only tells us how many there are.
-    fire("room-list", room(2));
-    await settle();
-    expect(calls).toBe(1);
-    fire("room-list", room(2));
     fire("room-list", [{ op: "set", index: 0, value: { room_id: "!other:hs.org", member_count: 9 } }]);
     await settle();
     expect(calls).toBe(1);
 
-    fire("room-list", room(3));
+    // The very first update can already be somebody joining.
+    fire("room-list", room(2));
+    await settle();
+    expect(calls).toBe(2);
+    // Any other change of the room leaves the count as it was.
+    fire("room-list", room(2));
     await settle();
     expect(calls).toBe(2);
     expect(names()).toEqual(["Amy"]);
