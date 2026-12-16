@@ -286,6 +286,32 @@ test.describe("moving around a long room", () => {
     { room_id: `!${room}:x`, room_name: room, event_id: `$l${n}`, sender: "@maya:matrix.org", sender_name: "Maya", body: `line ${n}.`, timestamp: Date.now(), highlights: [] },
   ];
 
+  test("a pinned message far up is reached with one click, and Jump to present returns", async ({ app }) => {
+    await longRoom(app);
+    await fake.answer(app, "pinned_messages", pin(110));
+    await headerButton(app, "Pinned messages").click();
+    await app.locator(".pinned-jump").click();
+    await inView(line(app, 110));
+    await jumpToPresent(app).click();
+    await inView(line(app, 299));
+    await expect(jumpToPresent(app)).toHaveCount(0);
+    // And once more: the way back did not wear out the way there.
+    await app.locator(".pinned-jump").click();
+    await inView(line(app, 110));
+  });
+
+  test("a search result from older history is loaded and reached", async ({ app }) => {
+    await longRoom(app);
+    await fake.setHistory(app, "!general:x", [lines(50, 100), lines(0, 50)]);
+    await fake.answer(app, "search_messages", hit(10));
+    await app.keyboard.press("Control+f");
+    await app.getByPlaceholder("Search general").fill("line");
+    await app.locator(".search-hit").click();
+    await inView(line(app, 10));
+    await jumpToPresent(app).click();
+    await inView(line(app, 299));
+  });
+
   test.fixme("a pinned message that is not loaded yet is fetched and reached", async ({ app }) => {
     // Nothing happens on the click: pins and quotes only reach loaded messages,
     // while a search result loads the history it needs.
@@ -307,6 +333,25 @@ test.describe("moving around a long room", () => {
     await inView(line(app, 299));
   });
 
+  test("a search result in another room opens that room at the message", async ({ app }) => {
+    await openApp(app);
+    await fake.setTimeline(app, "!photos:x", lines(50, 250));
+    await fake.setHistory(app, "!photos:x", [lines(0, 50)]);
+    await openRoom(app, "Garden Club", "general");
+    await fake.answer(app, "search_messages", hit(10, "photos"));
+    await app.keyboard.press("Control+f");
+    await app.getByRole("checkbox", { name: "All rooms" }).check();
+    await app.getByPlaceholder("Search all rooms").fill("line");
+    await app.locator(".search-hit").click();
+    await expect(app.getByPlaceholder("Message #photos")).toBeVisible();
+    await inView(line(app, 10));
+    // Coming back later is an ordinary visit, at the newest message.
+    await pickRoom(app, "general");
+    await expect(bodies(roomView(app))).toHaveText(GENERAL);
+    await pickRoom(app, "photos");
+    await inView(line(app, 249));
+  });
+
   test("leaving during a jump stops it, with nothing left over in the next room", async ({ app }) => {
     await longRoom(app);
     await fake.setHistory(app, "!general:x", Array.from({ length: 20 }, (_, i) => [message(`$h${i}`, ...MAYA, `old ${i}`)]));
@@ -322,6 +367,36 @@ test.describe("moving around a long room", () => {
     await fake.arrive(app, "!photos:x", message("$p2", ...MAYA, "And peppers"));
     await expect(bodies(roomView(app))).toHaveText([...PHOTOS, "And peppers"]);
     await expect(app.locator(".timeline .error")).toHaveCount(0);
+  });
+
+  test("a reply's quote leads to the original, also when that is far up", async ({ app }) => {
+    await openApp(app);
+    await fake.setTimeline(app, "!general:x", [
+      ...lines(100, 300),
+      message("$answer", ...MAYA, "My answer", {
+        in_reply_to: { event_id: "$l105", sender: "@maya:matrix.org", sender_name: "Maya", body: "line 105.", unavailable: false },
+      }),
+    ]);
+    await openRoom(app, "Garden Club", "general");
+    await app.getByRole("button", { name: "Jump to replied message" }).click();
+    await inView(line(app, 105));
+    await jumpToPresent(app).click();
+    await inView(app.getByText("My answer"));
+  });
+
+  test("a room with many unread messages opens on the first one, even far up", async ({ app }) => {
+    await openApp(app);
+    await updateRooms(app, { unread_messages: 150, unread_notifications: 150 }, "!general:x");
+    await fake.setTimeline(app, "!general:x", [...lines(100, 150), { type: "readMarker", id: "marker" }, ...lines(150, 300)]);
+    await openRoom(app, "Garden Club", "general");
+    await inView(app.locator(".unread-divider"));
+    await inView(line(app, 150));
+    await expect(app.getByText("Could not find the first unread message.")).toHaveCount(0);
+    await jumpToPresent(app).click();
+    await inView(line(app, 299));
+    // The bar leads back to the same place.
+    await app.getByRole("button", { name: "Jump to first unread" }).click();
+    await inView(line(app, 150));
   });
 
   test("the unread bar goes away with Mark as read, and stays away on the next visit", async ({ app }) => {

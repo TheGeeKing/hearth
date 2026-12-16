@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, Match, Show, Switch, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, flush, For, Match, Show, Switch, untrack } from "solid-js";
 import { onSettledAsync } from "./lib/lifecycle";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -206,15 +206,17 @@ export default function Timeline(props: {
     () => {
       const at = items().findIndex((i) => i.type === "readMarker");
       if (at < 0) return null;
+      // Untracked: only the items decide, not the write this effect makes.
+      const firstUnread = untrack(firstUnreadId);
       // Our own messages are never "new": sending one must not bring the divider
       // and the bar back.
       const next = items()
         .slice(at + 1)
         .find((i) => i.type === "event" && !i.is_own);
-      if (!next || next.id === firstUnreadId()) return null;
+      if (!next || next.id === firstUnread) return null;
       return {
         id: next.id,
-        noneYet: firstUnreadId() === null,
+        noneYet: firstUnread === null,
         current: untrack(firstUnreadIndex),
         target: items().findIndex((i) => i.id === next.id),
       };
@@ -422,6 +424,7 @@ export default function Timeline(props: {
         const nlo = Math.max(0, index - ROW_CHUNK);
         stick = false;
         setSpan({ lo: nlo, hi: Math.min(items().length, nlo + MAX_ROWS) });
+        flush(); // the row is looked up right below
         behavior = "instant";
       }
       const target = scroller.querySelector(
@@ -576,6 +579,7 @@ export default function Timeline(props: {
       const nlo = Math.max(0, index - ROW_CHUNK);
       stick = false;
       setSpan({ lo: nlo, hi: Math.min(items().length, nlo + MAX_ROWS) });
+      flush(); // the row is looked up right below
       behavior = "instant";
     }
     const el = list.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
@@ -852,7 +856,7 @@ export default function Timeline(props: {
         <div class="unread-bar" role="status">
           <span class="unread-bar-text">
             {unreadCount()} new message{unreadCount() === 1 ? "" : "s"}
-            <Show when={firstUnreadTime()}>{(t) => ` since ${t()}`}</Show>
+            <Show when={firstUnreadTime()}>{(t) => <> since {t()}</>}</Show>
           </span>
           <button class="unread-bar-action" onClick={jumpToFirstUnread} disabled={jumping()}>
             {jumping() ? "Loading…" : "Jump to first unread"}
