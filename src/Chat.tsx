@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, createStore, flush, For, onClea
 import type { JSX } from "@solidjs/web";
 import { listen } from "@tauri-apps/api/event";
 import { RoomAvatar, UserAvatar } from "./Avatar";
-import RoomList, { isSpaceView, type View } from "./RoomList";
+import RoomList, { isSpaceView, listSections, type View } from "./RoomList";
 import { roomsInSpaces, spaceRoomIds } from "./lib/spaces";
 import { prefs, setPref, type RoomSort } from "./lib/prefs";
 import { isMutedNow, loadMutedUsers, loadMutes, mutedRoomIds, resetMutes } from "./lib/mute";
@@ -233,6 +233,28 @@ export default function Chat(props: {
   function openRoom(roomId: string) {
     setNewDialog(null);
     setSelectedId(roomId);
+  }
+
+  /** The sidebar as it was when it last listed the open room, top to bottom. */
+  let around: string[] = [];
+  const listed = createMemo(() => listSections(rooms, view(), muted()).flatMap((s) => s.rooms.map((r) => r.room_id)));
+  createEffect(
+    () => (listed().includes(selectedId() ?? "") ? listed() : null),
+    (ids) => {
+      if (ids) around = ids;
+    },
+  );
+
+  /** We left this room or space: show what was next to it. Left from its menu, it may not be on screen. */
+  function onLeft(id: string) {
+    if (view() === id) setView(selectedId() && !selectedRoom()?.is_dm ? "rooms" : "home");
+    if (selectedId() !== id) return;
+    const at = around.indexOf(id);
+    const neighbour = [...around.slice(at + 1), ...around.slice(0, Math.max(at, 0)).reverse()].find((other) =>
+      rooms.some((r) => r.room_id === other && other !== id && !r.is_invite && !r.is_knocked),
+    );
+    if (neighbour) selectRoom(neighbour);
+    else setSelectedId(null);
   }
 
   /** Unread state of a rail entry: a count of mentions, a dot, or nothing. */
@@ -552,10 +574,7 @@ export default function Chat(props: {
         rooms={rooms}
         ownUserId={props.user.user_id}
         onOpenRoom={openRoom}
-        onLeft={(roomId) => {
-          // Left from its menu, a room may not be the one on screen.
-          if (selectedId() === roomId) setSelectedId(null);
-        }}
+        onLeft={onLeft}
       />
 
       <Show when={profileTarget()} keyed>
