@@ -11,7 +11,17 @@ export type SpaceSort = "manual" | "recent";
 /** Order of the rooms and DMs in the sidebar. */
 export type RoomSort = "recent" | "unread" | "az" | "custom";
 
+/** Light or dark, or whichever the system uses. */
+export type ThemeChoice = "system" | "light" | "dark";
+
+export type TextSize = "small" | "default" | "large" | "larger";
+
+// public/theme.js reads `theme`, `textSize` and `compact` before the app loads.
 export type Prefs = {
+  theme: ThemeChoice;
+  textSize: TextSize;
+  /** Less space between messages and between rooms. */
+  compact: boolean;
   roomSort: RoomSort;
   /** Room IDs in the order the user dragged them (custom sort). */
   roomOrder: string[];
@@ -50,6 +60,9 @@ export type Prefs = {
 
 const KEY = "prefs";
 const DEFAULTS: Prefs = {
+  theme: "system",
+  textSize: "default",
+  compact: false,
   roomSort: "recent",
   roomOrder: [],
   spaceSort: "manual",

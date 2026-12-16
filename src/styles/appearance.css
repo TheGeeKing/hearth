@@ -1,0 +1,16 @@
+/* Text size: sizes in rem and em follow the root. The default is 15px. */
+:root[data-text="small"] { font-size: 14px; }
+:root[data-text="large"] { font-size: 17px; }
+:root[data-text="larger"] { font-size: 19px; }
+
+/* Compact: less space between messages and between rooms. */
+:root[data-density="compact"] .message { padding-top: 0; padding-bottom: 0; }
+:root[data-density="compact"] .message.group-start { margin-top: 6px; }
+:root[data-density="compact"] .message-body,
+:root[data-density="compact"] .message-meta,
+:root[data-density="compact"] .gutter-time { line-height: 1.25rem; }
+:root[data-density="compact"] .date-divider { margin: 12px 16px 4px; }
+:root[data-density="compact"] .state-event { margin-top: 1px; margin-bottom: 1px; }
+:root[data-density="compact"] .room-item { height: 36px; }
+:root[data-density="compact"] .room-item.channel { height: 28px; }
+:root[data-density="compact"] .room-section { margin-top: 10px; }
