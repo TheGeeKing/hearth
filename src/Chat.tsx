@@ -38,6 +38,9 @@ import LiveShareBar from "./LiveShareBar";
 import { resetLiveShares } from "./lib/liveShare";
 import { requestJump, resetJump } from "./lib/jump";
 import { configureNavigation, resetNavigation } from "./lib/navigation";
+import { listFilter, resetListFilter } from "./lib/listFilter";
+import ListFilter from "./ListFilter";
+import ChatExtras from "./ChatExtras";
 import type { PageId } from "./settings/pages";
 import { closeRoomPreview } from "./lib/roomLinks";
 import RoomPreview from "./RoomPreview";
@@ -254,7 +257,9 @@ export default function Chat(props: {
 
   /** The sidebar as it was when it last listed the open room, top to bottom. */
   let around: string[] = [];
-  const listed = createMemo(() => listSections(rooms, view(), muted()).flatMap((s) => s.rooms.map((r) => r.room_id)));
+  const listed = createMemo(() =>
+    listSections(rooms, view(), muted(), listFilter() ?? undefined).flatMap((s) => s.rooms.map((r) => r.room_id)),
+  );
   createEffect(
     () => (listed().includes(selectedId() ?? "") ? listed() : null),
     (ids) => {
@@ -328,6 +333,7 @@ export default function Chat(props: {
       resetRoomMenu();
       resetJump();
       resetNavigation();
+      resetListFilter();
       closeRoomPreview();
       resetToasts();
       clearPreviewCache();
@@ -514,8 +520,10 @@ export default function Chat(props: {
         <Show when={error()}>
           <p class="error pad">{error()}</p>
         </Show>
+        <ListFilter />
         <RoomList
           rooms={rooms}
+          filter={listFilter() ?? undefined}
           muted={muted()}
           view={view()}
           selected={selectedId()}
@@ -655,6 +663,7 @@ export default function Chat(props: {
       <Show when={verification()}>
         {(v) => <VerificationDialog verification={v()} onClose={() => setVerification(null)} />}
       </Show>
+      <ChatExtras rooms={rooms} selected={selectedId()} view={view()} muted={muted()} order={listed} />
     </div>
   );
 }

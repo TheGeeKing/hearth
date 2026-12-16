@@ -40,13 +40,23 @@ function sorted(list: RoomSummary[], muted: Set<string>): RoomSummary[] {
   }
 }
 
-/** What the sidebar lists for a view, top to bottom. Sections with no room are left out. */
-export function listSections(rooms: RoomSummary[], view: View, muted: Set<string>): ListSection[] {
+/**
+ * What the sidebar lists for a view, top to bottom. Sections with no room are left out.
+ * A room that `filter` refuses is not listed, whatever its section; a space view still
+ * holds what the space lists.
+ */
+export function listSections(
+  rooms: RoomSummary[],
+  view: View,
+  muted: Set<string>,
+  filter?: (room: RoomSummary) => boolean,
+): ListSection[] {
   const space = isSpaceView(view) ? spaceRoomIds(rooms, view) : null;
   const inSpaces = roomsInSpaces(rooms);
-  const invites = rooms.filter((r) => r.is_invite && (!space || space.has(r.room_id)));
+  const shown = (r: RoomSummary) => !filter || filter(r);
+  const invites = rooms.filter((r) => r.is_invite && (!space || space.has(r.room_id)) && shown(r));
   const visible = rooms.filter((r) => {
-    if (r.is_invite) return false;
+    if (r.is_invite || !shown(r)) return false;
     if (space) return space.has(r.room_id);
     if (r.is_space) return false;
     if (view === "home") return r.is_dm;
@@ -79,6 +89,8 @@ type Props = {
   onSelect: (roomId: string) => void;
   /** A right-click beside the rooms. */
   onListMenu?: (e: MouseEvent) => void;
+  /** Rooms it refuses are not listed. */
+  filter?: (room: RoomSummary) => boolean;
 };
 
 const [roomDrag, setRoomDrag] = createSignal<{ id: string; over: number; section: string } | null>(null);
@@ -187,7 +199,7 @@ function Section(props: Props & { title: string; shown: RoomSummary[] }) {
 }
 
 export default function RoomList(props: Props) {
-  const sections = createMemo(() => listSections(props.rooms, props.view, props.muted));
+  const sections = createMemo(() => listSections(props.rooms, props.view, props.muted, props.filter));
   return (
     <nav
       class="room-list"
