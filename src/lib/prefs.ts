@@ -39,6 +39,8 @@ export type Prefs = {
    * clicked. Otherwise they show a still frame, which also uses far less memory.
    */
   animatedImages: AnimatedImages;
+  /** Sub-spaces folded in the sidebar, by space ID. */
+  collapsedSpaces: string[];
   /** The Rooms view only lists rooms that don't belong to a joined space. */
   hideSpaceRooms: boolean;
   /** Show a preview card under messages that contain a link. */
@@ -74,6 +76,7 @@ const DEFAULTS: Prefs = {
   spaceSort: "manual",
   spaceOrder: [],
   animatedImages: "hover",
+  collapsedSpaces: [],
   hideSpaceRooms: false,
   linkPreviews: true,
   encryptedLinkPreviews: false,

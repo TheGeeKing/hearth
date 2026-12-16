@@ -24,3 +24,61 @@ export function roomsInSpaces(rooms: RoomSummary[]): Set<string> {
   for (const space of rooms) if (space.is_space) space.children.forEach((c) => ids.add(c));
   return ids;
 }
+
+/** A space with the rooms it lists directly, and the spaces inside it. */
+export type SpaceNode = { space: RoomSummary; rooms: RoomSummary[]; children: SpaceNode[] };
+
+/**
+ * What a space lists, as nested groups. Only what the room list has: a room we
+ * are not in is not here. A space already on the path from the top is left out
+ * (spaces can list each other), a sub-space listed by two parents shows under
+ * both, and a room is listed once per node.
+ */
+export function spaceTree(rooms: readonly RoomSummary[], spaceId: string): SpaceNode | undefined {
+  const byId = new Map(rooms.map((r) => [r.room_id, r]));
+  const build = (space: RoomSummary, path: readonly string[]): SpaceNode => {
+    const here = [...path, space.room_id];
+    const node: SpaceNode = { space, rooms: [], children: [] };
+    for (const id of new Set(space.children)) {
+      const child = byId.get(id);
+      if (!child) continue;
+      if (!child.is_space) node.rooms.push(child);
+      else if (!child.is_invite && !here.includes(id)) node.children.push(build(child, here));
+    }
+    return node;
+  };
+  const root = byId.get(spaceId);
+  return root?.is_space ? build(root, []) : undefined;
+}
+
+/** The IDs of the spaces inside a node, itself included. */
+function spacesIn(node: SpaceNode, into = new Set<string>()): Set<string> {
+  into.add(node.space.room_id);
+  node.children.forEach((c) => spacesIn(c, into));
+  return into;
+}
+
+/**
+ * The joined spaces no other joined space lists. When some are only reachable
+ * through each other (a loop with nothing above it), the one with the smallest
+ * ID of them stays on top, so that no space disappears.
+ */
+export function topLevelSpaces(rooms: readonly RoomSummary[]): RoomSummary[] {
+  const spaces = rooms.filter((r) => r.is_space && !r.is_invite);
+  const listed = new Set(
+    spaces.flatMap((s) => s.children.filter((id) => id !== s.room_id)),
+  );
+  const top = spaces.filter((s) => !listed.has(s.room_id));
+  const reached = new Set<string>();
+  const reach = (space: RoomSummary) => {
+    const node = spaceTree(rooms, space.room_id);
+    if (node) spacesIn(node, reached);
+  };
+  top.forEach(reach);
+  for (const space of [...spaces].sort((a, b) => (a.room_id < b.room_id ? -1 : 1))) {
+    if (reached.has(space.room_id)) continue;
+    top.push(space);
+    reach(space);
+  }
+  return top;
+}

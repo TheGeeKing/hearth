@@ -3,7 +3,7 @@ import type { JSX } from "@solidjs/web";
 import { listen } from "@tauri-apps/api/event";
 import { RoomAvatar, UserAvatar } from "./Avatar";
 import RoomList, { isSpaceView, listSections, type View } from "./RoomList";
-import { roomsInSpaces, spaceRoomIds } from "./lib/spaces";
+import { roomsInSpaces, spaceRoomIds, topLevelSpaces } from "./lib/spaces";
 import { prefs, setPref, type RoomSort } from "./lib/prefs";
 import { isMutedNow, loadMutedUsers, loadMutes, mutedRoomIds, resetMutes } from "./lib/mute";
 import { clearMentionRequest } from "./lib/mentions";
@@ -102,11 +102,9 @@ export default function Chat(props: {
   const [storeOpen, setStoreOpen] = createSignal(false);
 
   const selectedRoom = () => rooms.find((r) => r.room_id === selectedId());
-  /** Joined spaces that aren't a sub-space of another joined space. */
+  /** Joined spaces that no other joined space lists (one of a loop, if there is no other way in). */
   const topSpaces = createMemo(() => {
-    const spaces = rooms.filter((r) => r.is_space && !r.is_invite);
-    const nested = new Set(spaces.flatMap((s) => s.children));
-    const top = spaces.filter((s) => !nested.has(s.room_id));
+    const top = topLevelSpaces(rooms);
     if (prefs().spaceSort === "recent") {
       const latest = (s: RoomSummary) => {
         const ids = spaceRoomIds(rooms, s.room_id);
@@ -248,7 +246,7 @@ export default function Chat(props: {
   let around: string[] = [];
   const filter = createMemo(() => listFilter({ open: selectedId(), muted: muted(), view: view() }) ?? undefined);
   const listed = createMemo(() =>
-    listSections(rooms, view(), muted(), filter()).flatMap((s) => s.rooms.map((r) => r.room_id)),
+    listSections(rooms, view(), muted(), filter(), selectedId()).flatMap((s) => s.rooms.map((r) => r.room_id)),
   );
   createEffect(
     () => (listed().includes(selectedId() ?? "") ? listed() : null),

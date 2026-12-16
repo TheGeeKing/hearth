@@ -1,0 +1,47 @@
+/* Sub-spaces in the sidebar: a header that folds the rooms under it. */
+.space-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 12px 0 2px calc((var(--depth, 1) - 1) * 12px);
+  color: var(--channel);
+}
+.space-group-chevron,
+.space-group-name {
+  background: none;
+  color: inherit;
+  min-height: 0;
+}
+.space-group-chevron {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 4px;
+}
+.space-group-chevron svg { transition: transform 0.12s; transform: rotate(90deg); }
+.space-group.folded .space-group-chevron svg { transform: none; }
+.space-group-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  text-align: left;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+.space-group-chevron:hover,
+.space-group-name:hover { background: var(--hover); color: var(--text); }
+.space-group-dot {
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--text-strong);
+}
