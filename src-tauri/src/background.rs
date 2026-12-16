@@ -57,14 +57,29 @@ pub async fn start_service(
     client: Client,
 ) -> Result<Arc<SyncService>, matrix_sdk_ui::sync_service::Error> {
     let service = Arc::new(
-        SyncService::builder(client)
+        SyncService::builder(client.clone())
             .with_offline_mode()
             .build()
             .await?,
     );
     service.start().await;
     keep_alive(&service);
+    resume_unsent_messages(&client).await;
     Ok(service)
+}
+
+/// Send the messages that were still waiting when the app last closed.
+///
+/// The send queue keeps them on disk, but only starts a room's sending task when
+/// that room's queue is first used: without this, an unsent message waits until
+/// its room is opened. Safe to call again and again: the queue of a room is made
+/// once, so a message is never sent twice. When the queue is disabled this does
+/// nothing, and enabling it again (`retry`) resumes the waiting messages itself.
+pub(crate) async fn resume_unsent_messages(client: &Client) {
+    client
+        .send_queue()
+        .respawn_tasks_for_rooms_with_unsent_requests()
+        .await;
 }
 
 /// Restart the service whenever it ends up in a terminal state. It holds only
@@ -200,5 +215,104 @@ async fn count(app: &AppHandle, id: &str, client: &Client) -> AccountUnread {
         account_id: id.to_owned(),
         notifications,
         mentions,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use matrix_sdk::{
+        ruma::{event_id, events::room::message::RoomMessageEventContent, room_id},
+        test_utils::mocks::MatrixMockServer,
+    };
+    use matrix_sdk_test::JoinedRoomBuilder;
+
+    use super::*;
+
+    fn sends(requests: &[wiremock::Request]) -> usize {
+        requests
+            .iter()
+            .filter(|r| r.method.as_str() == "PUT" && r.url.path().contains("/send/"))
+            .count()
+    }
+
+    /// A message left unsent when the app closed goes out once the account is
+    /// opened again, without its room being opened, and goes out only once.
+    #[tokio::test]
+    async fn a_message_left_unsent_goes_out_once_after_a_restart() {
+        let server = MatrixMockServer::new().await;
+        let store = std::env::temp_dir().join(format!(
+            "hearth-send-queue-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let room_id = room_id!("!r:hs.org");
+        let open = || {
+            server
+                .client_builder()
+                .on_builder(|builder| builder.sqlite_store(&store, None))
+                .build()
+        };
+
+        // The first run: the queue is off (no network), the message is kept.
+        {
+            let client = open().await;
+            client.send_queue().set_enabled(false).await;
+            let room = server
+                .sync_room(&client, JoinedRoomBuilder::new(room_id))
+                .await;
+            room.send_queue()
+                .send(RoomMessageEventContent::text_plain("hello").into())
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            sends(&server.server().received_requests().await.unwrap()),
+            0
+        );
+
+        // The second run.
+        server.mock_room_state_encryption().plain().mount().await;
+        server
+            .mock_room_send()
+            .ok(event_id!("$sent:hs.org"))
+            .expect(1)
+            .mount()
+            .await;
+        let client = open().await;
+        assert!(client.get_room(room_id).is_some());
+        assert_eq!(
+            sends(&server.server().received_requests().await.unwrap()),
+            0
+        );
+        resume_unsent_messages(&client).await;
+        // Again, as happens with each switch of account.
+        resume_unsent_messages(&client).await;
+        let sent = async {
+            while sends(&server.server().received_requests().await.unwrap()) == 0 {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), sent)
+            .await
+            .expect("the message was not sent");
+        assert_eq!(
+            sends(&server.server().received_requests().await.unwrap()),
+            1
+        );
+        drop(client);
+        let _ = std::fs::remove_dir_all(&store);
+    }
+
+    /// With the queue disabled nothing is sent, and nothing breaks.
+    #[tokio::test]
+    async fn a_disabled_queue_sends_nothing() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        client.send_queue().set_enabled(false).await;
+        resume_unsent_messages(&client).await;
+        assert!(!client.send_queue().is_enabled());
     }
 }
