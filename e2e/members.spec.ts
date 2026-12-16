@@ -78,6 +78,8 @@ test.describe("the member list", () => {
     await openMembers(app, { list_room_people: crowd });
     const scroller = panel(app).locator(".member-scroll");
     await scroller.evaluate((el) => (el.scrollTop = 4000));
+    // The rows of the top are gone: those now drawn are the ones to look at.
+    await expect(panel(app).locator(".member-item", { hasText: "P000" })).toHaveCount(0);
     const target = panel(app).locator(".member-item").nth(5);
     const targetName = await target.locator("strong").innerText();
     await target.focus();
