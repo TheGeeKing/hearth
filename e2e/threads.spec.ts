@@ -165,6 +165,18 @@ test.describe("replies and late updates", () => {
   });
 });
 
+test.describe("a first reply", () => {
+  test("the first reply to a message stays under it when the thread is opened again", async ({ app }) => {
+    await gardenWithThreads(app);
+    await openThread(app, "Which seeds?");
+    await closeThread(app);
+    await fake.arriveInThread(app, "$quiet", message("$q1", ...MAYA, "Hello?"));
+    await fake.arrive(app, "!general:x", { ...quiet, thread: summary(1) });
+    await openThread(app, "Nobody answered this");
+    await expect(bodies(threadPanel(app))).toHaveText(["Nobody answered this", "Hello?"]);
+  });
+});
+
 test.describe("threads that are slow or fail", () => {
   test("a thread closed while it is still loading can be reopened", async ({ app }) => {
     await gardenWithThreads(app);

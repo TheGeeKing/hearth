@@ -211,7 +211,9 @@
     },
     /** The same for a reply in a thread. */
     arriveInThread(threadId, item) {
-      threads[threadId] = [...(threads[threadId] || []), item];
+      // A thread with no stored replies yet starts from its root.
+      const root = Object.values(timelines).flat().filter((m) => m.event_id === threadId);
+      threads[threadId] = [...(threads[threadId] || root), item];
       if (open.thread?.threadId === threadId) emitThread([{ op: "pushBack", value: item }]);
     },
     callsTo: (cmd) => calls.filter((c) => c.cmd === cmd).map((c) => c.args),
