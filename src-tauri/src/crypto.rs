@@ -448,6 +448,35 @@ pub async fn verify_this_device(app: AppHandle, auth: State<'_, AppState>) -> Cm
     Ok(())
 }
 
+/// Ask another person to verify with us, by a message in our direct chat with
+/// them (created if there is none).
+#[tauri::command]
+pub async fn verify_user(
+    app: AppHandle,
+    auth: State<'_, AppState>,
+    user_id: String,
+) -> CmdResult<()> {
+    let client = current_client(&auth).await?;
+    // Only a verified session can sign someone else's identity.
+    if status(&client).verified != Some(true) {
+        return Err("Verify this session before verifying other people".into());
+    }
+    let user_id = UserId::parse(&user_id).map_err(err)?;
+    let encryption = client.encryption();
+    let identity = match encryption.get_user_identity(&user_id).await.map_err(err)? {
+        Some(identity) => identity,
+        // Not known yet when we share no encrypted room with them.
+        None => encryption
+            .request_user_identity(&user_id)
+            .await
+            .map_err(err)?
+            .ok_or("They haven't set up encryption verification, so they can't be verified")?,
+    };
+    let request = identity.request_verification().await.map_err(err)?;
+    track(app, request).await;
+    Ok(())
+}
+
 /// Accept a verification request sent by another device.
 #[tauri::command]
 pub async fn accept_verification(crypto: State<'_, CryptoState>) -> CmdResult<()> {

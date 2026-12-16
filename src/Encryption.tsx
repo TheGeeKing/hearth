@@ -204,11 +204,23 @@ export function VerificationDialog(props: { verification: Verification; onClose:
           </div>
         </Match>
         <Match when={v().stage === "requested"}>
-          <p>
-            Open Element (or another app where you're signed in) and accept the verification
-            request there.
-          </p>
-          <p class="muted small">Waiting for your other device…</p>
+          <Show
+            when={v().is_self}
+            fallback={
+              <>
+                <p>
+                  <strong>{v().other_user}</strong> needs to accept the request in your direct chat.
+                </p>
+                <p class="muted small">Waiting for them…</p>
+              </>
+            }
+          >
+            <p>
+              Open Element (or another app where you're signed in) and accept the verification
+              request there.
+            </p>
+            <p class="muted small">Waiting for your other device…</p>
+          </Show>
           <div class="modal-actions">
             <button class="link" onClick={cancel}>
               Cancel

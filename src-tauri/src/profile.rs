@@ -54,6 +54,8 @@ pub struct Profile {
     display_name: Option<String>,
     /// JSON-encoded `MediaSource`, for `media://`.
     avatar: Option<String>,
+    /// Whether we have verified this person's identity.
+    verified: bool,
 }
 
 /// The room's member event when there is one (it is what others see in that
@@ -67,6 +69,13 @@ pub async fn get_user_profile(
     let client = current_client(&auth).await?;
     let user_id = parse_user_id(&user_id)?;
     let avatar_json = |url| serde_json::to_string(&MediaSource::Plain(url)).ok();
+    let verified = client
+        .encryption()
+        .get_user_identity(user_id)
+        .await
+        .ok()
+        .flatten()
+        .is_some_and(|identity| identity.is_verified());
 
     if let Some(room) = room_id
         .as_deref()
@@ -81,6 +90,7 @@ pub async fn get_user_profile(
                 .avatar_url()
                 .map(|u| u.to_owned())
                 .and_then(avatar_json),
+            verified,
         });
     }
 
@@ -97,6 +107,7 @@ pub async fn get_user_profile(
             .ok()
             .flatten()
             .and_then(avatar_json),
+        verified,
     })
 }
 
