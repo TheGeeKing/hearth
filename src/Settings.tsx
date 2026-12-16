@@ -23,8 +23,10 @@ export default function SettingsDialog(props: {
   onSignOut: () => void;
   onOpenStore: () => void;
   onClose: () => void;
+  /** The page shown first. */
+  page?: PageId;
 }) {
-  const [page, setPage] = createSignal<PageId>("account");
+  const [page, setPage] = createSignal<PageId>(props.page ?? "account");
   const [query, setQuery] = createSignal("");
   const results = () => searchSettings(query());
   let screen!: HTMLDivElement;

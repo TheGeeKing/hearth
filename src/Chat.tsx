@@ -37,6 +37,8 @@ import JoinRequests from "./JoinRequests";
 import LiveShareBar from "./LiveShareBar";
 import { resetLiveShares } from "./lib/liveShare";
 import { requestJump, resetJump } from "./lib/jump";
+import { configureNavigation, resetNavigation } from "./lib/navigation";
+import type { PageId } from "./settings/pages";
 import { closeRoomPreview } from "./lib/roomLinks";
 import RoomPreview from "./RoomPreview";
 import { closeDialog, openDialog } from "./lib/dialogs";
@@ -103,7 +105,8 @@ export default function Chat(props: {
   const [dialog, setDialog] = createSignal<Dialog>(null);
   const [newDialog, setNewDialog] = createSignal<"start-chat" | "explore" | "new-room" | null>(null);
   const [view, setView] = createSignal<View>("home");
-  const [settingsOpen, setSettingsOpen] = createSignal(false);
+  /** The app settings are open, on this page (`undefined` is the first one). */
+  const [settingsOpen, setSettingsOpen] = createSignal<{ page?: PageId } | null>(null);
   const [storeOpen, setStoreOpen] = createSignal(false);
 
   const selectedRoom = () => rooms.find((r) => r.room_id === selectedId());
@@ -324,6 +327,7 @@ export default function Chat(props: {
       closeMenuDialog();
       resetRoomMenu();
       resetJump();
+      resetNavigation();
       closeRoomPreview();
       resetToasts();
       clearPreviewCache();
@@ -365,6 +369,14 @@ export default function Chat(props: {
   }
 
   configureUserActions({ ownUserId: () => props.user.user_id, onOpenRoom: openRoom });
+  configureNavigation({
+    openRoom,
+    openSpace,
+    openSettings: (page) => setSettingsOpen({ page }),
+    startChat: () => setNewDialog("start-chat"),
+    newRoom: () => setNewDialog("new-room"),
+    explore: () => setNewDialog("explore"),
+  });
   configureRoomMenu({ rooms: () => rooms, onOpenRoom: openRoom, onGone: closeRoom });
 
   const ownName = () => userName(props.user.user_id, ownProfile(props.user.user_id)?.name);
@@ -536,7 +548,7 @@ export default function Chat(props: {
               </span>
             </Show>
           </button>
-          <button class="icon-button" title="Settings" onClick={() => setSettingsOpen(true)}>
+          <button class="icon-button" title="Settings" onClick={() => setSettingsOpen({})}>
             <GearIcon size={18} />
           </button>
         </footer>
@@ -580,7 +592,7 @@ export default function Chat(props: {
                       requestJump(roomId, eventId);
                       openRoom(roomId);
                     }}
-                    onOpenSettings={() => setSettingsOpen(true)}
+                    onOpenSettings={() => setSettingsOpen({})}
                     onOpenStore={() => setStoreOpen(true)}
                   />
                 </Show>
@@ -619,16 +631,20 @@ export default function Chat(props: {
       <Show when={storeOpen()}>
         <PackStore onClose={() => setStoreOpen(false)} />
       </Show>
-      <Show when={settingsOpen()}>
-        <SettingsDialog
-          user={props.user}
-          onSignOut={props.onSignOut}
-          onOpenStore={() => {
-            setSettingsOpen(false);
-            setStoreOpen(true);
-          }}
-          onClose={() => setSettingsOpen(false)}
-        />
+      {/* Keyed: opening the settings again, on another page, shows that page. */}
+      <Show when={settingsOpen()} keyed>
+        {(opened) => (
+          <SettingsDialog
+            user={props.user}
+            page={opened.page}
+            onSignOut={props.onSignOut}
+            onOpenStore={() => {
+              setSettingsOpen(null);
+              setStoreOpen(true);
+            }}
+            onClose={() => setSettingsOpen(null)}
+          />
+        )}
       </Show>
       <Show when={dialog() === "recovery-key"}>
         <RecoveryKeyDialog onClose={() => setDialog(null)} />
