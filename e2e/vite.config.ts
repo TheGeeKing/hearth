@@ -7,5 +7,5 @@ export default defineConfig({
   root: fileURLToPath(new URL("..", import.meta.url)),
   plugins: [solid()],
   resolve: { conditions: ["browser", "development"] },
-  server: { port: 1431, strictPort: true },
+  server: { port: Number(process.env.E2E_PORT ?? 1431), strictPort: true },
 });
