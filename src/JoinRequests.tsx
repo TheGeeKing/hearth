@@ -1,7 +1,7 @@
 // People asking to join the open room, for those who may let them in.
 import { createMemo, createSignal, For, Loading, onSettled, refresh, Show } from "solid-js";
 import { answerKnock, knockRequests } from "./lib/api";
-import { localpart } from "./lib/people";
+import { userName } from "./lib/people";
 import { useAction } from "./ui";
 
 const REFRESH_MS = 30_000;
@@ -37,7 +37,7 @@ export default function JoinRequests(props: { roomId: string }) {
               {(r) => (
                 <li>
                   <div class="join-request-who">
-                    <strong>{r.display_name ?? localpart(r.user_id)}</strong>
+                    <strong>{userName(r.user_id, r.display_name)}</strong>
                     <span class="muted small"> {r.user_id}</span>
                     <Show when={r.reason}>
                       <div class="small">“{r.reason}”</div>

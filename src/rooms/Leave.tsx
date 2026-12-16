@@ -1,5 +1,6 @@
 import { Show } from "solid-js";
 import { leaveRoom, type RoomSummary } from "../lib/api";
+import { roomName } from "../lib/people";
 import { Modal, useAction } from "../ui";
 
 export function LeaveRoomDialog(props: {
@@ -15,7 +16,7 @@ export function LeaveRoomDialog(props: {
   }
 
   return (
-    <Modal title={`Leave ${props.room.name}?`} onClose={props.onClose}>
+    <Modal title={`Leave ${roomName(props.room)}?`} onClose={props.onClose}>
       <p class="muted">
         {props.room.is_dm
           ? "You'll leave this conversation. You can be invited again later."

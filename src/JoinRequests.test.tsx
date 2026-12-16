@@ -2,6 +2,7 @@ import { createSignal, Show } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import JoinRequests from "./JoinRequests";
 import type { KnockList } from "./lib/api";
+import { loadUserNotes, resetPeople } from "./lib/people";
 import { backend, callsTo } from "./test/backend";
 import { $, $$, byText, click, mount, settle } from "./test/mount";
 
@@ -10,7 +11,10 @@ const list = (names: string[], can_answer = true): KnockList => ({
   requests: names.map((n) => ({ user_id: `@${n}:hs.org`, display_name: n === "nameless" ? null : n.toUpperCase(), reason: null })),
 });
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  resetPeople();
+});
 
 describe("JoinRequests", () => {
   it("shows nothing when nobody is asking", async () => {
@@ -18,6 +22,15 @@ describe("JoinRequests", () => {
     const host = mount(() => <JoinRequests roomId="!r:hs.org" />);
     await settle();
     expect(host.textContent).toBe("");
+  });
+
+  it("names people by the private alias", async () => {
+    backend({ knock_requests: list(["amy"]), get_user_notes: { "@amy:hs.org": { alias: "Sis" } } });
+    await loadUserNotes();
+    const host = mount(() => <JoinRequests roomId="!r:hs.org" />);
+    await settle();
+    await click(byText(host, "Review", "button"));
+    expect($(host, ".join-request-who strong")!.textContent).toBe("Sis");
   });
 
   it("shows nothing to someone who may not answer", async () => {

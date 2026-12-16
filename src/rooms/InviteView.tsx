@@ -2,23 +2,28 @@
 import { createMemo, Show } from "solid-js";
 import { acceptInvite, cancelKnock, declineInvite, inviteDetails, type RoomSummary } from "../lib/api";
 import { RoomAvatar } from "../Avatar";
+import { aliasOf, roomName } from "../lib/people";
 import { Async, useAction } from "../ui";
 
 /** Shown instead of the timeline for rooms we're invited to. */
 export function InviteView(props: { room: RoomSummary; onDeclined: () => void }) {
   const info = createMemo(() => inviteDetails(props.room.room_id));
   const { busy, error, run } = useAction();
-  const inviter = () => info().inviter_name ?? info().inviter_id ?? "Someone";
+  const inviter = () => {
+    const { inviter_id: id, inviter_name: name } = info();
+    // With no name to show, the whole ID: an invitation may come from a stranger.
+    return (id && aliasOf(id)) || name || id || "Someone";
+  };
 
   return (
     <section class="invite-view">
       <RoomAvatar room={props.room} size={72} />
-      <h2>{props.room.name}</h2>
+      <h2>{roomName(props.room)}</h2>
       <p class="muted">
         <Async loading="Loading invite…" failed="Could not load the invite details">
           <strong>{inviter()}</strong>{" "}
           {info().is_dm ? "wants to chat with you." : "invited you to join this room."}
-          <Show when={info().inviter_name && info().inviter_id}>
+          <Show when={info().inviter_id && info().inviter_id !== inviter()}>
             <br />
             <span class="small">{info().inviter_id}</span>
           </Show>
@@ -53,7 +58,7 @@ export function KnockedView(props: { room: RoomSummary; onCancelled: () => void 
   return (
     <section class="invite-view">
       <RoomAvatar room={props.room} size={72} />
-      <h2>{props.room.name}</h2>
+      <h2>{roomName(props.room)}</h2>
       <p class="muted">
         You asked to join this room. You'll get an invitation if the people in charge accept.
       </p>

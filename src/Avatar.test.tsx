@@ -1,14 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { RoomAvatar, UserAvatar } from "./Avatar";
+import { InviteUserDialog } from "./rooms/InvitePeople";
+import { LeaveRoomDialog } from "./rooms/Leave";
 import MembersPanel from "./MembersPanel";
 import Message, { type MessageActions } from "./Message";
 import ProfileCard from "./ProfileCard";
 import RoomList from "./RoomList";
+import SearchPanel from "./SearchPanel";
 import { resetPeople, saveUserNote } from "./lib/people";
 import { resetPresence } from "./lib/presence";
 import { backend } from "./test/backend";
 import { eventItem, member, roomSummary } from "./test/fixtures";
-import { $, $$, mount, settle } from "./test/mount";
+import { $, $$, mount, settle, type } from "./test/mount";
 
 const MAYA = "@maya:hs.org";
 const dm = roomSummary({ room_id: "!dm:hs.org", name: "Maya Lopez", is_dm: true, dm_user: MAYA });
@@ -121,5 +124,34 @@ describe("a conversation nobody else is in", () => {
     const host = list({ name: "Empty room", is_dm: true, is_empty: true });
     expect($(host, ".avatar")!.textContent).toBe("?");
     expect($(host, ".room-empty")).toBeNull();
+  });
+});
+
+describe("names follow the alias", () => {
+  it("in the titles of the invite and leave windows", async () => {
+    await saveUserNote(MAYA, "Sis", "");
+    const host = mount(() => (
+      <>
+        <InviteUserDialog room={dm} ownUserId="@me:hs.org" onClose={() => {}} />
+        <LeaveRoomDialog room={dm} onClose={() => {}} onLeft={() => {}} />
+      </>
+    ));
+    expect($$(host, "h2").map((h) => h.textContent)).toEqual(["Invite to Sis", "Leave Sis?"]);
+  });
+
+  it("in the room of a search result", async () => {
+    const hit = { event_id: "$1", room_id: "!dm:hs.org", room_name: "Maya Lopez", dm_user: MAYA, sender: MAYA };
+    backend({
+      search_status: { enabled: true, indexed: 1 },
+      search_messages: [{ ...hit, sender_name: "Maya Lopez", timestamp: 0, body: "tea", highlights: [] }],
+    });
+    await saveUserNote(MAYA, "Sis", "");
+    const host = mount(() => <SearchPanel roomId="!r:hs.org" roomName="Room" onOpen={() => {}} onClose={() => {}} />);
+    await settle();
+    $<HTMLInputElement>(host, 'input[type="checkbox"]')!.click();
+    await type($(host, 'input[type="search"]'), "tea");
+    await new Promise((r) => setTimeout(r, 200));
+    await settle();
+    expect($(host, ".pinned-meta .muted")!.textContent).toBe("in Sis");
   });
 });

@@ -7,7 +7,7 @@ import {
   type SearchHit,
   type SearchIndexProgress,
 } from "./lib/api";
-import { userName } from "./lib/people";
+import { roomName, userName } from "./lib/people";
 import { formatStamp } from "./lib/format";
 import { CloseIcon, SearchIcon } from "./icons";
 import { openLayers } from "./ui";
@@ -147,7 +147,7 @@ export default function SearchPanel(props: {
               <span class="pinned-meta">
                 <strong>{userName(hit.sender, hit.sender_name)}</strong>
                 <Show when={everywhere()}>
-                  <span class="muted small">in {hit.room_name}</span>
+                  <span class="muted small">in {roomName({ name: hit.room_name, dm_user: hit.dm_user })}</span>
                 </Show>
                 <time class="muted small">{formatStamp(hit.timestamp)}</time>
               </span>

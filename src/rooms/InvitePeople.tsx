@@ -1,6 +1,7 @@
 import { createSignal, For, Show } from "solid-js";
 import { inviteUser, type RoomSummary } from "../lib/api";
 import { normalizeUserId } from "../lib/format";
+import { roomName } from "../lib/people";
 import { Modal, useAction } from "../ui";
 
 export function InviteUserDialog(props: {
@@ -22,7 +23,7 @@ export function InviteUserDialog(props: {
   }
 
   return (
-    <Modal title={`Invite to ${props.room.name}`} onClose={props.onClose}>
+    <Modal title={`Invite to ${roomName(props.room)}`} onClose={props.onClose}>
       <form
         class="stack"
         onSubmit={(e) => {
