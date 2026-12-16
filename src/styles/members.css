@@ -12,7 +12,7 @@
 .member-heading { display: flex; align-items: flex-end; margin: 0; padding: 0 16px 4px; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); }
 .member-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .member-item .member-text { flex: 1; }
-.member-badge { flex-shrink: 0; padding: 1px 6px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 0.7rem; font-weight: 600; }
+.member-badge { flex-shrink: 0; padding: 1px 6px; border-radius: 999px; background: var(--accent-soft); color: var(--mention); font-size: 0.7rem; font-weight: 600; }
 .member-probe { position: absolute; visibility: hidden; pointer-events: none; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 10px; padding: 6px 16px; }
 .probe-text { display: flex; flex-direction: column; min-width: 0; }
 .avatar-probe { display: inline-block; width: 32px; height: 32px; }
