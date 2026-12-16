@@ -216,7 +216,7 @@ export default function RoomList(props: Props) {
       <Show when={props.rooms.length === 0}>
         <p class="muted pad">Loading rooms…</p>
       </Show>
-      <Show when={props.rooms.length > 0 && sections().length === 0}>
+      <Show when={props.rooms.length > 0 && sections().length === 0 && !props.filter}>
         <p class="muted pad small">
           {props.view === "home"
             ? "No direct messages yet."

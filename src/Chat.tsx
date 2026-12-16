@@ -511,7 +511,7 @@ export default function Chat(props: {
         <Show when={error()}>
           <p class="error pad">{error()}</p>
         </Show>
-        <ListFilter />
+        <ListFilter rooms={rooms} view={view()} muted={muted()} selected={selectedId()} />
         <RoomList
           rooms={rooms}
           filter={listFilter() ?? undefined}

@@ -14,6 +14,9 @@ export type RoomSort = "recent" | "unread" | "az" | "custom";
 /** Light or dark, or whichever the system uses. */
 export type ThemeChoice = "system" | "light" | "dark";
 
+/** What the row of chips above the room list keeps: everything, or one kind of conversation. */
+export type ListChip = "all" | "unread" | "favourites" | "people";
+
 export type TextSize = "small" | "default" | "large" | "larger";
 
 // public/theme.js reads `theme`, `textSize` and `compact` before the app loads.
@@ -25,6 +28,8 @@ export type Prefs = {
   roomSort: RoomSort;
   /** Room IDs in the order the user dragged them (custom sort). */
   roomOrder: string[];
+  /** The chip chosen above the room list. */
+  listFilter: ListChip;
   /** Spaces follow the order dragged on the rail, or the latest message. */
   spaceSort: SpaceSort;
   /** Space IDs in the order the user dragged them (manual sort). */
@@ -65,6 +70,7 @@ const DEFAULTS: Prefs = {
   compact: false,
   roomSort: "recent",
   roomOrder: [],
+  listFilter: "all",
   spaceSort: "manual",
   spaceOrder: [],
   animatedImages: "hover",

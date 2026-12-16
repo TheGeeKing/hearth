@@ -229,3 +229,64 @@ test.describe("keyboard shortcuts", () => {
     expect(await fake.calls(app, "set_room_unread")).toEqual([]);
   });
 });
+
+test.describe("the list filter", () => {
+  const chip = (page: Page, name: string) => page.getByRole("group", { name: "Filter the list" }).getByRole("button", { name, exact: true });
+  const listed = (page: Page) => page.locator(".room-list .room-item .room-name");
+
+  test("offers All, Unread, Favourites and People, and no People in the Rooms view", async ({ app }) => {
+    await openApp(app);
+    for (const name of ["All", "Unread", "Favourites", "People"]) await expect(chip(app, name)).toBeVisible();
+    await expect(chip(app, "All")).toHaveAttribute("aria-pressed", "true");
+    await app.getByRole("button", { name: "Rooms", exact: true }).click();
+    await expect(chip(app, "People")).toHaveCount(0);
+  });
+
+  test("Unread keeps what is unread and the invitations, and the choice is remembered", async ({ app }) => {
+    await openApp(app);
+    await app.getByRole("button", { name: "Garden Club", exact: true }).click();
+    await expect(listed(app)).toHaveText(["general", "photos"]);
+    await chip(app, "Unread").click();
+    await expect(listed(app)).toHaveText(["photos"]);
+    await app.reload();
+    await expect(chip(app, "Unread")).toHaveAttribute("aria-pressed", "true");
+    await app.getByRole("button", { name: "Direct messages" }).click();
+    await expect(listed(app)).toHaveText(["Book club"]);
+    await chip(app, "Favourites").click();
+    await expect(listed(app)).toHaveCount(0);
+    await expect(app.getByText("No favourite conversations")).toBeVisible();
+    await app.getByRole("button", { name: "Show all" }).click();
+    await expect(chip(app, "All")).toHaveAttribute("aria-pressed", "true");
+    await expect(listed(app)).toHaveText(["Book club", "Maya"]);
+  });
+
+  test("keeps the open room listed, until another one is opened", async ({ app }) => {
+    await openApp(app);
+    await openRoom(app, "Garden Club", "general");
+    await chip(app, "Unread").click();
+    await expect(listed(app)).toHaveText(["general", "photos"]);
+    await pickRoom(app, "photos");
+    await expect(listed(app)).toHaveText(["photos"]);
+  });
+
+  test("the text is the AND of the chip, Escape clears it, and it is not remembered", async ({ app }) => {
+    await openApp(app);
+    await app.getByRole("button", { name: "Garden Club", exact: true }).click();
+    await app.getByRole("button", { name: "Filter by name" }).click();
+    const box = app.getByRole("searchbox", { name: "Filter the list by name" });
+    await expect(box).toBeFocused();
+    await box.fill("GEN");
+    await expect(listed(app)).toHaveText(["general"]);
+    await chip(app, "Unread").click();
+    await expect(listed(app)).toHaveCount(0);
+    await expect(app.getByText("Nothing matches")).toBeVisible();
+    await box.focus();
+    await app.keyboard.press("Escape");
+    await expect(box).toHaveCount(0);
+    await expect(listed(app)).toHaveText(["photos"]);
+    await app.getByRole("button", { name: "Filter by name" }).click();
+    await app.getByRole("searchbox", { name: "Filter the list by name" }).fill("gen");
+    await app.reload();
+    await expect(app.getByRole("searchbox", { name: "Filter the list by name" })).toHaveCount(0);
+  });
+});

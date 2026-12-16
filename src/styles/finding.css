@@ -33,3 +33,22 @@
   font-size: 0.9333rem;
   color: var(--text-strong);
 }
+
+/* The row of chips above the room list. */
+.list-filter { padding: 0 8px 6px; display: flex; flex-direction: column; gap: 6px; }
+.list-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.list-chip {
+  min-height: 0;
+  padding: 3px 10px;
+  border-radius: 12px;
+  background: var(--rail);
+  color: var(--text-muted);
+  font-size: 0.8667rem;
+}
+.list-chip:hover { color: var(--text-strong); }
+.list-chip.active { background: var(--accent-soft); color: var(--text-strong); }
+.list-search-button { margin-left: auto; }
+.list-search { display: flex; align-items: center; gap: 4px; }
+.list-search input { flex: 1; min-width: 0; }
+.list-empty { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; }
+.list-empty .link-button { background: none; color: var(--accent); padding: 0; min-height: 0; text-decoration: underline; }
