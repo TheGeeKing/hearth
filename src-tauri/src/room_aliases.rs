@@ -12,7 +12,7 @@ use matrix_sdk::{
 use serde::Serialize;
 use tauri::State;
 
-use crate::auth::AppState;
+use crate::{auth::AppState, room_settings::server_state};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -48,6 +48,20 @@ pub struct RoomAliases {
     can_set_main: bool,
 }
 
+/// The main address and the other listed ones, as the server has them. Our own
+/// copy waits for the next sync: right after a change, it is the old one.
+async fn listed(room: &Room) -> (Option<OwnedRoomAliasId>, Vec<OwnedRoomAliasId>) {
+    let fresh = match server_state(room, StateEventType::RoomCanonicalAlias).await {
+        Ok(Some(content)) => serde_json::from_value(content).ok(),
+        Ok(None) => Some(RoomCanonicalAliasEventContent::new()),
+        Err(_) => None,
+    };
+    match fresh {
+        Some(content) => (content.alias, content.alt_aliases),
+        None => (room.canonical_alias(), room.alt_aliases()),
+    }
+}
+
 /// `#localpart:server` for what the user typed. Accepts the bare name or the
 /// full address.
 fn build_alias(input: &str, server: &str) -> CmdResult<OwnedRoomAliasId> {
@@ -75,9 +89,8 @@ async fn read(client: &Client, room: &Room) -> CmdResult<RoomAliases> {
         .map(|r| r.aliases.iter().map(|a| a.to_string()).collect())
         .unwrap_or_default();
     local.sort();
-    let main = room.canonical_alias();
-    let mut other: Vec<String> = room
-        .alt_aliases()
+    let (main, alt) = listed(room).await;
+    let mut other: Vec<String> = alt
         .iter()
         .map(|a| a.to_string())
         .filter(|a| !local.contains(a))
@@ -136,8 +149,8 @@ async fn set_canonical(
 ) -> CmdResult<()> {
     let mut content = RoomCanonicalAliasEventContent::new();
     content.alias = main;
-    content.alt_aliases = room
-        .alt_aliases()
+    let (_, alt) = listed(room).await;
+    content.alt_aliases = alt
         .into_iter()
         .filter(|a| Some(a.as_ref()) != drop_alt && Some(a) != content.alias.as_ref())
         .collect();
@@ -178,9 +191,9 @@ pub async fn remove_room_alias(
         .map_err(|e| format!("Could not remove {alias}: {e}"))?;
     let state = read(&client, &room).await?;
     if state.can_set_main {
-        let main = room.canonical_alias().filter(|m| *m != alias);
-        let listed = room.alt_aliases().contains(&alias);
-        if main != room.canonical_alias() || listed {
+        let (main, alt) = listed(&room).await;
+        if main.as_ref() == Some(&alias) || alt.contains(&alias) {
+            let main = main.filter(|m| *m != alias);
             let _ = set_canonical(&room, main, Some(&alias)).await;
             return read(&client, &room).await;
         }
