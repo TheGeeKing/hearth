@@ -13,7 +13,7 @@
   };
   const room = (o) => ({
     room_id: "", name: "", is_empty: false, is_dm: false, dm_user: null, former_user: null, is_invite: false, is_knocked: false, is_space: false,
-    encrypted: false, unread_messages: 0, unread_notifications: 0, unread_mentions: 0, marked_unread: false,
+    encrypted: false, encryption_known: true, topic: null, member_count: 2, unread_messages: 0, unread_notifications: 0, unread_mentions: 0, marked_unread: false,
     favourite: false, low_priority: false, last_activity: NOW, avatar: null, children: [], aliases: [], ...o,
   });
   const rooms = [

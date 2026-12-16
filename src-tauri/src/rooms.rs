@@ -156,6 +156,12 @@ pub struct RoomSummary {
     /// Messages are end-to-end encrypted. Unknown counts as encrypted: the
     /// frontend uses this to avoid leaking what the room says.
     encrypted: bool,
+    /// `encrypted` is certain. A lock may only show when both are true.
+    encryption_known: bool,
+    /// The room topic, `None` when there is none or it is blank.
+    topic: Option<String>,
+    /// People in the room (joined only, invited ones left out).
+    member_count: u64,
     unread_messages: u64,
     unread_notifications: u64,
     unread_mentions: u64,
@@ -184,6 +190,7 @@ impl RoomSummary {
         let avatar = avatar_url(room, dm_user.as_deref(), label.former.as_ref())
             .await
             .and_then(|url| serde_json::to_string(&MediaSource::Plain(url)).ok());
+        let (encrypted, encryption_known) = encryption_flags(&room.encryption_state());
         Self {
             room_id: room.room_id().to_string(),
             is_dm: room.direct_targets_length() > 0,
@@ -195,10 +202,10 @@ impl RoomSummary {
             is_invite: room.state() == RoomState::Invited,
             is_knocked: room.state() == RoomState::Knocked,
             is_space: room.is_space(),
-            encrypted: !matches!(
-                room.encryption_state(),
-                matrix_sdk::EncryptionState::NotEncrypted
-            ),
+            encrypted,
+            encryption_known,
+            topic: room.topic().filter(|topic| !topic.trim().is_empty()),
+            member_count: room.joined_members_count(),
             unread_messages: room.num_unread_messages(),
             unread_notifications: room.num_unread_notifications(),
             unread_mentions: room.num_unread_mentions(),
@@ -222,6 +229,16 @@ impl RoomSummary {
             is_empty: label.is_empty,
         }
     }
+}
+
+/// `(encrypted, known)`: not knowing yet counts as encrypted, so nothing leaks,
+/// but then the lock must not show.
+fn encryption_flags(state: &matrix_sdk::EncryptionState) -> (bool, bool) {
+    use matrix_sdk::EncryptionState::NotEncrypted;
+    (
+        !matches!(state, NotEncrypted),
+        !matches!(state, matrix_sdk::EncryptionState::Unknown),
+    )
 }
 
 /// The room avatar, or for a DM without one, the other person's avatar. A room
@@ -1338,6 +1355,71 @@ mod tests {
     use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
 
     use super::*;
+
+    /// The topic, the member count and what is known about encryption.
+    #[tokio::test]
+    async fn a_summary_has_topic_member_count_and_encryption_knowledge() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let me = client.user_id().unwrap().to_owned();
+        let maya = user_id!("@maya:hs.org");
+        let (plain, locked, blank) = (
+            room_id!("!plain:hs.org"),
+            room_id!("!locked:hs.org"),
+            room_id!("!blank:hs.org"),
+        );
+        let f = EventFactory::new().room(plain);
+        let plain = server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(plain)
+                    .set_joined_members_count(2)
+                    .add_state_event(f.member(&me))
+                    .add_state_event(f.member(maya))
+                    .add_state_event(f.member(user_id!("@sam:hs.org")).invited(&me))
+                    .add_state_event(f.room_topic("Books and tea").sender(maya)),
+            )
+            .await;
+        let summary = RoomSummary::from_room(&plain).await;
+        assert_eq!(summary.topic.as_deref(), Some("Books and tea"));
+        assert_eq!(summary.member_count, 2, "the invited person is not counted");
+        // Nothing asked for the encryption event: not known, so encrypted.
+        assert!(summary.encrypted && !summary.encryption_known);
+
+        let f = EventFactory::new().room(locked);
+        let locked = server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(locked)
+                    .add_state_event(f.member(&me))
+                    .add_state_event(f.room_encryption().sender(&me)),
+            )
+            .await;
+        let summary = RoomSummary::from_room(&locked).await;
+        assert!(summary.encrypted && summary.encryption_known);
+        assert_eq!(summary.topic, None);
+
+        let f = EventFactory::new().room(blank);
+        let blank = server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(blank)
+                    .add_state_event(f.member(&me))
+                    .add_state_event(f.room_topic("   ").sender(&me)),
+            )
+            .await;
+        assert_eq!(RoomSummary::from_room(&blank).await.topic, None);
+    }
+
+    /// A room whose encryption is not known yet counts as encrypted, but the
+    /// lock must not show.
+    #[test]
+    fn unknown_encryption_counts_as_encrypted_but_is_not_known() {
+        use matrix_sdk::EncryptionState::{Encrypted, NotEncrypted, Unknown};
+        assert_eq!(encryption_flags(&Encrypted), (true, true));
+        assert_eq!(encryption_flags(&NotEncrypted), (false, true));
+        assert_eq!(encryption_flags(&Unknown), (true, false));
+    }
 
     /// A room where only admins write, anyone reacts, and encrypted messages
     /// have a level of their own.

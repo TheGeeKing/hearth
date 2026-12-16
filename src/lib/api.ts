@@ -58,6 +58,12 @@ export type RoomSummary = {
   is_space: boolean;
   /** End-to-end encrypted (or not known yet: treated as encrypted). */
   encrypted: boolean;
+  /** `encrypted` is certain. A lock may only show when both are true. */
+  encryption_known: boolean;
+  /** The room topic, null when there is none. */
+  topic: string | null;
+  /** People in the room (joined only). */
+  member_count: number;
   unread_messages: number;
   unread_notifications: number;
   unread_mentions: number;
