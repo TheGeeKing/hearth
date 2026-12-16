@@ -530,13 +530,20 @@ pub struct BannedPerson {
     reason: Option<String>,
     /// Who banned them.
     banned_by: Option<String>,
+    /// The name that person has in the room, when we know it.
+    banned_by_name: Option<String>,
 }
 
 async fn banned_in(room: &Room) -> CmdResult<Vec<BannedPerson>> {
     let members = room.members(RoomMemberships::BAN).await.map_err(err)?;
-    Ok(members
-        .iter()
-        .map(|m| BannedPerson {
+    let mut people = Vec::new();
+    for m in &members {
+        let banner = m.event().sender();
+        let banned_by_name = match room.get_member_no_sync(banner).await {
+            Ok(Some(banner)) => banner.display_name().map(str::to_owned),
+            _ => None,
+        };
+        people.push(BannedPerson {
             user_id: m.user_id().to_string(),
             display_name: m.display_name().map(str::to_owned),
             avatar: m
@@ -548,9 +555,11 @@ async fn banned_in(room: &Room) -> CmdResult<Vec<BannedPerson>> {
                 .map(str::trim)
                 .filter(|r| !r.is_empty())
                 .map(str::to_owned),
-            banned_by: Some(m.event().sender().to_string()),
-        })
-        .collect())
+            banned_by: Some(banner.to_string()),
+            banned_by_name,
+        });
+    }
+    Ok(people)
 }
 
 /// The people banned from a room, with why and by whom.
@@ -1081,7 +1090,7 @@ mod tests {
         server
             .mock_get_members()
             .ok(vec![
-                f.member(&me).into_raw(),
+                f.member(&me).display_name("Me").into_raw(),
                 f.member(sam)
                     .banned(sam)
                     .reason("spam")
@@ -1120,6 +1129,7 @@ mod tests {
             ]
         );
         assert_eq!(banned[1].banned_by.as_deref(), Some(me.as_str()));
+        assert_eq!(banned[1].banned_by_name.as_deref(), Some("Me"));
     }
 
     /// Maya's messages, a stranger's, ours, and one of Maya's already removed.
