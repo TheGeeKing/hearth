@@ -97,6 +97,32 @@ export const CompassIcon = (p: P) => (
     <path d="m16.2 7.8-2.1 6.3-6.3 2.1 2.1-6.3z" />
   </Icon>
 );
+// --- Room menu ---
+/** A conversation with something new in it. */
+export const UnreadIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="M12.5 4H6a2 2 0 0 0-2 2v15l4-4h10a2 2 0 0 0 2-2v-3.5" />
+    <circle cx="19" cy="5" r="3" fill="currentColor" stroke="none" />
+  </Icon>
+);
+export const LayersIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="m12 3 9 5-9 5-9-5 9-5zM3 12.5l9 5 9-5M3 17l9 5 9-5" />
+  </Icon>
+);
+export const UserIcon = (p: P) => (
+  <Icon size={p.size}>
+    <circle cx="12" cy="8" r="4" />
+    <path d="M4 21a8 8 0 0 1 16 0" />
+  </Icon>
+);
+export const ClockIcon = (p: P) => (
+  <Icon size={p.size}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7v5l3 2" />
+  </Icon>
+);
+
 export const StickerIcon = (p: P) => (
   <Icon size={p.size}>
     <path d="M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h9.5L21 14.5V5a2 2 0 0 0-2-2z" />

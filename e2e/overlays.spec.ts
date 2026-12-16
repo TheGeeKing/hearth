@@ -150,17 +150,18 @@ test.describe("menus", () => {
     const general = app.locator(".room-item", { hasText: "general" });
     const menu = app.locator("body > .context-menu");
     await general.click({ button: "right" });
-    await app.getByRole("menuitem", { name: /Mute general/ }).click();
-    await expect(menu.locator(".context-menu-submenu")).toBeVisible();
+    await app.getByRole("menuitem", { name: "Notifications" }).click();
+    await app.getByRole("menuitem", { name: "Mute for…" }).click();
+    await expect(menu.locator(".context-menu-submenu")).toHaveCount(2);
     await app.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
     await general.click({ button: "right" });
-    await expect(app.getByRole("menuitem", { name: /Mute general/ })).toBeVisible();
+    await expect(app.getByRole("menuitem", { name: "Notifications" })).toBeVisible();
     await expect(menu.locator(".context-menu-submenu")).toHaveCount(0);
     await app.locator(".timeline-header h2").click();
     await expect(menu).toHaveCount(0);
     await app.locator(".room-item", { hasText: "photos" }).click({ button: "right" });
-    await expect(app.getByRole("menuitem", { name: /Mute photos/ })).toBeVisible();
+    await expect(menu.getByText("photos")).toBeVisible();
     await expect(menu).toHaveCount(1);
   });
 

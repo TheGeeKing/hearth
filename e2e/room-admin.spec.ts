@@ -118,16 +118,16 @@ test.describe("context menus", () => {
     await app.getByRole("button", { name: "Garden Club", exact: true }).click();
     await app.locator(".room-item", { hasText: "general" }).first().click({ button: "right" });
     const menu = app.getByRole("menu");
-    await expect(menu.getByRole("menuitem", { name: "Add to favourites" })).toBeVisible();
-    await menu.getByRole("menuitem", { name: "Notify me about" }).click();
+    await expect(menu.getByRole("menuitemcheckbox", { name: "Favourite" })).toBeVisible();
+    await menu.getByRole("menuitem", { name: "Notifications" }).click();
     await expect(app.getByRole("menuitemcheckbox", { name: /Account default \(every message\)/ })).toBeChecked();
   });
 
-  test("Add to favourites tags the room and closes the menu", async ({ app }) => {
+  test("Favourite tags the room and closes the menu", async ({ app }) => {
     await openApp(app);
     await app.getByRole("button", { name: "Garden Club", exact: true }).click();
     await app.locator(".room-item", { hasText: "general" }).first().click({ button: "right" });
-    await app.getByRole("menuitem", { name: "Add to favourites" }).click();
+    await app.getByRole("menuitemcheckbox", { name: "Favourite" }).click();
     await expect(app.getByRole("menu")).toHaveCount(0);
     expect((await fake.calls(app, "set_room_tag"))[0]).toMatchObject({ roomId: "!general:x", tag: "favourite" });
   });
@@ -137,7 +137,7 @@ test.describe("context menus", () => {
     await app.getByRole("button", { name: "Garden Club", exact: true }).click();
     await app.locator(".room-item", { hasText: "general" }).first().click({ button: "right" });
     await fake.answer(app, "set_room_push_mode", { custom: "mute", effective: "mute" });
-    await app.getByRole("menuitem", { name: "Notify me about" }).click();
+    await app.getByRole("menuitem", { name: "Notifications" }).click();
     await app.getByRole("menuitemcheckbox", { name: "Nothing" }).click();
     expect((await fake.calls(app, "set_room_push_mode"))[0]).toMatchObject({ roomId: "!general:x" });
   });

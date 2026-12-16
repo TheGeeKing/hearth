@@ -16,7 +16,7 @@ test.describe("menus by keyboard", () => {
     test(`${key} opens the menu under the room, on its first entry, and Escape goes back to it`, async ({ app }) => {
       await general(app).focus();
       await app.keyboard.press(key);
-      await expect(entry(app, "Add to favourites")).toBeFocused();
+      await expect(entry(app, "Mark as unread")).toBeFocused();
       const [menu, room] = [(await root(app).boundingBox())!, (await general(app).boundingBox())!];
       expect(menu.y).toBeGreaterThanOrEqual(room.y + room.height - 1);
       await app.keyboard.press("Escape");
@@ -28,18 +28,18 @@ test.describe("menus by keyboard", () => {
   test("arrows, Home, End and typed letters move, and wrap around", async ({ app }) => {
     await general(app).focus();
     await app.keyboard.press("Shift+F10");
-    await expect(entry(app, "Add to favourites")).toBeFocused();
+    await expect(entry(app, "Mark as unread")).toBeFocused();
     await app.keyboard.press("ArrowDown");
-    await expect(entry(app, "Move to low priority")).toBeFocused();
+    await expect(tick(app, "Favourite")).toBeFocused();
     await app.keyboard.press("End");
-    await expect(entry(app, "Mute general")).toBeFocused();
+    await expect(entry(app, "Leave room")).toBeFocused();
     await app.keyboard.press("ArrowDown");
-    await expect(entry(app, "Add to favourites")).toBeFocused();
+    await expect(entry(app, "Mark as unread")).toBeFocused();
     await app.keyboard.press("ArrowUp");
-    await expect(entry(app, "Mute general")).toBeFocused();
+    await expect(entry(app, "Leave room")).toBeFocused();
     await app.keyboard.press("Home");
     await app.keyboard.type("not");
-    await expect(entry(app, "Notify me about")).toBeFocused();
+    await expect(entry(app, "Notifications")).toBeFocused();
   });
 
   test("right opens a submenu, left closes it, Enter chooses", async ({ app }) => {
@@ -52,7 +52,7 @@ test.describe("menus by keyboard", () => {
     await expect(tick(app, /Account default/)).toBeChecked();
     await app.keyboard.press("ArrowLeft");
     await expect(root(app).locator(".context-menu-submenu")).toHaveCount(0);
-    await expect(entry(app, "Notify me about")).toBeFocused();
+    await expect(entry(app, "Notifications")).toBeFocused();
     await app.keyboard.press("Enter");
     await expect(tick(app, /Account default/)).toBeFocused();
     await app.keyboard.type("men");
@@ -76,7 +76,7 @@ test.describe("menus by keyboard", () => {
   test("Tab leaves the menu for what follows the room", async ({ app }) => {
     await general(app).focus();
     await app.keyboard.press("Shift+F10");
-    await expect(entry(app, "Add to favourites")).toBeFocused();
+    await expect(entry(app, "Mark as unread")).toBeFocused();
     await app.keyboard.press("Tab");
     await expect(root(app)).toHaveCount(0);
     await expect(app.locator(".room-item", { hasText: "photos" })).toBeFocused();
@@ -95,16 +95,17 @@ test.describe("menus by keyboard", () => {
 test.describe("menus by mouse", () => {
   test("a submenu opens on hover beside its entry, and closes on another one", async ({ app }) => {
     await general(app).click({ button: "right" });
-    await entry(app, "Mute general").hover();
-    const sub = root(app).locator(".context-menu-submenu");
+    await entry(app, "Notifications").hover();
+    const sub = root(app).locator(".context-menu-submenu").first();
     await expect(sub).toBeVisible();
     const [menu, beside] = [(await root(app).boundingBox())!, (await sub.boundingBox())!];
     expect(beside.x).toBeGreaterThanOrEqual(menu.x + menu.width - 10);
     // The way to a choice goes out of the first menu, and does not close it.
+    await entry(app, "Mute for…").hover();
     await entry(app, "For 1 hour").hover();
     await app.waitForTimeout(300);
     await expect(entry(app, "For 1 hour")).toBeFocused();
-    await entry(app, "Add to favourites").hover();
+    await tick(app, "Favourite").hover();
     await expect(sub).toHaveCount(0);
   });
 
@@ -114,7 +115,8 @@ test.describe("menus by mouse", () => {
     await general(app).evaluate((el) =>
       el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 890, clientY: 590 })),
     );
-    await entry(app, "Mute general").click();
+    await entry(app, "Notifications").click();
+    await expect(entry(app, "Mute for…")).toBeVisible();
     const [menu, sub] = [
       (await root(app).boundingBox())!,
       (await root(app).locator(".context-menu-submenu").boundingBox())!,
@@ -138,7 +140,7 @@ test.describe("what a menu action says", () => {
   test("a failure shows why, until it is dismissed", async ({ app }) => {
     await fake.fail(app, "set_room_tag", "server unreachable");
     await general(app).click({ button: "right" });
-    await entry(app, "Add to favourites").click();
+    await tick(app, "Favourite").click();
     const alert = app.getByRole("alert");
     await expect(alert).toContainText("Could not change the favourites: server unreachable");
     await alert.getByRole("button", { name: "Dismiss" }).click();
@@ -148,7 +150,8 @@ test.describe("what a menu action says", () => {
   test("a mute the backend refuses is undone", async ({ app }) => {
     await fake.fail(app, "set_room_mute", "disk full");
     await general(app).click({ button: "right" });
-    await entry(app, "Mute general").click();
+    await entry(app, "Notifications").click();
+    await entry(app, "Mute for…").click();
     await entry(app, "For 1 hour").click();
     await expect(app.getByRole("alert")).toContainText("Could not mute: disk full");
     await expect(general(app)).not.toHaveClass(/muted/);
@@ -157,7 +160,7 @@ test.describe("what a menu action says", () => {
   test("choices that cannot load say so in the submenu", async ({ app }) => {
     await fake.fail(app, "room_push_mode", "no rules");
     await general(app).click({ button: "right" });
-    await entry(app, "Notify me about").click();
+    await entry(app, "Notifications").click();
     await expect(root(app).getByText("Could not load: no rules")).toBeVisible();
   });
 });

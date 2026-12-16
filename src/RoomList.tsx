@@ -77,6 +77,8 @@ type Props = {
   view: View;
   selected: string | null;
   onSelect: (roomId: string) => void;
+  /** A right-click beside the rooms. */
+  onListMenu?: (e: MouseEvent) => void;
 };
 
 const [roomDrag, setRoomDrag] = createSignal<{ id: string; over: number; section: string } | null>(null);
@@ -149,9 +151,7 @@ function Section(props: Props & { title: string; shown: RoomSummary[] }) {
               onPointerDown={(e) => startRoomDrag(e, room.room_id, props.title, () => props.shown.map((r) => r.room_id))}
               onDragStart={(e) => e.preventDefault()}
               onClick={() => !justDragged && props.onSelect(room.room_id)}
-              onContextMenu={(e) => {
-                if (!room.is_invite) openRoomMenu(e, room);
-              }}
+              onContextMenu={(e) => void openRoomMenu(e, room)}
               title={room.room_id}
             >
               <Show
@@ -189,7 +189,12 @@ function Section(props: Props & { title: string; shown: RoomSummary[] }) {
 export default function RoomList(props: Props) {
   const sections = createMemo(() => listSections(props.rooms, props.view, props.muted));
   return (
-    <nav class="room-list">
+    <nav
+      class="room-list"
+      onContextMenu={(e) => {
+        if (!(e.target as Element).closest(".room-item")) props.onListMenu?.(e);
+      }}
+    >
       {/* By title: a section keeps its rows while what is in it changes. */}
       <For each={sections().map((s) => s.title)}>
         {(title) => (

@@ -9,8 +9,9 @@ import { isMutedNow, loadMutedUsers, loadMutes, mutedRoomIds, resetMutes } from 
 import { clearMentionRequest } from "./lib/mentions";
 import { onSettledAsync } from "./lib/lifecycle";
 import { clearPreviewCache } from "./LinkPreview";
-import { openRoomMenu } from "./RoomMenu";
-import ContextMenu, { closeContextMenu, openContextMenuAt, type MenuItem } from "./ContextMenu";
+import { configureRoomMenu, openRoomMenu, resetRoomMenu } from "./RoomMenu";
+import MenuDialogs, { closeMenuDialog } from "./rooms/MenuDialogs";
+import ContextMenu, { closeContextMenu, openContextMenu, openContextMenuAt, type MenuItem } from "./ContextMenu";
 import ForwardDialog, { closeForward } from "./Forward";
 import ViewSourceDialog, { closeSource } from "./ViewSource";
 import { resetPresence } from "./lib/presence";
@@ -21,6 +22,7 @@ import {
   GearIcon,
   HashIcon,
   LogOutIcon,
+  MessageIcon,
   PlusIcon,
   SortIcon,
   StickerIcon,
@@ -194,6 +196,16 @@ export default function Chat(props: {
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     openContextMenuAt(rect.left, rect.bottom + 4, [{ heading: "Sort" }, ...sortChoices()], { keyboard: e.detail === 0 });
   }
+  /** Right-click in the sidebar, beside the rooms. */
+  const openListMenu = (e: MouseEvent) =>
+    openContextMenu(e, [
+      { label: "New chat", icon: () => <MessageIcon size={18} />, onClick: () => setNewDialog("start-chat") },
+      { label: "New room", icon: () => <PlusIcon size={18} />, onClick: () => setNewDialog("new-room") },
+      "separator",
+      { label: "Explore public rooms", icon: () => <CompassIcon size={18} />, onClick: () => setNewDialog("explore") },
+      "separator",
+      { label: "Sort", icon: () => <SortIcon size={18} />, items: sortChoices() },
+    ]);
   const sidebarTitle = () =>
     view() === "home" ? "Direct Messages" : view() === "rooms" ? "Rooms" : (currentSpace()?.name ?? "Space");
 
@@ -257,6 +269,11 @@ export default function Chat(props: {
     else setSelectedId(null);
   }
 
+  /** An invitation or a request is gone: nothing to show in its place. */
+  const closeRoom = (id: string) => {
+    if (selectedId() === id) setSelectedId(null);
+  };
+
   /** Unread state of a rail entry: a count of mentions, a dot, or nothing. */
   function unreadIn(filter: (r: RoomSummary) => boolean) {
     const matching = rooms.filter((r) => filter(r) && !muted().has(r.room_id));
@@ -302,6 +319,8 @@ export default function Chat(props: {
       closeModeration();
       closeContextMenu();
       closeDialog();
+      closeMenuDialog();
+      resetRoomMenu();
       resetToasts();
       clearPreviewCache();
     }),
@@ -342,6 +361,7 @@ export default function Chat(props: {
   }
 
   configureUserActions({ ownUserId: () => props.user.user_id, onOpenRoom: openRoom });
+  configureRoomMenu({ rooms: () => rooms, onOpenRoom: openRoom, onGone: closeRoom });
 
   const [ownAvatar, setOwnAvatar] = createSignal<string | null>(null);
 
@@ -393,7 +413,7 @@ export default function Chat(props: {
                 class="rail-button rail-dm-button"
                 title={roomName(room)}
                 aria-label={`Unread messages from ${roomName(room)}`}
-                onContextMenu={(e) => openRoomMenu(e, room)}
+                onContextMenu={(e) => void openRoomMenu(e, room)}
                 onClick={() => {
                   setView("home");
                   setSelectedId(room.room_id);
@@ -432,7 +452,7 @@ export default function Chat(props: {
                 active={view() === space.room_id}
                 unread={unread()}
                 muted={isMutedNow(space.room_id)}
-                onContextMenu={(e) => openRoomMenu(e, space)}
+                onContextMenu={(e) => void openRoomMenu(e, space)}
                 spaceId={space.room_id}
                 onPointerDown={(e) => startSpaceDrag(e, space.room_id)}
                 dragging={spaceDrag()?.id === space.room_id}
@@ -479,7 +499,14 @@ export default function Chat(props: {
         <Show when={error()}>
           <p class="error pad">{error()}</p>
         </Show>
-        <RoomList rooms={rooms} muted={muted()} view={view()} selected={selectedId()} onSelect={selectRoom} />
+        <RoomList
+          rooms={rooms}
+          muted={muted()}
+          view={view()}
+          selected={selectedId()}
+          onSelect={selectRoom}
+          onListMenu={openListMenu}
+        />
         <footer class="user-panel">
           <button
             class="avatar-button"
@@ -527,9 +554,9 @@ export default function Chat(props: {
                   when={!room().is_invite && !room().is_knocked}
                   fallback={
                     room().is_knocked ? (
-                      <KnockedView room={room()} onCancelled={() => setSelectedId(null)} />
+                      <KnockedView room={room()} onCancelled={() => closeRoom(room().room_id)} />
                     ) : (
-                      <InviteView room={room()} onDeclined={() => setSelectedId(null)} />
+                      <InviteView room={room()} onDeclined={() => closeRoom(room().room_id)} />
                     )
                   }
                 >
@@ -576,6 +603,7 @@ export default function Chat(props: {
         onOpenRoom={openRoom}
         onLeft={onLeft}
       />
+      <MenuDialogs onDeclined={closeRoom} />
 
       <Show when={profileTarget()} keyed>
         {(target) => <ProfileCard target={target} ownUserId={props.user.user_id} onOpenRoom={openRoom} />}
