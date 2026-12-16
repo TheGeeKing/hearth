@@ -1,7 +1,8 @@
 // A stateful stand-in for the Rust side, injected before the app loads.
 // Tests reach it through window.__fake: set answers, push events, read calls.
 // A command nobody answers rejects loudly, so a missing answer is a test failure,
-// not a component stuck on a promise.
+// not a component stuck on a promise. To test what happens while one is under way,
+// hold(cmd) keeps its calls waiting until the test lets them go, in any order.
 (() => {
   const NOW = Date.now();
   const MIN = 60_000;
@@ -41,6 +42,12 @@
     "!dm-maya:x": [msg("@maya:matrix.org", 8, "Everything is encrypted now")],
     "!lonely:x": [],
   };
+  /** Thread root -> its messages, root first. A thread not listed here is only its root. */
+  const threads = {};
+  /** Room -> pages of older messages still on the server, the newest page first. */
+  const history = {};
+  /** What the backend is sending updates for: like the real one, one room and one thread at most. */
+  const open = { room: null, thread: null };
   const requirements = { send_messages: 0, invite: 0, kick: 50, ban: 50, delete_messages: 50, room_name: 50, room_avatar: 50, room_topic: 50, other_settings: 100 };
   const pushSettings = {
     enabled: true, mentions: true, room_mentions: true, invites: true, reactions: false, room_upgrades: true, bot_notices: false,
@@ -61,6 +68,9 @@
   const emit = (event, payload) =>
     (listeners.get(event) || []).forEach((l) => callbacks.get(l.handler)?.({ event, id: l.id, payload }));
 
+  const emitTimeline = (diffs) => emit("timeline", { room_id: open.room, diffs });
+  const emitThread = (diffs) => emit("thread-timeline", { room_id: open.thread.roomId, thread_id: open.thread.threadId, diffs });
+
   const handlers = {
     restore_session: () => me,
     list_accounts: () => [{ account_id: "a1", user_id: me.user_id, active: true }],
@@ -69,10 +79,26 @@
     start_search_index: () => undefined,
     set_tray_unread: () => undefined,
     open_room: ({ roomId }) => {
-      setTimeout(() => emit("timeline", { room_id: roomId, diffs: [{ op: "reset", values: timelines[roomId] || [] }] }), 20);
+      open.room = roomId;
+      open.thread = null;
+      setTimeout(() => open.room === roomId && emitTimeline([{ op: "reset", values: timelines[roomId] || [] }]), 20);
     },
-    close_thread: () => undefined, open_thread: () => undefined,
-    paginate_back: () => true,
+    open_thread: ({ roomId, threadId }) => {
+      if (open.room !== roomId) throw "This room is not open";
+      const opened = (open.thread = { roomId, threadId });
+      const root = (timelines[roomId] || []).filter((m) => m.event_id === threadId);
+      setTimeout(() => open.thread === opened && emitThread([{ op: "reset", values: threads[threadId] || root }]), 20);
+    },
+    close_thread: () => { open.thread = null; },
+    paginate_back: ({ roomId }) => {
+      if (open.room !== roomId) throw "This room is not open";
+      const page = (history[roomId] || []).shift();
+      if (page) {
+        timelines[roomId] = [...page, ...timelines[roomId]];
+        if (open.room === roomId) emitTimeline([...page].reverse().map((value) => ({ op: "pushFront", value })));
+      }
+      return !history[roomId]?.length;
+    },
     mark_read: () => undefined, set_room_unread: () => undefined, mark_unread_from: () => undefined,
     typing_notice: () => undefined,
     send_message: () => undefined, edit_message: () => undefined, delete_message: () => undefined,
@@ -111,6 +137,8 @@
     invite_details: () => ({ inviter_id: "@maya:matrix.org", inviter_name: "Maya", is_dm: false }),
     accept_invite: () => undefined, decline_invite: () => undefined,
     key_backup_status: () => ({ recovery: "enabled", backup_active: true, backup_on_server: true, busy: false }),
+    search_public_rooms: () => ({ rooms: [], next_batch: null }),
+    search_pack_directory: () => ({ space: "", name: "Room directory", error: null, needs_join: false, packs: [] }),
     list_devices: () => ({
       oauth: false, management_url: null,
       devices: [
@@ -125,12 +153,48 @@
     get_version: () => "1.11.0",
   };
 
+  const defaults = { ...handlers };
+  /** Command -> its calls that wait for the test, oldest first. */
+  const held = new Map();
+  const turn = (cmd) => (held.has(cmd) ? new Promise((go) => held.get(cmd).push(go)) : undefined);
+
   window.__fake = {
     calls,
     rooms,
+    open,
     emit,
     answer(cmd, value) { handlers[cmd] = typeof value === "function" ? value : () => value; },
     fail(cmd, reason) { handlers[cmd] = () => { throw reason; }; },
+    /** Undo answer() and fail(). */
+    restore(cmd) { handlers[cmd] = defaults[cmd]; },
+    /** From now on, calls to `cmd` wait. */
+    hold(cmd) { if (!held.has(cmd)) held.set(cmd, []); },
+    heldCount: (cmd) => (held.get(cmd) || []).length,
+    /** Let the waiting call at `index` go: it answers as `cmd` does now. Later calls still wait. */
+    release(cmd, index) {
+      const [call] = (held.get(cmd) || []).splice(index, 1);
+      if (!call) throw new Error(`no call to ${cmd} is waiting at ${index}`);
+      call();
+    },
+    /** Let every waiting call go, and stop holding. */
+    unhold(cmd) {
+      const waiting = held.get(cmd) || [];
+      held.delete(cmd);
+      waiting.forEach((call) => call());
+    },
+    setTimeline(roomId, items) { timelines[roomId] = items; },
+    setThread(threadId, items) { threads[threadId] = items; },
+    setHistory(roomId, pages) { history[roomId] = pages; },
+    /** A message reaches the room: kept for the next time it opens, shown now if it is open. */
+    arrive(roomId, item) {
+      timelines[roomId] = [...(timelines[roomId] || []), item];
+      if (open.room === roomId) emitTimeline([{ op: "pushBack", value: item }]);
+    },
+    /** The same for a reply in a thread. */
+    arriveInThread(threadId, item) {
+      threads[threadId] = [...(threads[threadId] || []), item];
+      if (open.thread?.threadId === threadId) emitThread([{ op: "pushBack", value: item }]);
+    },
     callsTo: (cmd) => calls.filter((c) => c.cmd === cmd).map((c) => c.args),
     listenerCount: (event) => (listeners.get(event) || []).length,
     unanswered: [],
@@ -152,6 +216,7 @@
     },
     async invoke(cmd, args) {
       if (cmd === "plugin:event|listen") {
+        await turn(cmd);
         const id = nextId++;
         if (!listeners.has(args.event)) listeners.set(args.event, []);
         listeners.get(args.event).push({ id, handler: args.handler });
@@ -164,6 +229,7 @@
       if (cmd === "plugin:app|version") return "1.11.0";
       if (cmd.startsWith("plugin:")) return null;
       calls.push({ cmd, args: args || {} });
+      await turn(cmd);
       const h = handlers[cmd];
       if (!h) { window.__fake.unanswered.push(cmd); throw `unanswered backend command: ${cmd}`; }
       return h(args || {});

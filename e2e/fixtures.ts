@@ -1,4 +1,4 @@
-import { test as base, expect, type Page } from "@playwright/test";
+import { test as base, expect, type Locator, type Page } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 
 const FAKE = fileURLToPath(new URL("./fake-tauri.js", import.meta.url));
@@ -35,6 +35,9 @@ export const test = base.extend<{ app: Page; problems: string[] }>({
 
 export { expect };
 
+/** The command behind every `listen()`, for `fake.hold`: the view is up, but not subscribed yet. */
+export const LISTEN = "plugin:event|listen";
+
 /** Open the app and wait until the room list is in. */
 export async function openApp(page: Page, before?: (fake: Fake) => Promise<void> | void) {
   if (before) {
@@ -55,6 +58,39 @@ export const fake = {
     page.evaluate((c) => (window as any).__fake.callsTo(c), cmd),
   listeners: (page: Page, event: string): Promise<number> =>
     page.evaluate((e) => (window as any).__fake.listenerCount(e), event),
+  /** The names of the commands called so far, in order: only those in `cmds`. */
+  order: (page: Page, cmds: string[]): Promise<string[]> =>
+    page.evaluate((c) => (window as any).__fake.calls.map((x: any) => x.cmd).filter((x: string) => c.includes(x)), cmds),
+  /** Undo `answer` and `fail`. */
+  restore: (page: Page, cmd: string) => page.evaluate((c) => (window as any).__fake.restore(c), cmd),
+  /** Make every later call to `cmd` wait for `release` or `unhold`. */
+  hold: (page: Page, cmd: string) => page.evaluate((c) => (window as any).__fake.hold(c), cmd),
+  /** Wait until `n` calls to `cmd` are being held. */
+  waiting: (page: Page, cmd: string, n = 1) =>
+    expect.poll(() => page.evaluate((c) => (window as any).__fake.heldCount(c), cmd), `held calls to ${cmd}`).toBe(n),
+  /** Let one held call go, the oldest by default. It answers as `cmd` does at that moment. */
+  release: (page: Page, cmd: string, index = 0) =>
+    page.evaluate(([c, i]) => (window as any).__fake.release(c, i), [cmd, index] as const),
+  /** Let every held call go and stop holding. */
+  unhold: (page: Page, cmd: string) => page.evaluate((c) => (window as any).__fake.unhold(c), cmd),
+  /** The room and the thread the backend is sending updates for. */
+  open: (page: Page): Promise<{ room: string | null; thread: { roomId: string; threadId: string } | null }> =>
+    page.evaluate(() => (window as any).__fake.open),
+  /** What a room shows the next time it opens. */
+  setTimeline: (page: Page, roomId: string, items: unknown[]) =>
+    page.evaluate(([r, i]) => (window as any).__fake.setTimeline(r, i), [roomId, items] as const),
+  /** What a thread shows the next time it opens, its root first. */
+  setThread: (page: Page, threadId: string, items: unknown[]) =>
+    page.evaluate(([t, i]) => (window as any).__fake.setThread(t, i), [threadId, items] as const),
+  /** Older messages, page by page, the newest page first. */
+  setHistory: (page: Page, roomId: string, pages: unknown[][]) =>
+    page.evaluate(([r, p]) => (window as any).__fake.setHistory(r, p), [roomId, pages] as const),
+  /** A message reaches a room, open or not. */
+  arrive: (page: Page, roomId: string, item: unknown) =>
+    page.evaluate(([r, i]) => (window as any).__fake.arrive(r, i), [roomId, item] as const),
+  /** A reply reaches a thread, open or not. */
+  arriveInThread: (page: Page, threadId: string, item: unknown) =>
+    page.evaluate(([t, i]) => (window as any).__fake.arriveInThread(t, i), [threadId, item] as const),
 };
 
 /** Open a space in the rail and then one of its rooms. */
@@ -80,3 +116,11 @@ export const timeline = async (page: Page, roomId: string, diffs: unknown[]) => 
   await expect.poll(() => fake.listeners(page, "timeline")).toBeGreaterThan(0);
   return fake.emit(page, "timeline", { room_id: roomId, diffs });
 };
+
+/** The text of each message in the room, or in a side panel such as the thread. */
+export const bodies = (where: Locator) => where.locator(".message-body");
+export const roomView = (page: Page) => page.locator("section.timeline");
+export const threadPanel = (page: Page) => page.getByRole("complementary", { name: "Thread", exact: true });
+
+/** Click a room in the list that is already showing. */
+export const pickRoom = (page: Page, room: string) => page.locator(".room-item", { hasText: room }).first().click();
