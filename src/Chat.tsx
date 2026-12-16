@@ -25,13 +25,14 @@ import {
   StickerIcon,
 } from "./icons";
 import SettingsDialog from "./Settings";
-import RoomSettingsDialog from "./RoomSettingsDialog";
+import RoomDialogs from "./RoomDialogs";
 import { ReplacedBanner } from "./RoomUpgrade";
 import CallFrame from "./CallFrame";
 import JoinRequests from "./JoinRequests";
 import LiveShareBar from "./LiveShareBar";
 import { resetLiveShares } from "./lib/liveShare";
 import { requestJump } from "./lib/jump";
+import { closeDialog, openDialog } from "./lib/dialogs";
 import ProfileCard from "./ProfileCard";
 import { accountUnread, unreadElsewhere } from "./lib/accounts";
 import { loadUserNotes, localpart, openProfile, profileTarget, resetPeople, roomName } from "./lib/people";
@@ -59,13 +60,9 @@ import {
 } from "./lib/api";
 import { applyDiffs, type ListDiff } from "./lib/listDiff";
 import { ExploreDialog } from "./rooms/Explore";
-import { InviteUserDialog } from "./rooms/InvitePeople";
 import { InviteView, KnockedView } from "./rooms/InviteView";
-import { LeaveRoomDialog } from "./rooms/Leave";
 import { NewRoomDialog } from "./rooms/NewRoom";
 import { StartChatDialog } from "./rooms/StartChat";
-
-type RoomDialog = "start-chat" | "explore" | "new-room" | null;
 
 export default function Chat(props: {
   user: UserInfo;
@@ -79,10 +76,7 @@ export default function Chat(props: {
   const [encryption, setEncryption] = createSignal<EncryptionStatus | null>(null);
   const [verification, setVerification] = createSignal<Verification | null>(null);
   const [dialog, setDialog] = createSignal<Dialog>(null);
-  const [roomDialog, setRoomDialog] = createSignal<RoomDialog>(null);
-  const [roomAction, setRoomAction] = createSignal<"invite" | "leave" | "settings" | null>(null);
-  const [spaceSettingsId, setSpaceSettingsId] = createSignal<string | null>(null);
-  const spaceSettingsRoom = () => rooms.find((r) => r.room_id === spaceSettingsId());
+  const [newDialog, setNewDialog] = createSignal<"start-chat" | "explore" | "new-room" | null>(null);
   const [view, setView] = createSignal<View>("home");
   const [settingsOpen, setSettingsOpen] = createSignal(false);
   const [storeOpen, setStoreOpen] = createSignal(false);
@@ -220,7 +214,7 @@ export default function Chat(props: {
 
   /** A dialog created/joined/found a room: show it. */
   function openRoom(roomId: string) {
-    setRoomDialog(null);
+    setNewDialog(null);
     setSelectedId(roomId);
   }
 
@@ -267,6 +261,7 @@ export default function Chat(props: {
       closeForward();
       closeSource();
       closeModeration();
+      closeDialog();
       clearPreviewCache();
     }),
   );
@@ -399,7 +394,9 @@ export default function Chat(props: {
                 unread={unread()}
                 muted={isMutedNow(space.room_id)}
                 onContextMenu={(e) =>
-                  roomMenuHandler(space.room_id, space.name, undefined, () => setSpaceSettingsId(space.room_id))(e)
+                  roomMenuHandler(space.room_id, space.name, undefined, () =>
+                    openDialog({ kind: "settings", roomId: space.room_id }),
+                  )(e)
                 }
                 spaceId={space.room_id}
                 onPointerDown={(e) => startSpaceDrag(e, space.room_id)}
@@ -419,10 +416,10 @@ export default function Chat(props: {
           }}
         </For>
         <div class="rail-separator" />
-        <RailButton label="Create a room" variant="action" onClick={() => setRoomDialog("new-room")}>
+        <RailButton label="Create a room" variant="action" onClick={() => setNewDialog("new-room")}>
           <PlusIcon size={24} />
         </RailButton>
-        <RailButton label="Explore public rooms" variant="action" onClick={() => setRoomDialog("explore")}>
+        <RailButton label="Explore public rooms" variant="action" onClick={() => setNewDialog("explore")}>
           <CompassIcon size={24} />
         </RailButton>
         <RailButton label="Sticker & emoji packs" variant="action" onClick={() => setStoreOpen(true)}>
@@ -439,7 +436,7 @@ export default function Chat(props: {
           <button
             class="icon-button"
             title={view() === "home" ? "Start a chat" : "Create a room"}
-            onClick={() => setRoomDialog(view() === "home" ? "start-chat" : "new-room")}
+            onClick={() => setNewDialog(view() === "home" ? "start-chat" : "new-room")}
           >
             <PlusIcon size={18} />
           </button>
@@ -506,9 +503,9 @@ export default function Chat(props: {
                   <ReplacedBanner roomId={room().room_id} onOpen={openRoom} />
                   <Timeline
                     room={room()}
-                    onInvite={() => setRoomAction("invite")}
-                    onLeave={() => setRoomAction("leave")}
-                    onRoomSettings={() => setRoomAction("settings")}
+                    onInvite={() => openDialog({ kind: "invite", roomId: room().room_id })}
+                    onLeave={() => openDialog({ kind: "leave", roomId: room().room_id })}
+                    onRoomSettings={() => openDialog({ kind: "settings", roomId: room().room_id })}
                     onOpenMessage={(roomId, eventId) => {
                       requestJump(roomId, eventId);
                       openRoom(roomId);
@@ -523,64 +520,28 @@ export default function Chat(props: {
         </Show>
       </main>
 
-      <Show when={roomDialog() === "start-chat"}>
+      <Show when={newDialog() === "start-chat"}>
         <StartChatDialog
           ownUserId={props.user.user_id}
-          onClose={() => setRoomDialog(null)}
+          onClose={() => setNewDialog(null)}
           onOpened={openRoom}
         />
       </Show>
-      <Show when={roomDialog() === "explore"}>
-        <ExploreDialog onClose={() => setRoomDialog(null)} onOpened={openRoom} />
+      <Show when={newDialog() === "explore"}>
+        <ExploreDialog onClose={() => setNewDialog(null)} onOpened={openRoom} />
       </Show>
-      <Show when={roomDialog() === "new-room"}>
-        <NewRoomDialog onClose={() => setRoomDialog(null)} onOpened={openRoom} />
+      <Show when={newDialog() === "new-room"}>
+        <NewRoomDialog onClose={() => setNewDialog(null)} onOpened={openRoom} />
       </Show>
-      <Show when={roomAction() === "invite" && selectedRoom()}>
-        {(room) => (
-          <InviteUserDialog
-            room={room()}
-            ownUserId={props.user.user_id}
-            onClose={() => setRoomAction(null)}
-          />
-        )}
-      </Show>
-      <Show when={roomAction() === "settings" && selectedRoom()}>
-        {(room) => (
-          <RoomSettingsDialog
-            room={room()}
-            onClose={() => setRoomAction(null)}
-            onUpgraded={(id) => {
-              setRoomAction(null);
-              openRoom(id);
-            }}
-          />
-        )}
-      </Show>
-      <Show when={spaceSettingsRoom()}>
-        {(room) => (
-          <RoomSettingsDialog
-            room={room()}
-            onClose={() => setSpaceSettingsId(null)}
-            onUpgraded={(id) => {
-              setSpaceSettingsId(null);
-              openRoom(id);
-            }}
-          />
-        )}
-      </Show>
-      <Show when={roomAction() === "leave" && selectedRoom()}>
-        {(room) => (
-          <LeaveRoomDialog
-            room={room()}
-            onClose={() => setRoomAction(null)}
-            onLeft={() => {
-              setRoomAction(null);
-              setSelectedId(null);
-            }}
-          />
-        )}
-      </Show>
+      <RoomDialogs
+        rooms={rooms}
+        ownUserId={props.user.user_id}
+        onOpenRoom={openRoom}
+        onLeft={(roomId) => {
+          // Left from its menu, a room may not be the one on screen.
+          if (selectedId() === roomId) setSelectedId(null);
+        }}
+      />
 
       <Show when={profileTarget()} keyed>
         {(target) => <ProfileCard target={target} ownUserId={props.user.user_id} onOpenRoom={openRoom} />}
