@@ -224,6 +224,17 @@ test.describe("one thing on top of another: Escape closes only the top one", () 
     await expect(app.locator(".composer-context")).toBeVisible();
   });
 
+  test("a window too short for the profile card scrolls it to the last action", async ({ app }) => {
+    await app.setViewportSize({ width: 1280, height: 420 });
+    await row(app, SWAP).locator(".sender").click();
+    const last = card(app).getByRole("button", { name: "Remove from room" });
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport();
+    const box = (await card(app).boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(420);
+  });
+
   test("a removal confirmation over a profile card", async ({ app }) => {
     await row(app, SWAP).locator(".sender").click();
     await card(app).getByRole("button", { name: "Remove from room" }).click();

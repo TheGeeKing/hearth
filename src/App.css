@@ -1142,7 +1142,10 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 .profile-backdrop { position: fixed; inset: 0; z-index: 30; }
 .profile-card {
   position: fixed;
-  overflow: hidden;
+  /* A window too short for the whole card scrolls it, to reach every action. */
+  max-height: calc(100vh - 16px);
+  overflow-x: hidden;
+  overflow-y: auto;
   border-radius: 8px;
   background: var(--floating);
   color: var(--text);
