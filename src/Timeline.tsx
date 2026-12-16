@@ -659,6 +659,7 @@ export default function Timeline(props: {
       captureAnchor();
       setSpan(shiftSpan(span(), old.length, e.payload.diffs, MAX_ROWS));
       setItems(applyDiffsPlain(old, e.payload.diffs));
+      flush(); // everything below is about the new list
       restoreAnchor();
       // Someone (un)pinned a message: room state events are rare, so refresh.
       if (JSON.stringify(e.payload.diffs).includes('"kind":"state"'))
