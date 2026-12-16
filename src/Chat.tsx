@@ -203,7 +203,9 @@ export default function Chat(props: {
   function openSpace(spaceId: string) {
     setView(spaceId as View);
     const last = lastRoomInSpace.get(spaceId);
-    if (last && spaceRoomIds(rooms, spaceId).has(last)) setSelectedId(last);
+    // A space also lists rooms we are not in, such as one we have left.
+    const joined = rooms.some((r) => r.room_id === last);
+    if (last && joined && spaceRoomIds(rooms, spaceId).has(last)) setSelectedId(last);
   }
 
   /** Switch to a top-level view and open its room with the latest activity. */
