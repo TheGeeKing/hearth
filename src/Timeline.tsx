@@ -33,6 +33,7 @@ import Composer, { ReadOnlyNotice } from "./Composer";
 import Message, { firstLinks, flashMessage, type MessageActions } from "./Message";
 import DeleteDialog from "./DeleteDialog";
 import Thread from "./Thread";
+import FocusedTimeline from "./FocusedTimeline";
 import { prefs, setPref } from "./lib/prefs";
 import { FloatingEmojiPicker } from "./Pickers";
 import { rememberEmoji } from "./lib/emoji";
@@ -80,6 +81,8 @@ const AWAY_THRESHOLD = 240;
 const MANY_UNREAD = 20;
 /** Give up looking for a message, or the read marker, after this many pages of history. */
 const MAX_JUMP_PAGES = 60;
+/** The same for a message: one further back opens in a view of its own (`FocusedTimeline`). */
+const MAX_MESSAGE_PAGES = 5;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export default function Timeline(props: {
@@ -180,6 +183,15 @@ export default function Timeline(props: {
   let receiptSent = false;
   /** "Mark as unread" was used: no automatic receipt until the user scrolls. */
   let holdRead = false;
+  /**
+   * The old message being looked at, over the live ones. They are out of sight
+   * meanwhile, so nothing is marked as read.
+   */
+  const [focused, setFocused] = createSignal<{ eventId: string } | null>(null);
+  /** It has loaded, and covers the live messages. */
+  const [covered, setCovered] = createSignal(false);
+  /** Messages can be written: not over old ones, where the answer would not show. */
+  const canWrite = () => permissions().can_send && !covered();
   /** The backend has sent what the room starts with. */
   let ready = false;
 
@@ -392,6 +404,7 @@ export default function Timeline(props: {
   function cancelJump() {
     jumpTurn++;
     setJumping(null);
+    if (!covered()) setFocused(null);
   }
 
   function jumpToPresent() {
@@ -417,13 +430,13 @@ export default function Timeline(props: {
    * Load older pages until `found`, the start of the room, or too many pages.
    * They are added above the view, which stays put, so nothing moves meanwhile.
    */
-  async function loadOlderUntil(found: () => boolean, turn: number) {
+  async function loadOlderUntil(found: () => boolean, turn: number, maxPages: number) {
     for (let pages = 0; turn === jumpTurn && !found(); ) {
       if (!ready || loadingOlder() || trimming) {
         await sleep(60);
         continue;
       }
-      if (reachedStart() || pages >= MAX_JUMP_PAGES) return;
+      if (reachedStart() || pages >= maxPages) return;
       pages++;
       setLoadingOlder(true);
       try {
@@ -437,11 +450,12 @@ export default function Timeline(props: {
 
   /** Look for something in the history, then `show` it. A later jump, or scrolling, takes over. */
   async function jump(what: "unread" | "message", found: () => boolean, show: () => void) {
-    const turn = ++jumpTurn;
+    cancelJump();
+    const turn = jumpTurn;
     const current = () => turn === jumpTurn;
     setJumping(what);
     try {
-      await loadOlderUntil(found, turn);
+      await loadOlderUntil(found, turn, what === "unread" ? MAX_JUMP_PAGES : MAX_MESSAGE_PAGES);
       if (current()) show();
     } catch (e) {
       if (current()) setError(String(e));
@@ -480,15 +494,33 @@ export default function Timeline(props: {
   const indexOfEvent = (eventId: string) =>
     items().findIndex((i) => i.type === "event" && i.event_id === eventId);
 
+  /** Back from old messages to the live ones, which stayed as they were. */
+  function leaveFocused() {
+    if (!focused()) return;
+    setFocused(null);
+    setCovered(false);
+    flush(); // they are scrolled right after
+    scheduleMarkRead();
+  }
+
   /**
-   * Go to a message, loading older history until it turns up. Everything that
-   * leads to a message comes through here: pins, quotes, links and search.
+   * Go to a message: one that is loaded or not far back in the room itself,
+   * any other in a view of its own. Everything that leads to a message comes
+   * through here: pins, quotes, links and search.
    */
   async function goToMessage(eventId: string) {
     setError("");
     if (indexOfEvent(eventId) >= 0) {
       cancelJump();
+      leaveFocused();
       return showMessage(eventId);
+    }
+    // Already far back: what is asked for next is there too.
+    if (covered()) {
+      cancelJump();
+      setCovered(false);
+      setFocused({ eventId });
+      return;
     }
     await jump(
       "message",
@@ -496,7 +528,7 @@ export default function Timeline(props: {
       () => {
         if (indexOfEvent(eventId) >= 0) showMessage(eventId);
         else if (reachedStart()) setError("That message could not be found in this room.");
-        else setError("That message is too far back to jump to.");
+        else setFocused({ eventId });
       },
     );
   }
@@ -540,10 +572,10 @@ export default function Timeline(props: {
 
   /** Only when the newest message is on screen and the window is focused. */
   function scheduleMarkRead() {
-    if (holdRead || !document.hasFocus() || !atBottom()) return;
+    if (holdRead || focused() || !document.hasFocus() || !atBottom()) return;
     clearTimeout(readTimer);
     readTimer = window.setTimeout(() => {
-      if (holdRead || !document.hasFocus() || !atBottom()) return;
+      if (holdRead || focused() || !document.hasFocus() || !atBottom()) return;
       markRead(roomId).then(
         () => {
           receiptSent = true;
@@ -592,6 +624,7 @@ export default function Timeline(props: {
       if (ev.event_id) report(setPinned(roomId, ev.event_id, pin).then(setPinnedIds));
     },
     onReply: (ev) => {
+      leaveFocused();
       setEditing(null);
       setReplyTo(ev);
     },
@@ -709,12 +742,12 @@ export default function Timeline(props: {
     // Files dragged from Explorer arrive as paths through Tauri, not the DOM.
     const unlistenDrop = await getCurrentWebview().onDragDropEvent((e) => {
       const { type } = e.payload;
-      if (type === "enter" || type === "over") setDragging(permissions().can_send);
+      if (type === "enter" || type === "over") setDragging(canWrite());
       else if (type === "leave") setDragging(false);
       else if (type === "drop") {
         setDragging(false);
         const paths = e.payload.paths;
-        if (paths.length > 0 && permissions().can_send) report(sendFiles(roomId, paths, replyTo()?.event_id ?? null));
+        if (paths.length > 0 && canWrite()) report(sendFiles(roomId, paths, replyTo()?.event_id ?? null));
       }
     });
     // Leaving the window and coming back: draw the "New" line above whatever
@@ -900,7 +933,7 @@ export default function Timeline(props: {
       </Show>
 
       <div class="timeline-body">
-      <Show when={!barDismissed() && initialUnread > 0}>
+      <Show when={!barDismissed() && initialUnread > 0 && !covered()}>
         <div class="unread-bar" role="status">
           <span class="unread-bar-text">
             {unreadCount()} new message{unreadCount() === 1 ? "" : "s"}
@@ -916,6 +949,7 @@ export default function Timeline(props: {
       </Show>
       <div
         class="timeline-scroll"
+        inert={covered() || undefined}
         ref={scroller}
         onScroll={onScroll}
         onWheel={() => {
@@ -977,12 +1011,31 @@ export default function Timeline(props: {
           </For>
         </div>
       </div>
-      <Show when={jumping() === "message"}>
+      <Show when={focused()} keyed>
+        {({ eventId }) => (
+          <FocusedTimeline
+            roomId={roomId}
+            eventId={eventId}
+            actions={actions}
+            linkPreviews={previewsOn()}
+            onReady={() => setCovered(true)}
+            onFailed={(reason) => {
+              setFocused(null);
+              setError(`Could not load that message: ${reason}`);
+            }}
+            onClose={() => {
+              leaveFocused();
+              jumpToPresent();
+            }}
+          />
+        )}
+      </Show>
+      <Show when={jumping() === "message" || (focused() && !covered())}>
         <div class="jump-loading" role="status">
           Loading the message…
         </div>
       </Show>
-      <Show when={away() || !atPresent()}>
+      <Show when={!covered() && (away() || !atPresent())}>
         <button class="jump-present" onClick={jumpToPresent}>
           {newSinceAway() > 0
             ? `${newSinceAway()} new message${newSinceAway() === 1 ? "" : "s"}`
@@ -1002,7 +1055,7 @@ export default function Timeline(props: {
         {typingText()}
       </div>
 
-      <Show when={permissions().can_send} fallback={<ReadOnlyNotice />}>
+      <Show when={canWrite()} fallback={<Show when={!permissions().can_send}><ReadOnlyNotice /></Show>}>
       <Composer
         roomId={roomId}
         placeholder={`Message ${props.room.is_dm ? "@" : "#"}${name()}`}

@@ -218,6 +218,137 @@ test.describe("the menu of a message", () => {
   });
 });
 
+test.describe("a message from long ago", () => {
+  const old = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => message(`$o${from + i}`, ...MAYA, `old ${from + i}.`));
+  const far = (page: Page) => page.getByRole("region", { name: "Older messages" });
+  const line = (page: Page, n: number) => bodies(far(page)).filter({ hasText: `old ${n}.` });
+  const present = (page: Page) => far(page).getByRole("button", { name: "Jump to present" });
+
+  /** A long room, with a link to a message too far back to page to. */
+  async function longRoom(page: Page, root: Record<string, unknown> = {}) {
+    await openApp(page);
+    await fake.setTimeline(page, "!general:x", [
+      ...Array.from({ length: 60 }, (_, i) => message(`$n${i}`, ...MAYA, `new ${i}.`)),
+      linkTo("https://matrix.to/#/!general:x/$o100"),
+    ]);
+    await fake.setHistory(page, "!general:x", Array.from({ length: 30 }, (_, i) => [message(`$h${i}`, ...MAYA, `history ${i}`)]));
+    const around = old(80, 120).map((m) => (m.event_id === "$o100" ? { ...m, ...root } : m));
+    await fake.setContext(page, "$o100", { around, before: [old(40, 80), old(0, 40)], after: [old(120, 160)] });
+    await openRoom(page, "Garden Club", "general");
+    await expect(bodies(roomView(page)).last()).toHaveText("look #general › message");
+  }
+  const jump = (page: Page) => roomView(page).locator("a.mention-pill").click();
+
+  test("opens over the live ones, and Jump to present goes back", async ({ app }) => {
+    await longRoom(app);
+    await fake.hold(app, "open_focused");
+    await jump(app);
+    await fake.waiting(app, "open_focused");
+    await expect(app.getByText("Loading the message…")).toBeVisible();
+    await app.getByPlaceholder("Message #general").fill("half a thought");
+    await fake.unhold(app, "open_focused");
+    await expect(line(app, 100)).toBeInViewport();
+    await expect(app.getByText("Loading the message…")).toHaveCount(0);
+    // A few pages of the room were tried first, not all of them.
+    const paged = (await fake.calls(app, "paginate_back")).length;
+    expect(paged).toBeLessThan(12);
+    await expect(app.getByPlaceholder("Message #general")).toHaveCount(0);
+    await present(app).click();
+    await expect(far(app)).toHaveCount(0);
+    await expect(roomView(app).locator("a.mention-pill")).toBeInViewport();
+    await expect(app.getByPlaceholder("Message #general")).toHaveValue("half a thought");
+    expect(await fake.calls(app, "close_focused")).toHaveLength(1);
+  });
+
+  test("can be asked for again from there, and leads on to another one", async ({ app }) => {
+    const quote = { event_id: "$o5", sender: "@maya:matrix.org", sender_name: "Maya", body: "old 5.", unavailable: false };
+    await longRoom(app, { in_reply_to: quote });
+    await fake.setContext(app, "$o5", { around: old(0, 10) });
+    await fake.answer(app, "pinned_messages", [{ event_id: "$o100", sender: "@maya:matrix.org", sender_name: "Maya", body: "old 100.", timestamp: 0 }]);
+    await app.getByTitle("Pinned messages").click();
+    for (let i = 0; i < 2; i++) {
+      await app.locator(".pinned-jump").click();
+      await expect(line(app, 100)).toBeInViewport();
+      await expect(present(app)).toBeVisible();
+      await expect(app.getByText("Loading the message…")).toHaveCount(0);
+    }
+    await far(app).getByRole("button", { name: "Jump to replied message" }).click();
+    await expect(line(app, 5)).toBeInViewport();
+    await expect(line(app, 100)).toHaveCount(0);
+    expect((await fake.calls(app, "open_focused")).map((c) => c.eventId)).toEqual(["$o100", "$o100", "$o5"]);
+  });
+
+  test("loads more both ways without moving what is being read", async ({ app }) => {
+    await longRoom(app);
+    await jump(app);
+    await expect(line(app, 100)).toBeInViewport();
+    const scroller = far(app).locator(".focused-scroll");
+    await scroller.evaluate((el) => (el.scrollTop = 300));
+    const at = (await line(app, 90).boundingBox())!.y;
+    await expect(line(app, 40)).toHaveCount(1);
+    expect(Math.abs((await line(app, 90).boundingBox())!.y - at)).toBeLessThan(2);
+    await scroller.evaluate((el) => (el.scrollTop = 0));
+    await expect(line(app, 0)).toHaveCount(1);
+    await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await expect(line(app, 159)).toHaveCount(1);
+    await expect(bodies(far(app))).toHaveCount(160);
+    await expect(bodies(far(app)).first()).toHaveText("old 0.");
+  });
+
+  test("marks nothing as read while the new messages are out of sight", async ({ app }) => {
+    await longRoom(app);
+    await expect.poll(async () => (await fake.calls(app, "mark_read")).length).toBeGreaterThan(0);
+    await jump(app);
+    await expect(line(app, 100)).toBeInViewport();
+    const read = (await fake.calls(app, "mark_read")).length;
+    await fake.arrive(app, "!general:x", message("$fresh", ...MAYA, "did you see this?"));
+    await app.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await app.waitForTimeout(1500);
+    expect(await fake.calls(app, "mark_read")).toHaveLength(read);
+    await present(app).click();
+    await expect(bodies(roomView(app)).last()).toHaveText("did you see this?");
+    await expect(bodies(roomView(app)).last()).toBeInViewport();
+    await expect.poll(async () => (await fake.calls(app, "mark_read")).length).toBeGreaterThan(read);
+  });
+
+  test("is for reading: answering it goes back to the present", async ({ app }) => {
+    await longRoom(app, { reactions: [{ key: "x", count: 1, mine: false, senders: [] }] });
+    await jump(app);
+    await expect(far(app).locator(".reaction")).toBeDisabled();
+    await line(app, 100).hover();
+    await expect(far(app).getByTitle("Add reaction")).toHaveCount(0);
+    await line(app, 100).click({ button: "right" });
+    await expect(app.getByRole("menuitem", { name: "Delete" })).toHaveCount(0);
+    await app.getByRole("menuitem", { name: "Reply", exact: true }).click();
+    await expect(far(app)).toHaveCount(0);
+    await app.getByPlaceholder("Message #general").fill("late answer");
+    await app.keyboard.press("Enter");
+    expect(await fake.calls(app, "send_message")).toMatchObject([{ body: "late answer", replyTo: "$o100" }]);
+  });
+
+  test("that the server does not give says so, and leaves the room alone", async ({ app }) => {
+    await longRoom(app);
+    await fake.fail(app, "open_focused", "M_NOT_FOUND");
+    await jump(app);
+    await expect(app.getByText("Could not load that message: M_NOT_FOUND")).toBeVisible();
+    await expect(far(app)).toHaveCount(0);
+    await expect(app.getByPlaceholder("Message #general")).toBeVisible();
+  });
+
+  test("is closed with the room, and a late answer changes nothing in the next one", async ({ app }) => {
+    await longRoom(app);
+    await fake.hold(app, "open_focused");
+    await jump(app);
+    await fake.waiting(app, "open_focused");
+    await app.locator(".room-item", { hasText: "photos" }).click();
+    await fake.unhold(app, "open_focused");
+    await expect(bodies(roomView(app))).toHaveText(["Look at these tomatoes"]);
+    await app.waitForTimeout(100);
+    await expect(far(app)).toHaveCount(0);
+    await expect.poll(() => fake.listeners(app, "focused-timeline")).toBe(0);
+  });
+});
+
 test.describe("links to rooms and messages", () => {
   /** Open general with these messages in it. */
   async function withMessages(page: Page, ...items: unknown[]) {

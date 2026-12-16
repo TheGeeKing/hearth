@@ -5,6 +5,7 @@ mod calls;
 mod crypto;
 mod devices;
 mod diff;
+mod focused;
 mod gifs;
 mod key_backup;
 mod knocking;
@@ -125,6 +126,9 @@ pub fn run() {
             rooms::paginate_back,
             rooms::open_thread,
             rooms::close_thread,
+            focused::open_focused,
+            focused::paginate_focused,
+            focused::close_focused,
             rooms::send_message,
             profile::list_room_members,
             rooms::mark_read,

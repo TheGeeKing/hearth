@@ -57,6 +57,8 @@ export type MessageActions = {
   onMarkUnread?: (ev: EventItem) => void;
   /** Set inside a thread panel. */
   threadId?: string;
+  /** Over old messages: no reaction or vote, the live timeline may not have them. */
+  readOnly?: boolean;
   /** Absent inside a thread. */
   onReply?: (ev: EventItem) => void;
   onEdit: (ev: EventItem) => void;
@@ -291,7 +293,7 @@ function PollCard(props: { poll: Poll; eventId: string | null; isOwn: boolean; a
   const mine = () => props.poll.answers.filter((a) => a.mine).map((a) => a.id);
   const total = () => props.poll.answers.reduce((n, a) => n + a.votes, 0);
   const top = () => Math.max(0, ...props.poll.answers.map((a) => a.votes));
-  const open = () => !props.poll.ended && !!props.eventId && props.actions.permissions().can_send;
+  const open = () => !props.poll.ended && !!props.eventId && !props.actions.readOnly && props.actions.permissions().can_send;
 
   async function run(task: () => Promise<void>) {
     setBusy(true);
@@ -943,7 +945,7 @@ export default function Message(props: {
   const [reporting, setReporting] = createSignal(false);
   const may = () => props.actions.permissions();
   const canReact = () =>
-    may().can_react && !!ev().item_ref && !["redacted", "utd"].includes(kind());
+    !props.actions.readOnly && may().can_react && !!ev().item_ref && !["redacted", "utd"].includes(kind());
   const canReply = () => may().can_send && ev().can_reply && !!props.actions.onReply;
   const canEdit = () => may().can_send && ev().can_edit;
   const canThread = () =>
@@ -1279,7 +1281,7 @@ export default function Message(props: {
                   {(r) => (
                     <button
                       class={["reaction", { mine: r.mine }]}
-                      disabled={!may().can_react && !r.mine}
+                      disabled={props.actions.readOnly || (!may().can_react && !r.mine)}
                       title={r.senders.map((id) => userName(id)).join(", ")}
                       onClick={() => props.actions.onReact(ev(), r.key)}
                     >

@@ -38,3 +38,30 @@
 @media (prefers-color-scheme: light) {
   .mention-pill:not(:hover), .formatted a.mention-pill:not(:hover) { color: var(--accent-hover); }
 }
+
+/* Old messages, over the live ones. Hidden until they have loaded. */
+.focused-timeline {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  visibility: hidden;
+}
+.focused-timeline.ready { visibility: visible; }
+/* Scroll anchoring is done by hand (see FocusedTimeline.tsx). */
+.focused-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; padding-bottom: 16px; outline: none; }
+.focused-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 8px 16px 0;
+  padding: 6px 6px 6px 16px;
+  border-radius: 8px;
+  background: var(--raised);
+  color: var(--text-muted);
+}
+.focused-present { display: flex; align-items: center; gap: 6px; background: var(--accent); color: #fff; }
+.focused-present:hover { background: var(--accent-hover); }

@@ -46,6 +46,10 @@
   const threads = {};
   /** Thread root -> how many of its newest messages the backend has before it loads the rest. */
   const threadPages = {};
+  /** Event -> the pages of old messages around it: the one it is in, then before and after. */
+  const contexts = {};
+  let focused = null;
+  const emitFocused = (diffs) => emit("focused-timeline", { view: focused.view, diffs });
   /** Room -> pages of older messages still on the server, the newest page first. */
   const history = {};
   /** What the backend is sending updates for: like the real one, one room and one thread at most. */
@@ -122,6 +126,21 @@
       pages.forEach((older, i) => later(40 + 20 * i, [...older].reverse().map((value) => ({ op: "pushFront", value }))));
     },
     close_thread: () => { closeThread(); },
+    open_focused: ({ eventId, view }) => {
+      if (!contexts[eventId]) throw "M_NOT_FOUND";
+      const { around, before = [], after = [] } = contexts[eventId];
+      focused = { view, before: [...before], after: [...after] };
+      const readOnly = around.map((m) => ({ ...m, item_ref: null, can_edit: false }));
+      setTimeout(() => focused?.view === view && emitFocused([{ op: "reset", values: readOnly }]), 20);
+    },
+    paginate_focused: ({ view, forwards }) => {
+      if (focused?.view !== view) throw "These messages are not open";
+      const pages = forwards ? focused.after : focused.before;
+      const page = pages.shift();
+      if (page) emitFocused((forwards ? page : [...page].reverse()).map((value) => ({ op: forwards ? "pushBack" : "pushFront", value })));
+      return pages.length === 0;
+    },
+    close_focused: ({ view }) => { if (focused?.view === view) focused = null; },
     paginate_back: ({ roomId }) => {
       if (open.room !== roomId) throw "This room is not open";
       const page = (history[roomId] || []).shift();
@@ -269,6 +288,7 @@
     setTimeline(roomId, items) { timelines[roomId] = items; },
     /** `page`: the thread then opens with only its newest `page` messages, and loads the rest after. */
     setThread(threadId, items, page) { threads[threadId] = items; threadPages[threadId] = page; },
+    setContext(eventId, context) { contexts[eventId] = context; },
     setHistory(roomId, pages) { history[roomId] = pages; },
     /** A message reaches the room: kept for the next time it opens, shown now if it is open. */
     arrive(roomId, item) {

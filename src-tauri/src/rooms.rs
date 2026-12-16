@@ -3,6 +3,7 @@
 //! Updates flow to the frontend as Tauri events:
 //! - `room-list`: `Vec<ListDiff<RoomSummary>>`
 //! - `timeline`: `{ room_id, diffs: Vec<ListDiff<TimelineItemView>> }`
+//! - `thread-timeline`: the same for the open thread, with its `thread_id`
 
 use std::sync::{
     Arc,
@@ -97,6 +98,8 @@ pub struct ChatState {
     /// Changes each time a thread is opened or closed, so that an opening that
     /// was overtaken meanwhile gives up.
     thread_turn: AtomicU64,
+    /// The old messages shown over the live ones, if any.
+    pub(crate) focused: crate::focused::Focused,
     /// Held while a room is being opened, so quick room switches run one
     /// after the other instead of interleaving.
     open_gate: Mutex<()>,
@@ -117,6 +120,7 @@ impl ChatState {
     /// Stop everything (used on sign-out).
     pub async fn shutdown(&self) {
         close_thread_inner(self).await;
+        self.focused.shutdown().await;
         if let Some(open) = self.open.lock().await.take() {
             open.task.abort();
             open.typing_task.abort();
@@ -345,7 +349,7 @@ async fn room_list_task(app: AppHandle, rooms: Arc<RoomListService>) {
 /// Builds the view of a timeline item and, when it is a reply whose parent is
 /// not loaded, asks the SDK to fetch it (once per event). The fetch updates the
 /// item, which comes back through the timeline stream with the parent filled in.
-fn view_with_reply_fetch(
+pub(crate) fn view_with_reply_fetch(
     timeline: &Arc<Timeline>,
     requested: &mut std::collections::HashSet<OwnedEventId>,
     item: &matrix_sdk_ui::timeline::TimelineItem,

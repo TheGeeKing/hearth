@@ -202,6 +202,19 @@ export const openThread = (roomId: string, threadId: string) =>
 
 export const closeThread = () => invoke<void>("close_thread");
 
+// --- Old messages, over the live ones (src-tauri/src/focused.rs) ---
+
+/**
+ * Show a message with what surrounds it, as `focused-timeline` events marked
+ * with `view`, a number of the caller's. Its messages are read-only.
+ */
+export const openFocused = (roomId: string, eventId: string, view: number) =>
+  invoke<void>("open_focused", { roomId, eventId, view });
+/** Load more of them. Resolves to true at the end. */
+export const paginateFocused = (view: number, forwards: boolean) =>
+  invoke<boolean>("paginate_focused", { view, forwards });
+export const closeFocused = (view: number) => invoke<void>("close_focused", { view });
+
 // --- Message search (src-tauri/src/search_index.rs) ---
 
 export type SearchHit = {

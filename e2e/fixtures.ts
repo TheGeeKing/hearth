@@ -56,6 +56,9 @@ export const fake = {
     page.evaluate(([e, p]) => (window as any).__fake.emit(e as string, p), [event, payload] as const),
   calls: (page: Page, cmd: string): Promise<Record<string, unknown>[]> =>
     page.evaluate((c) => (window as any).__fake.callsTo(c), cmd),
+  /** What is around a message too old to be loaded: its page, and more pages either way. */
+  setContext: (page: Page, eventId: string, context: { around: unknown[]; before?: unknown[][]; after?: unknown[][] }) =>
+    page.evaluate(([e, c]) => (window as any).__fake.setContext(e, c), [eventId, context] as const),
   listeners: (page: Page, event: string): Promise<number> =>
     page.evaluate((e) => (window as any).__fake.listenerCount(e), event),
   /** The names of the commands called so far, in order: only those in `cmds`. */

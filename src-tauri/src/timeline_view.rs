@@ -287,6 +287,19 @@ pub enum TimelineItemView {
 }
 
 impl TimelineItemView {
+    /// The same item with nothing to change it: for a view whose messages the
+    /// live timeline, which the commands act on, may not have.
+    pub fn read_only(mut self) -> Self {
+        if let Self::Event {
+            item_ref, can_edit, ..
+        } = &mut self
+        {
+            *item_ref = None;
+            *can_edit = false;
+        }
+        self
+    }
+
     /// The message as a search index entry, if it is one worth indexing.
     pub fn searchable(&self, room_id: &str) -> Option<crate::search::Doc> {
         let Self::Event {
