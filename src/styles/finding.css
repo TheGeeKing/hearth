@@ -36,14 +36,14 @@
 
 /* The row of chips above the room list. */
 .list-filter { padding: 0 8px 6px; display: flex; flex-direction: column; gap: 6px; }
-.list-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.list-chips { display: flex; flex-wrap: nowrap; align-items: center; gap: 3px; }
 .list-chip {
   min-height: 0;
-  padding: 3px 10px;
+  padding: 3px 7px;
   border-radius: 12px;
   background: var(--rail);
   color: var(--text-muted);
-  font-size: 0.8667rem;
+  font-size: 0.8rem;
 }
 .list-chip:hover { color: var(--text-strong); }
 .list-chip.active { background: var(--accent-soft); color: var(--text-strong); }
