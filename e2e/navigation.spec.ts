@@ -262,6 +262,23 @@ test.describe("switching rooms", () => {
     await expect(app.locator(".room-item.selected")).toHaveText(/photos/);
   });
 
+  test("leaving a room goes back to the empty view, and its space does not reopen it", async ({ app }) => {
+    await openApp(app);
+    await openRoom(app, "Garden Club", "general");
+    await headerButton(app, "Leave room").click();
+    await fake.answer(app, "leave_room", undefined);
+    await app.getByRole("dialog").getByRole("button", { name: "Leave" }).click();
+    await expect(app.getByText("Pick a conversation on the left.")).toBeVisible();
+    await updateRooms(app, null, "!general:x");
+    await expect(app.locator(".room-item", { hasText: "general" })).toHaveCount(0);
+
+    await app.getByRole("button", { name: "Direct messages", exact: true }).click();
+    await expect(bodies(roomView(app))).toHaveText(["Everything is encrypted now"]);
+    await app.getByRole("button", { name: "Garden Club", exact: true }).click();
+    await expect(app.locator(".room-item", { hasText: "photos" })).toBeVisible();
+    await expect(app.getByText("Opening room…")).toHaveCount(0);
+  });
+
   test.fixme("a room we are removed from while it is open says so", async ({ app }) => {
     // It shows "Opening room…" for good: the view cannot tell a room that is gone
     // from one that was just joined and has not arrived yet.
