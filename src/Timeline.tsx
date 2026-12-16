@@ -102,6 +102,11 @@ export default function Timeline(props: {
   // The Timeline is keyed by room in Chat, so these are fixed for its lifetime.
   const roomId = untrack(() => props.room.room_id);
   const name = () => roomName(props.room);
+  /** In the message box a long name would make it two or three lines tall. */
+  const shortName = () => {
+    const letters = [...name()];
+    return letters.length > 36 ? `${letters.slice(0, 35).join("")}…` : name();
+  };
   // A plain array in a signal, replaced on every update: a store would wrap
   // every item and field in a reactive proxy, which is a lot of memory for a
   // long history, and rows already re-render whole when their item changes.
@@ -1041,7 +1046,7 @@ export default function Timeline(props: {
       <div style={{ display: covered() ? "none" : "contents" }}>
       <Composer
         roomId={roomId}
-        placeholder={`Message ${props.room.is_dm ? "@" : "#"}${name()}`}
+        placeholder={`Message ${props.room.is_dm ? "@" : "#"}${shortName()}`}
         replyTo={replyTo()}
         editing={editing()}
         onCancel={() => {
