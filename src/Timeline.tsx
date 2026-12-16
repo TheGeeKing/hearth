@@ -105,7 +105,7 @@ export default function Timeline(props: {
   /** In the message box a long name would make it two or three lines tall. */
   const shortName = () => {
     const letters = [...name()];
-    return letters.length > 36 ? `${letters.slice(0, 35).join("")}…` : name();
+    return letters.length > 28 ? `${letters.slice(0, 27).join("")}…` : name();
   };
   // A plain array in a signal, replaced on every update: a store would wrap
   // every item and field in a reactive proxy, which is a lot of memory for a
