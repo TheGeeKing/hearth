@@ -16,7 +16,7 @@ function setup() {
   const [rooms, setRooms] = createStore<RoomSummary[]>([general, garden]);
   const onLeft = vi.fn();
   const host = mount(() => (
-    <RoomDialogs rooms={rooms} ownUserId="@me:x" onOpenRoom={() => {}} onLeft={onLeft} />
+    <RoomDialogs rooms={rooms} ownUserId="@me:x" onOpenRoom={() => {}} onOpenSpace={() => {}} onLeft={onLeft} />
   ));
   return { host, setRooms, onLeft };
 }

@@ -40,10 +40,12 @@ import {
   CloseIcon,
   GearIcon,
   HashIcon,
+  HomeIcon,
   LayersIcon,
   LinkIcon,
   LogOutIcon,
   PencilIcon,
+  PlusIcon,
   StarIcon,
   UnreadIcon,
   UserIcon,
@@ -56,6 +58,8 @@ type Config = {
   onOpenRoom: (roomId: string) => void;
   /** An invitation was declined, or a request cancelled: there is nothing left to show. */
   onGone: (roomId: string) => void;
+  /** Show the home of a space, not the room it was last on. */
+  onOpenSpaceHome?: (spaceId: string) => void;
 };
 const UNSET: Config = { rooms: () => [], onOpenRoom: () => {}, onGone: () => {} };
 let config = UNSET;
@@ -323,6 +327,13 @@ function spaceMenu(space: RoomSummary, { info }: RoomMenuContext): MenuItem[] {
     .filter((r) => inside.has(r.room_id) && !r.is_invite && !r.is_knocked && (isUnread(r) || r.unread_messages > 0));
   return menu(
     roomName(space),
+    [
+      {
+        label: "Space home",
+        icon: () => <HomeIcon size={18} />,
+        onClick: () => config.onOpenSpaceHome?.(id),
+      },
+    ],
     when(unread.length > 0, {
       label: "Mark all as read",
       icon: () => <CheckIcon size={18} />,
@@ -330,6 +341,27 @@ function spaceMenu(space: RoomSummary, { info }: RoomMenuContext): MenuItem[] {
       onClick: () => markAllRead(unread.map((r) => r.room_id)),
     }),
     [...when(info?.can_invite ?? true, invite(id)), copyLink(id, "space")],
+    when(info?.can_edit_space, {
+      label: "Add",
+      icon: () => <PlusIcon size={18} />,
+      items: [
+        {
+          label: "New room",
+          icon: () => <HashIcon size={18} />,
+          onClick: () => openDialog({ kind: "new-room", roomId: id }),
+        },
+        {
+          label: "New space",
+          icon: () => <LayersIcon size={18} />,
+          onClick: () => openDialog({ kind: "new-space", roomId: id }),
+        },
+        {
+          label: "Existing rooms",
+          icon: () => <PlusIcon size={18} />,
+          onClick: () => openDialog({ kind: "add-rooms", roomId: id }),
+        },
+      ],
+    }),
     [muteEntry(id, "Mute", () => <BellOffIcon size={18} />)],
     [settings(id, "Space settings")],
     [leave(id, "Leave space")],
@@ -360,8 +392,8 @@ function invitationMenu(room: RoomSummary): MenuItem[] {
         failed: "Could not accept the invitation",
         onClick: async () => {
           await acceptInvite(id);
-          // A space is not a conversation to open: it joins the others on the left.
-          if (room.is_space) showToast(`Joined ${roomName(room)}`);
+          // A space is not a conversation: its home is what opens.
+          if (room.is_space) config.onOpenSpaceHome?.(id);
           else config.onOpenRoom(id);
         },
       },

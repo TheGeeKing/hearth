@@ -2,11 +2,22 @@
 // the list, whichever one is on screen. `RoomDialogs` draws them.
 import { createSignal } from "solid-js";
 
-export type RoomDialog = {
-  kind: "invite" | "leave" | "settings";
-  /** A room or a space. */
-  roomId: string;
-};
+export type RoomDialog =
+  | {
+      kind: "invite" | "leave" | "settings";
+      /** A room or a space. */
+      roomId: string;
+    }
+  | {
+      /** Put rooms we are in into this space. */
+      kind: "add-rooms";
+      roomId: string;
+    }
+  | {
+      kind: "new-room" | "new-space";
+      /** The space to start in: the new room or space is listed in it. */
+      roomId?: string;
+    };
 
 const [openedDialog, setOpenedDialog] = createSignal<RoomDialog | null>(null);
 export { openedDialog };

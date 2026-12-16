@@ -6,7 +6,12 @@ import { aliasOf, roomName } from "../lib/people";
 import { Async, useAction } from "../ui";
 
 /** Shown instead of the timeline for rooms we're invited to. */
-export function InviteView(props: { room: RoomSummary; onDeclined: () => void }) {
+export function InviteView(props: {
+  room: RoomSummary;
+  onDeclined: () => void;
+  /** We joined. A space is not shown as a chat: its home is. */
+  onAccepted?: (room: RoomSummary) => void;
+}) {
   const info = createMemo(() => inviteDetails(props.room.room_id));
   const { busy, error, run } = useAction();
   const inviter = () => {
@@ -22,7 +27,9 @@ export function InviteView(props: { room: RoomSummary; onDeclined: () => void })
       <p class="muted">
         <Async loading="Loading invite…" failed="Could not load the invite details">
           <strong>{inviter()}</strong>{" "}
-          {info().is_dm ? "wants to chat with you." : "invited you to join this room."}
+          {info().is_dm
+            ? "wants to chat with you."
+            : `invited you to join this ${props.room.is_space ? "space" : "room"}.`}
           <Show when={info().inviter_id && info().inviter_id !== inviter()}>
             <br />
             <span class="small">{info().inviter_id}</span>
@@ -41,7 +48,13 @@ export function InviteView(props: { room: RoomSummary; onDeclined: () => void })
           Decline
         </button>
         {/* Once joined, the room list update swaps this view for the timeline. */}
-        <button disabled={busy()} onClick={() => run(() => acceptInvite(props.room.room_id))}>
+        <button
+          disabled={busy()}
+          onClick={async () => {
+            await run(() => acceptInvite(props.room.room_id));
+            if (!error()) props.onAccepted?.(props.room);
+          }}
+        >
           {busy() ? "Joining…" : "Accept"}
         </button>
       </div>
@@ -60,7 +73,7 @@ export function KnockedView(props: { room: RoomSummary; onCancelled: () => void 
       <RoomAvatar room={props.room} size={72} />
       <h2>{roomName(props.room)}</h2>
       <p class="muted">
-        You asked to join this room. You'll get an invitation if the people in charge accept.
+        You asked to join this {props.room.is_space ? "space" : "room"}. You'll get an invitation if the people in charge accept.
       </p>
       <div class="row">
         <button

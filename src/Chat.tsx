@@ -21,6 +21,7 @@ import {
   CompassIcon,
   GearIcon,
   HashIcon,
+  LayersIcon,
   LogOutIcon,
   MessageIcon,
   PlusIcon,
@@ -73,7 +74,7 @@ import {
 import { applyDiffs, type ListDiff } from "./lib/listDiff";
 import { ExploreDialog } from "./rooms/Explore";
 import { InviteView, KnockedView } from "./rooms/InviteView";
-import { NewRoomDialog } from "./rooms/NewRoom";
+import SpaceHome from "./SpaceHome";
 import { StartChatDialog } from "./rooms/StartChat";
 
 const SORTS: { label: string; value: RoomSort }[] = [
@@ -95,13 +96,21 @@ export default function Chat(props: {
   const [encryption, setEncryption] = createSignal<EncryptionStatus | null>(null);
   const [verification, setVerification] = createSignal<Verification | null>(null);
   const [dialog, setDialog] = createSignal<Dialog>(null);
-  const [newDialog, setNewDialog] = createSignal<"start-chat" | "explore" | "new-room" | null>(null);
+  const [newDialog, setNewDialog] = createSignal<"start-chat" | "explore" | null>(null);
   const [view, setView] = createSignal<View>("home");
   /** The app settings are open, on this page (`undefined` is the first one). */
   const [settingsOpen, setSettingsOpen] = createSignal<{ page?: PageId } | null>(null);
   const [storeOpen, setStoreOpen] = createSignal(false);
 
   const selectedRoom = () => rooms.find((r) => r.room_id === selectedId());
+  /** The name of every room the list has had, so that one taken from it can still be named. */
+  const seenRooms = new Map<string, string>();
+  createEffect(
+    () => rooms.map((r) => [r.room_id, roomName(r)] as const),
+    (named) => {
+      for (const [id, name] of named) seenRooms.set(id, name);
+    },
+  );
   /** Joined spaces that no other joined space lists (one of a loop, if there is no other way in). */
   const topSpaces = createMemo(() => {
     const top = topLevelSpaces(rooms);
@@ -195,20 +204,46 @@ export default function Chat(props: {
   const openListMenu = (e: MouseEvent) =>
     openContextMenu(e, [
       { label: "New chat", icon: () => <MessageIcon size={18} />, onClick: () => setNewDialog("start-chat") },
-      { label: "New room", icon: () => <PlusIcon size={18} />, onClick: () => setNewDialog("new-room") },
+      { label: "New room", icon: () => <PlusIcon size={18} />, onClick: newRoom },
       "separator",
       { label: "Explore public rooms", icon: () => <CompassIcon size={18} />, onClick: () => setNewDialog("explore") },
       "separator",
       { label: "Sort", icon: () => <SortIcon size={18} />, items: sortChoices() },
     ]);
+  /** The window for a new room, starting in the space being viewed. */
+  const newRoom = () => openDialog({ kind: "new-room", roomId: currentSpace()?.room_id });
+  /** The rail's + : a room or a space, in the space being viewed. */
+  function openCreateMenu(e: MouseEvent) {
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    openContextMenuAt(
+      rect.right + 4,
+      rect.top,
+      [
+        { label: "New room", icon: () => <HashIcon size={18} />, onClick: newRoom },
+        {
+          label: "New space",
+          icon: () => <LayersIcon size={18} />,
+          onClick: () => openDialog({ kind: "new-space", roomId: currentSpace()?.room_id }),
+        },
+      ],
+      { keyboard: e.detail === 0 },
+    );
+  }
   const sidebarTitle = () =>
     view() === "home" ? "Direct Messages" : view() === "rooms" ? "Rooms" : (currentSpace()?.name ?? "Space");
 
   /** The last room opened from each space, by space ID. */
   const lastRoomInSpace = new Map<string, string>();
 
+  /** A joined space is not a conversation: choosing one shows its home. */
+  const isHomeOnly = (roomId: string) => {
+    const room = rooms.find((r) => r.room_id === roomId);
+    return !!room?.is_space && !room.is_invite && !room.is_knocked;
+  };
+
   /** A room picked in the list; remembered for the space being viewed. */
   function selectRoom(roomId: string) {
+    if (isHomeOnly(roomId)) return openSpaceHome(roomId);
     const v = view();
     if (isSpaceView(v)) lastRoomInSpace.set(v, roomId);
     setSelectedId(roomId);
@@ -221,6 +256,13 @@ export default function Chat(props: {
     // A space also lists rooms we are not in, such as one we have left.
     const joined = rooms.some((r) => r.room_id === last);
     if (last && joined && spaceRoomIds(rooms, spaceId).has(last)) setSelectedId(last);
+  }
+
+  /** Show the home of a space, whichever room it was last on. */
+  function openSpaceHome(spaceId: string) {
+    setNewDialog(null);
+    setView(spaceId as View);
+    setSelectedId(null);
   }
 
   /** Switch to a top-level view and open its room with the latest activity. */
@@ -238,6 +280,7 @@ export default function Chat(props: {
 
   /** A dialog created/joined/found a room: show it. */
   function openRoom(roomId: string) {
+    if (isHomeOnly(roomId)) return openSpaceHome(roomId);
     setNewDialog(null);
     setSelectedId(roomId);
   }
@@ -370,10 +413,10 @@ export default function Chat(props: {
     openSpace,
     openSettings: (page) => setSettingsOpen({ page }),
     startChat: () => setNewDialog("start-chat"),
-    newRoom: () => setNewDialog("new-room"),
+    newRoom,
     explore: () => setNewDialog("explore"),
   });
-  configureRoomMenu({ rooms: () => rooms, onOpenRoom: openRoom, onGone: closeRoom });
+  configureRoomMenu({ rooms: () => rooms, onOpenRoom: openRoom, onGone: closeRoom, onOpenSpaceHome: openSpaceHome });
 
   const ownName = () => userName(props.user.user_id, ownProfile(props.user.user_id)?.name);
 
@@ -482,7 +525,7 @@ export default function Chat(props: {
           }}
         </For>
         <div class="rail-separator" />
-        <RailButton label="Create a room" variant="action" onClick={() => setNewDialog("new-room")}>
+        <RailButton label="Create a room or a space" variant="action" onClick={openCreateMenu}>
           <PlusIcon size={24} />
         </RailButton>
         <RailButton label="Explore public rooms" variant="action" onClick={() => setNewDialog("explore")}>
@@ -495,14 +538,20 @@ export default function Chat(props: {
 
       <aside class="sidebar">
         <header class="sidebar-header">
-          <h1>{sidebarTitle()}</h1>
+          <Show when={currentSpace()} fallback={<h1>{sidebarTitle()}</h1>}>
+            <h1>
+              <button class="space-title" title="Space home" aria-label={`${sidebarTitle()} home`} onClick={() => openSpaceHome(view())}>
+                {sidebarTitle()}
+              </button>
+            </h1>
+          </Show>
           <button class="icon-button" title="Sort rooms" onClick={openSortMenu}>
             <SortIcon size={18} />
           </button>
           <button
             class="icon-button"
             title={view() === "home" ? "Start a chat" : "Create a room"}
-            onClick={() => setNewDialog(view() === "home" ? "start-chat" : "new-room")}
+            onClick={() => (view() === "home" ? setNewDialog("start-chat") : newRoom())}
           >
             <PlusIcon size={18} />
           </button>
@@ -519,6 +568,7 @@ export default function Chat(props: {
           selected={selectedId()}
           onSelect={selectRoom}
           onListMenu={openListMenu}
+          onOpenSpace={openSpaceHome}
         />
         <footer class="user-panel">
           <button
@@ -560,12 +610,38 @@ export default function Chat(props: {
         <Show
           when={selectedId()}
           keyed
-          fallback={<div class="empty-main muted">Pick a conversation on the left.</div>}
+          fallback={
+            <Show
+              when={currentSpace() && !currentSpace()!.is_invite && !currentSpace()!.is_knocked ? currentSpace() : undefined}
+              keyed
+              fallback={<div class="empty-main muted">Pick a conversation on the left.</div>}
+            >
+              {(space) => (
+                <SpaceHome
+                  space={space}
+                  rooms={rooms}
+                  onOpenRoom={openRoom}
+                  onOpenSpace={openSpaceHome}
+                />
+              )}
+            </Show>
+          }
         >
           {(_id) => (
             <Show
               when={selectedRoom()}
-              fallback={<p class="muted center pad">Opening room…</p>}
+              fallback={
+                // The list has had this room: it was taken from us. Otherwise it has not arrived yet.
+                <Show when={seenRooms.get(_id)} fallback={<p class="muted center pad">Opening room…</p>}>
+                  {(name) => (
+                    <div class="empty-main left-room">
+                      <h2>You are no longer in this room</h2>
+                      <p class="muted">{name()}</p>
+                      <button onClick={() => setSelectedId(null)}>Back to the list</button>
+                    </div>
+                  )}
+                </Show>
+              }
             >
               {(room) => (
                 <Show
@@ -574,7 +650,11 @@ export default function Chat(props: {
                     room().is_knocked ? (
                       <KnockedView room={room()} onCancelled={() => closeRoom(room().room_id)} />
                     ) : (
-                      <InviteView room={room()} onDeclined={() => closeRoom(room().room_id)} />
+                      <InviteView
+                        room={room()}
+                        onDeclined={() => closeRoom(room().room_id)}
+                        onAccepted={(joined) => joined.is_space && openSpaceHome(joined.room_id)}
+                      />
                     )
                   }
                 >
@@ -611,14 +691,12 @@ export default function Chat(props: {
       <Show when={newDialog() === "explore"}>
         <ExploreDialog onClose={() => setNewDialog(null)} onOpened={openRoom} />
       </Show>
-      <Show when={newDialog() === "new-room"}>
-        <NewRoomDialog onClose={() => setNewDialog(null)} onOpened={openRoom} />
-      </Show>
       <Toasts />
       <RoomDialogs
         rooms={rooms}
         ownUserId={props.user.user_id}
         onOpenRoom={openRoom}
+        onOpenSpace={openSpaceHome}
         onLeft={onLeft}
       />
       <MenuDialogs onDeclined={closeRoom} />
@@ -673,7 +751,7 @@ function RailButton(props: {
   dragging?: boolean;
   /** Where the dragged space would land, relative to this icon. */
   dropMark?: "before" | "after";
-  onClick: () => void;
+  onClick: (e: MouseEvent) => void;
   children: JSX.Element;
 }) {
   return (
@@ -696,7 +774,7 @@ function RailButton(props: {
         title={props.label}
         aria-label={props.label}
         aria-pressed={props.active === undefined ? undefined : props.active ? "true" : "false"}
-        onClick={() => props.onClick?.()}
+        onClick={(e) => props.onClick?.(e)}
         onContextMenu={(e) => props.onContextMenu?.(e)}
       >
         {props.children}

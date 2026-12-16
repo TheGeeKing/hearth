@@ -115,6 +115,8 @@
   const leaveCrowd = (userId) => { const at = crowd.findIndex((p) => p.user_id === userId); if (at >= 0) crowd.splice(at, 1); };
   // --- End of the people of a room ---
 
+  /** Space -> the pages of rooms its home shows, and how many the home has loaded. */
+  const spaceHomes = {};
   const calls = [];
   const listeners = new Map();
   const callbacks = new Map();
@@ -258,10 +260,26 @@
     push_settings: () => pushSettings,
     // --- Room menu ---
     room_menu_info: ({ roomId }) => ({
-      can_invite: true, can_edit_space: false, can_be_dm: false, verified: false, ignored: false,
+      can_invite: true, can_edit_space: rooms.some((r) => r.room_id === roomId && r.is_space), can_be_dm: false, verified: false, ignored: false,
       spaces: rooms.filter((r) => r.is_space && !r.is_invite && r.room_id !== roomId)
         .map((s) => ({ room_id: s.room_id, contains: s.children.includes(roomId) })),
     }),
+    // --- Spaces ---
+    space_home: ({ spaceId, more }) => {
+      const home = (spaceHomes[spaceId] ||= { pages: [[]], loaded: 0 });
+      if (!more) home.loaded = 0;
+      else if (home.loaded === 0) throw "This list was replaced. Open the space again.";
+      home.loaded += 1;
+      const upTo = Math.min(home.loaded, home.pages.length);
+      home.loaded = upTo;
+      return { rooms: home.pages.slice(0, upTo).flat(), end_reached: upTo >= home.pages.length };
+    },
+    join_space_child: ({ roomId }) => roomId,
+    knock_space_child: ({ roomId }) => roomId,
+    remove_space_child: () => undefined,
+    create_space: () => ({ room_id: "!newspace:x", warning: null }),
+    leave_space_preview: () => ({ rooms: [], space_last_owner: false }),
+    leave_space: () => [],
     set_room_direct: () => undefined, set_space_child: () => undefined, set_user_ignored: () => undefined,
     leave_info: () => ({ last_admin: false }), leave_room: () => undefined, cancel_knock: () => undefined,
     // --- Invitations ---
@@ -329,6 +347,8 @@
       held.delete(cmd);
       waiting.forEach((call) => call());
     },
+    /** What a space's home lists, page by page. */
+    setSpaceHome(spaceId, pages) { spaceHomes[spaceId] = { pages, loaded: 0 }; },
     setTimeline(roomId, items) { timelines[roomId] = items; },
     /** `page`: the thread then opens with only its newest `page` messages, and loads the rest after. */
     setThread(threadId, items, page) { threads[threadId] = items; threadPages[threadId] = page; },

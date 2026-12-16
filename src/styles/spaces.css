@@ -45,3 +45,55 @@
   border-radius: 50%;
   background: var(--text-strong);
 }
+
+/* The home of a space. */
+.space-home { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 24px 32px 0; gap: 12px; }
+.space-home-header { display: flex; gap: 20px; align-items: flex-start; }
+.space-home-title { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.space-home-title h2 { margin: 0; }
+.space-home-topic { margin: 0; overflow-wrap: anywhere; }
+.space-home-actions { margin-top: 8px; flex-wrap: wrap; }
+.space-home-actions button { display: inline-flex; align-items: center; gap: 6px; }
+.space-home-search { width: 100%; max-width: 480px; }
+.space-home-list { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 24px; }
+.space-rooms { list-style: none; margin: 0; padding: 0; }
+.space-room {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 8px;
+  border-radius: 6px;
+}
+.space-room:hover { background: var(--hover); }
+.space-room-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.space-room-text .room-name { flex: none; }
+.space-room-topic { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.space-suggested {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: var(--selected);
+  color: var(--text-strong);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.space-room .knock-form { flex-basis: 100%; }
+
+/* Windows to create a space and to add rooms to one. */
+.field { display: flex; flex-direction: column; gap: 4px; }
+.picture-pick { display: flex; align-items: center; gap: 12px; }
+.picture-preview {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--hover);
+}
+.picture-preview img { width: 100%; height: 100%; object-fit: cover; }
+.add-rooms-list { max-height: 280px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.add-room { display: flex; align-items: center; gap: 10px; padding: 6px 4px; cursor: pointer; }
+.add-room input { flex-shrink: 0; }

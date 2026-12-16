@@ -82,3 +82,34 @@ export function topLevelSpaces(rooms: readonly RoomSummary[]): RoomSummary[] {
   }
   return top;
 }
+
+/**
+ * A room as the room list would have it, from what a space home or a window
+ * knows of one we may not be in: for what draws and names rooms.
+ */
+export function plainRoom(
+  room: Pick<RoomSummary, "room_id" | "name" | "avatar" | "is_space"> & Partial<RoomSummary>,
+): RoomSummary {
+  return {
+    is_empty: false,
+    is_dm: false,
+    dm_user: null,
+    former_user: null,
+    is_invite: false,
+    is_knocked: false,
+    encrypted: false,
+    encryption_known: false,
+    topic: null,
+    member_count: 0,
+    unread_messages: 0,
+    unread_notifications: 0,
+    unread_mentions: 0,
+    marked_unread: false,
+    favourite: false,
+    low_priority: false,
+    last_activity: null,
+    children: [],
+    aliases: [],
+    ...room,
+  };
+}

@@ -64,6 +64,10 @@ export const fake = {
   /** The names of the commands called so far, in order: only those in `cmds`. */
   order: (page: Page, cmds: string[]): Promise<string[]> =>
     page.evaluate((c) => (window as any).__fake.calls.map((x: any) => x.cmd).filter((x: string) => c.includes(x)), cmds),
+  // --- Spaces ---
+  /** The rooms the home of a space lists, a page at a time. */
+  setSpaceHome: (page: Page, spaceId: string, pages: unknown[][]) =>
+    page.evaluate(([id, p]) => (window as any).__fake.setSpaceHome(id, p), [spaceId, pages] as const),
   /** Undo `answer` and `fail`. */
   restore: (page: Page, cmd: string) => page.evaluate((c) => (window as any).__fake.restore(c), cmd),
   /** Make every later call to `cmd` wait for `release` or `unhold`. */

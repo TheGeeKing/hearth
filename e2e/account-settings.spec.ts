@@ -326,7 +326,8 @@ test("preferences saved by an older version keep their values", async ({ app }) 
   await settings(app).getByRole("button", { name: "Appearance" }).click();
   await app.getByRole("switch", { name: /Compact mode/ }).check();
   const now = await app.evaluate(() => JSON.parse(localStorage.getItem("prefs")!));
-  expect(now).toEqual({ ...old, theme: "system", textSize: "default", compact: true, listFilter: "all" });
+  // What is new since gets its default.
+  expect(now).toEqual({ ...old, theme: "system", textSize: "default", compact: true, listFilter: "all", collapsedSpaces: [] });
 });
 
 test("the profile card and the panel name the same person", async ({ app }) => {

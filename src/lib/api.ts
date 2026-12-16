@@ -811,8 +811,9 @@ export const knockSpaceChild = (spaceId: string, roomId: string, reason: string 
 /** Take a room off the space's list; the room itself stays. */
 export const removeSpaceChild = (spaceId: string, roomId: string) =>
   invoke<void>("remove_space_child", { spaceId, roomId });
-export const createSpace = (opts: { name: string; topic: string | null; public: boolean }) =>
-  invoke<string>("create_space", opts);
+/** With `parentId`, the new space is also listed in that space. */
+export const createSpace = (opts: { name: string; topic: string | null; public: boolean; parentId?: string | null }) =>
+  invoke<CreatedRoom>("create_space", opts);
 
 export type LeaveSpaceRoom = {
   room_id: string;

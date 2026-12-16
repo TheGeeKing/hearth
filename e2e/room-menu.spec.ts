@@ -167,11 +167,12 @@ test.describe("a space", () => {
   test("left while on screen, the open room stays, in the rooms", async ({ app }) => {
     await space(app).click({ button: "right" });
     await entry(app, "Leave space").click();
-    await dialog(app).getByRole("button", { name: "Leave" }).click();
+    await dialog(app).getByRole("button", { name: "Leave space", exact: true }).click();
     await updateRoom(app, "!garden:x", null);
     await expect(app.getByRole("heading", { name: "Rooms", exact: true })).toBeVisible();
     await expect(row(app, "general")).toHaveClass(/selected/);
-    expect(await fake.calls(app, "leave_room")).toEqual([{ roomId: "!garden:x" }]);
+    // A space is left with its own command, which can also leave its rooms: none here.
+    expect(await fake.calls(app, "leave_space")).toEqual([{ spaceId: "!garden:x", roomIds: [] }]);
   });
 });
 

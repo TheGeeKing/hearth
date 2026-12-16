@@ -24,8 +24,9 @@ const maya = roomSummary({ room_id: "!dm:x", name: "Maya", is_dm: true, dm_user:
 const club = roomSummary({ room_id: "!club:x", name: "Book club", is_invite: true });
 const onOpenRoom = vi.fn();
 const onGone = vi.fn();
+const onOpenSpaceHome = vi.fn();
 
-beforeEach(() => configureRoomMenu({ rooms: () => [garden, attic, general, photos, maya, club], onOpenRoom, onGone }));
+beforeEach(() => configureRoomMenu({ rooms: () => [garden, attic, general, photos, maya, club], onOpenRoom, onGone, onOpenSpaceHome }));
 afterEach(() => {
   resetRoomMenu();
   resetMutes();
@@ -93,11 +94,29 @@ describe("the entries of each kind of row", () => {
 
   it("a space", () => {
     expect(menuOf(garden)).toBe(
-      "# Garden Club · Mark all as read · | · Invite people · Copy space link · | · Mute · | · Space settings · | · Leave space",
+      "# Garden Club · Space home · | · Mark all as read · | · Invite people · Copy space link · | · Mute · | · Space settings · | · Leave space",
     );
     expect(menuOf(attic, { info: info({ can_invite: false }) })).toBe(
-      "# Attic · Copy space link · | · Mute · | · Space settings · | · Leave space",
+      "# Attic · Space home · | · Copy space link · | · Mute · | · Space settings · | · Leave space",
     );
+  });
+
+  it("a space we may change also has Add, after the invitations", async () => {
+    const editor = { info: info({ can_edit_space: true }) };
+    expect(menuOf(garden, editor)).toBe(
+      "# Garden Club · Space home · | · Mark all as read · | · Invite people · Copy space link · | · Add · | · Mute · | · Space settings · | · Leave space",
+    );
+    const add = await open(entry(garden, "Add", editor));
+    expect(read(add)).toBe("New room · New space · Existing rooms");
+    // Without knowing yet what we may do, nothing is offered that we might not be allowed.
+    expect(menuOf(garden, {})).not.toContain("Add");
+    expect(menuOf(attic, { info: info({ can_edit_space: false }) })).not.toContain("Add");
+  });
+
+  it("Space home shows the home, not the room it was last on", () => {
+    void choose(garden, "Space home");
+    expect(onOpenSpaceHome).toHaveBeenCalledWith("!garden:x");
+    expect(onOpenRoom).not.toHaveBeenCalled();
   });
 
   it("an invitation, and a request sent", () => {
@@ -209,11 +228,11 @@ describe("what the entries do", () => {
     expect(onGone).toHaveBeenCalledTimes(2);
   });
 
-  it("an accepted space is not opened as a conversation", async () => {
+  it("an accepted space opens its home, not a conversation", async () => {
     backend({ accept_invite: undefined });
     await choose({ ...club, is_space: true }, "Accept");
     expect(onOpenRoom).not.toHaveBeenCalled();
-    expect(said()).toEqual(["Joined Book club"]);
+    expect(onOpenSpaceHome).toHaveBeenCalledWith("!club:x");
   });
 });
 

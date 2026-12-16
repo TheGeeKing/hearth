@@ -110,6 +110,11 @@ export const LayersIcon = (p: P) => (
     <path d="m12 3 9 5-9 5-9-5 9-5zM3 12.5l9 5 9-5M3 17l9 5 9-5" />
   </Icon>
 );
+export const HomeIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="M3 11.5 12 4l9 7.5M5.5 10v10h13V10" />
+  </Icon>
+);
 export const UserIcon = (p: P) => (
   <Icon size={p.size}>
     <circle cx="12" cy="8" r="4" />

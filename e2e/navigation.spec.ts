@@ -291,13 +291,14 @@ test.describe("switching rooms", () => {
     await expect(app.getByText("Opening room…")).toHaveCount(0);
   });
 
-  test.fixme("a room we are removed from while it is open says so", async ({ app }) => {
-    // It shows "Opening room…" for good: the view cannot tell a room that is gone
-    // from one that was just joined and has not arrived yet.
+  test("a room we are removed from while it is open says so, and a room not arrived yet still waits", async ({ app }) => {
     await openApp(app);
     await openRoom(app, "Garden Club", "general");
     await updateRooms(app, null, "!general:x");
+    await expect(app.getByRole("heading", { name: "You are no longer in this room" })).toBeVisible();
     await expect(app.getByText("Opening room…")).toHaveCount(0);
+    await app.getByRole("button", { name: "Back to the list" }).click();
+    await expect(app.locator(".space-home").getByRole("heading", { name: "Garden Club" })).toBeVisible();
   });
 
   test("a declined invitation closes; an accepted one turns into the room", async ({ app }) => {
