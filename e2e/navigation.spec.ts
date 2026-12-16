@@ -101,6 +101,19 @@ test.describe("side panels", () => {
     await expect(box).toHaveValue("swap");
   });
 
+  test("Ctrl+F in a window over the search leaves the focus in that window", async ({ app }) => {
+    await openApp(app);
+    await openRoom(app, "Garden Club", "general");
+    await app.keyboard.press("Control+f");
+    await expect(app.getByPlaceholder("Search general")).toBeFocused();
+    await app.getByTitle("Create a poll").click();
+    const field = app.getByPlaceholder("What do you want to ask?");
+    await field.click();
+    await expect(field).toBeFocused();
+    await app.keyboard.press("Control+f");
+    await expect(field).toBeFocused();
+  });
+
   test("a reopened search starts empty, and an answer from before does not show", async ({ app }) => {
     await openApp(app);
     await openRoom(app, "Garden Club", "general");
