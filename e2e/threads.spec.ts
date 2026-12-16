@@ -196,6 +196,53 @@ test.describe("threads that are slow or fail", () => {
     expect(await fake.listeners(app, "thread-timeline")).toBe(0);
   });
 
+  test("a thread closed while it waits for the server is not left open", async ({ app }) => {
+    await gardenWithThreads(app);
+    await fake.hold(app, "open_thread");
+    await openThread(app, "Which seeds?");
+    await fake.waiting(app, "open_thread");
+    await closeThread(app);
+    await fake.unhold(app, "open_thread");
+    await expect(threadPanel(app)).toHaveCount(0);
+    await expect.poll(async () => (await fake.open(app)).thread).toBeNull();
+  });
+
+  test("of two threads opened quickly, the last one stays open whichever finishes first", async ({ app }) => {
+    await gardenWithThreads(app);
+    await fake.hold(app, "open_thread");
+    await openThread(app, "Which seeds?");
+    await fake.waiting(app, "open_thread");
+    await openThread(app, "Which tools?");
+    await fake.waiting(app, "open_thread", 2);
+    await fake.release(app, "open_thread", 1);
+    await expect(bodies(threadPanel(app))).toHaveText(TOOLS);
+    await fake.unhold(app, "open_thread");
+    await expect.poll(async () => (await fake.open(app)).thread?.threadId).toBe("$tools");
+    await expect(bodies(threadPanel(app))).toHaveText(TOOLS);
+  });
+
+  test("a reply sent while the thread is still opening waits for it and goes through", async ({ app }) => {
+    await gardenWithThreads(app);
+    await fake.hold(app, "open_thread");
+    await openThread(app, "Which seeds?");
+    await fake.waiting(app, "open_thread");
+    await replyBox(app).fill("Parsley");
+    await replyBox(app).press("Enter");
+    await fake.unhold(app, "open_thread");
+    await expect(bodies(threadPanel(app))).toHaveText(SEEDS);
+    await expect(replyBox(app)).toHaveValue("");
+    await expect(threadPanel(app).locator(".error")).toHaveCount(0);
+    expect((await fake.calls(app, "send_message")).map((c) => [c.body, c.threadId])).toEqual([["Parsley", "$seeds"]]);
+  });
+
+  test("a long thread that loads in pieces ends up with every reply, back to its root", async ({ app }) => {
+    await gardenWithThreads(app);
+    const replies = Array.from({ length: 11 }, (_, i) => message(`$long${i}`, ...MAYA, `Reply ${i + 1}`));
+    await fake.setThread(app, "$seeds", [seeds, ...replies], 3);
+    await openThread(app, "Which seeds?");
+    await expect(bodies(threadPanel(app))).toHaveText(["Which seeds?", ...replies.map((r) => r.content.body)]);
+  });
+
   test("a thread that cannot be opened says why, and opens on the next try", async ({ app }) => {
     await gardenWithThreads(app);
     await fake.fail(app, "open_thread", "thread not found");

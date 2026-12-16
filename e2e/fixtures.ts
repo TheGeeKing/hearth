@@ -80,8 +80,9 @@ export const fake = {
   setTimeline: (page: Page, roomId: string, items: unknown[]) =>
     page.evaluate(([r, i]) => (window as any).__fake.setTimeline(r, i), [roomId, items] as const),
   /** What a thread shows the next time it opens, its root first. */
-  setThread: (page: Page, threadId: string, items: unknown[]) =>
-    page.evaluate(([t, i]) => (window as any).__fake.setThread(t, i), [threadId, items] as const),
+  /** With `pageSize`, the thread opens with only its newest messages and loads older ones after. */
+  setThread: (page: Page, threadId: string, items: unknown[], pageSize?: number) =>
+    page.evaluate(([t, i, n]) => (window as any).__fake.setThread(t, i, n), [threadId, items, pageSize] as const),
   /** Older messages, page by page, the newest page first. */
   setHistory: (page: Page, roomId: string, pages: unknown[][]) =>
     page.evaluate(([r, p]) => (window as any).__fake.setHistory(r, p), [roomId, pages] as const),
