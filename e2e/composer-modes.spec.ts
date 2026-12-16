@@ -328,6 +328,19 @@ test.describe("the pop-ups of the message box", () => {
     }
   });
 
+  test("a poll opened from the keyboard over the emoji panel closes first on Escape", async ({ app }) => {
+    await app.getByRole("button", { name: "Emoji, GIFs and stickers" }).click();
+    await expect(app.getByPlaceholder("Search emoji")).toBeFocused();
+    await app.getByTitle("Create a poll").focus();
+    await app.keyboard.press("Enter");
+    const poll = app.getByRole("dialog");
+    await expect(poll).toBeVisible();
+    await app.keyboard.press("Escape");
+    await expect(poll).toHaveCount(0);
+    await app.keyboard.press("Escape");
+    await expect(app.locator(".expression-panel")).toHaveCount(0);
+  });
+
   test("the emoji panel does not stay open in the next room", async ({ app }) => {
     await app.getByRole("button", { name: "Emoji, GIFs and stickers" }).click();
     await expect(app.locator(".expression-panel")).toBeVisible();

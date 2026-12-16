@@ -46,6 +46,9 @@ function closeTopLayer(e: KeyboardEvent) {
   if (e.key === "Escape" && !e.defaultPrevented) layers[layers.length - 1]?.close();
 }
 
+/** How many windows are open, one on top of the other. */
+export const openLayers = () => layers.length;
+
 /**
  * Close on Escape, wherever the focus is. Of several windows on top of each
  * other, only the one opened last closes.
