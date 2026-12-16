@@ -17,7 +17,16 @@
 .choice:hover:not([aria-disabled="true"]) { background: var(--hover); }
 .choice[aria-disabled="true"] { cursor: not-allowed; }
 .choice[aria-disabled="true"]:not([aria-checked="true"]) { opacity: 0.55; }
-.choice > .radio { flex-shrink: 0; margin-top: 2px; }
+.choice > .radio {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  box-sizing: border-box;
+  border: 2px solid var(--text-muted);
+  border-radius: 50%;
+}
+.choice > .radio.checked { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 40%, transparent 45%); }
 .choice-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .choice-text .muted { font-weight: 400; }
 
