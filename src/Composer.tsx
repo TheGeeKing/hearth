@@ -1,4 +1,4 @@
-import { createEffect, createSignal, flush, For, onCleanup, onSettled, Show } from "solid-js";
+import { createEffect, createSignal, flush, For, onCleanup, onSettled, Show, untrack } from "solid-js";
 import {
   editMessage,
   listRoomMembers,
@@ -10,7 +10,7 @@ import {
   type RoomMember,
 } from "./lib/api";
 import { prefs } from "./lib/prefs";
-import { loadDraft, saveDraft } from "./lib/drafts";
+import { loadDraft, returned, returnToDraft, saveDraft } from "./lib/drafts";
 import { avatarColor, initials } from "./lib/format";
 import {
   finalizeMentions,
@@ -56,13 +56,17 @@ export default function Composer(props: {
   editing: EventItem | null;
   /** Leave reply/edit mode. */
   onCancel: () => void;
+  /** Go back to the reply or edit that could not be sent. */
+  onResume: (to: { replyTo: EventItem | null; editing: EventItem | null }) => void;
   /** Arrow-up in an empty composer: edit our last message. */
   onEditLast: () => void;
   onError: (message: string) => void;
   onOpenSettings: () => void;
   onOpenStore: () => void;
 }) {
-  const [text, setText] = createSignal("");
+  // The box follows what is being edited: the message's text while editing,
+  // else this room's and thread's unsent text.
+  const [text, setText] = createSignal(() => props.editing?.content.body ?? loadDraft(props.roomId, props.threadId));
   const [panelOpen, setPanelOpen] = createSignal(false);
   const [pollOpen, setPollOpen] = createSignal(false);
   const [locationOpen, setLocationOpen] = createSignal(false);
@@ -85,15 +89,21 @@ export default function Composer(props: {
   let filePicker!: HTMLInputElement;
   const replyEventId = () => props.replyTo?.event_id ?? null;
 
-  // The box follows what is being edited: the message's text while editing,
-  // else this room's and thread's unsent text.
   createEffect(
-    () => [props.editing, props.roomId, props.threadId] as const,
-    ([editing, roomId, threadId], previous) => {
-      if (editing) setText(editing.content.body);
-      else setText(loadDraft(roomId, threadId));
-      if (previous && previous[0] !== editing) input.focus();
-    },
+    () => props.editing,
+    () => input.focus(),
+    { defer: true },
+  );
+  // A message of this room or thread could not be sent: show it again.
+  createEffect(
+    returned,
+    (back) =>
+      untrack(() => {
+        if (!back || back.roomId !== props.roomId || back.threadId !== (props.threadId ?? null)) return;
+        if (!props.editing) setText(back.text);
+        props.onError(back.reason);
+      }),
+    { defer: true },
   );
   /** Every change made by the person (typing, picking, sending) goes through here: it keeps the draft. */
   function update(next: string) {
@@ -245,10 +255,10 @@ export default function Composer(props: {
     const raw = text().trim();
     if (!raw) return;
     setTyping(false);
-    const editing = props.editing;
-    const replyTo = replyEventId();
+    const { editing, replyTo } = props;
     const picked = chosen;
-    update("");
+    // Leaving an edit brings the unsent text back by itself.
+    if (!editing) update("");
     setToken(null);
     chosen = [];
     props.onCancel();
@@ -256,12 +266,19 @@ export default function Composer(props: {
       if (editing?.item_ref) await editMessage(props.roomId, editing.item_ref, raw, props.threadId ?? null);
       else {
         const { body, mentions, room } = finalizeMentions(raw, picked, canMentionRoom());
-        await sendMessage(props.roomId, body, replyTo, mentions, room, props.threadId ?? null);
+        await sendMessage(props.roomId, body, replyTo?.event_id ?? null, mentions, room, props.threadId ?? null);
       }
     } catch (e) {
-      props.onError(String(e));
-      update(raw);
-      chosen = picked;
+      chosen = [...picked, ...chosen];
+      const busy = !!(props.editing || props.replyTo);
+      if (!editing) {
+        returnToDraft(props.roomId, props.threadId ?? null, raw, String(e));
+        if (replyTo && !busy) props.onResume({ replyTo, editing: null });
+      } else {
+        props.onError(String(e));
+        // Back to the edit as it was written, unless something else was started since.
+        if (!busy) props.onResume({ replyTo: null, editing: { ...editing, content: { ...editing.content, body: raw } } });
+      }
     }
     input.focus();
   }

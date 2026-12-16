@@ -959,6 +959,10 @@ export default function Timeline(props: {
           setReplyTo(null);
           setEditing(null);
         }}
+        onResume={(to) => {
+          setReplyTo(to.replyTo);
+          setEditing(to.editing);
+        }}
         onEditLast={editLastOwnMessage}
         onError={setError}
         onOpenSettings={props.onOpenSettings}

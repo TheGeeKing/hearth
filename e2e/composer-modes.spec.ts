@@ -62,9 +62,41 @@ test.describe("replying", () => {
     await expect(app.getByPlaceholder("Message #general")).toHaveValue("half a reply");
     await expect(context(app)).toHaveCount(0);
   });
+
+  test("a reply that fails to send is still a reply when it is sent again", async ({ app }) => {
+    await act(app, PHOTO, "Reply");
+    await box(app).fill("Here it is");
+    await fake.fail(app, "send_message", "no network");
+    await box(app).press("Enter");
+    await expect(app.getByText("no network")).toBeVisible();
+    await expect(box(app)).toHaveValue("Here it is");
+    await expect(context(app)).toContainText("Replying to Jules");
+    await fake.restore(app, "send_message");
+    await box(app).press("Enter");
+    await expect.poll(() => fake.calls(app, "send_message")).toHaveLength(2);
+    expect((await fake.calls(app, "send_message"))[1]).toMatchObject({ body: "Here it is", replyTo: "$e1" });
+    await expect(context(app)).toHaveCount(0);
+    await expect(box(app)).toHaveValue("");
+  });
 });
 
 test.describe("editing", () => {
+  test("an edit sets the unsent text aside; leaving it any way brings the text back", async ({ app }) => {
+    await box(app).fill("unsent");
+    for (const leave of ["Escape", "Cancel"]) {
+      await act(app, MINT, "Edit");
+      await expect(context(app)).toContainText("Editing your message");
+      await expect(box(app)).toHaveValue(MINT);
+      await expect(box(app)).toBeFocused();
+      await box(app).fill("changed my mind");
+      if (leave === "Escape") await box(app).press("Escape");
+      else await context(app).getByRole("button", { name: "Cancel" }).click();
+      await expect(context(app)).toHaveCount(0);
+      await expect(box(app)).toHaveValue("unsent");
+    }
+    expect(await fake.calls(app, "edit_message")).toHaveLength(0);
+  });
+
   test("saving an edit sends it as an edit and brings the unsent text back", async ({ app }) => {
     await box(app).fill("unsent");
     await act(app, MINT, "Edit");
@@ -113,6 +145,22 @@ test.describe("editing", () => {
     await expect(app.getByPlaceholder("Message #general")).toHaveValue("unsent");
     expect(await fake.calls(app, "edit_message")).toHaveLength(0);
   });
+
+  test("an edit that fails is still an edit: trying again does not post a new message", async ({ app }) => {
+    await box(app).fill("unsent");
+    await act(app, MINT, "Edit");
+    await box(app).fill("I'll bring the sage.");
+    await fake.fail(app, "edit_message", "no network");
+    await box(app).press("Enter");
+    await expect(app.getByText("no network")).toBeVisible();
+    await expect(context(app)).toContainText("Editing your message");
+    await expect(box(app)).toHaveValue("I'll bring the sage.");
+    await fake.restore(app, "edit_message");
+    await box(app).press("Enter");
+    await expect.poll(() => fake.calls(app, "edit_message")).toHaveLength(2);
+    expect(await fake.calls(app, "send_message")).toHaveLength(0);
+    await expect(box(app)).toHaveValue("unsent");
+  });
 });
 
 test.describe("sending", () => {
@@ -131,6 +179,19 @@ test.describe("sending", () => {
     await expect(box(app)).toHaveValue("");
   });
 
+  test("a message that fails late does not replace what was typed since", async ({ app }) => {
+    await fake.hold(app, "send_message");
+    await box(app).fill("first");
+    await box(app).press("Enter");
+    await fake.waiting(app, "send_message");
+    await box(app).fill("second");
+    await fake.fail(app, "send_message", "no network");
+    await fake.unhold(app, "send_message");
+    await expect(app.getByText("no network")).toBeVisible();
+    // Both texts are still there.
+    await expect(box(app)).toHaveValue("first\nsecond");
+  });
+
   test("a message that fails after leaving its room waits there, not in the next one", async ({ app }) => {
     await fake.hold(app, "send_message");
     await box(app).fill("for general");
@@ -145,6 +206,21 @@ test.describe("sending", () => {
     await expect(app.getByPlaceholder("Message #general")).toHaveValue("for general");
     await pickRoom(app, "photos");
     await expect(app.getByPlaceholder("Message #photos")).toHaveValue("for photos");
+  });
+
+  test("a message that fails after leaving its room and coming back is shown there", async ({ app }) => {
+    await fake.hold(app, "send_message");
+    await box(app).fill("for general");
+    await box(app).press("Enter");
+    await fake.waiting(app, "send_message");
+    await pickRoom(app, "photos");
+    await expect(app.getByPlaceholder("Message #photos")).toBeVisible();
+    await pickRoom(app, "general");
+    await expect(app.getByPlaceholder("Message #general")).toHaveValue("");
+    await fake.fail(app, "send_message", "no network");
+    await fake.unhold(app, "send_message");
+    await expect(app.getByPlaceholder("Message #general")).toHaveValue("for general");
+    await expect(app.getByText("no network")).toBeVisible();
   });
 
   test("the error goes away on a click, and the message can be sent again", async ({ app }) => {
