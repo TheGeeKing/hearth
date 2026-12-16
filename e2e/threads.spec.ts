@@ -288,4 +288,26 @@ test.describe("threads and the rest of the room", () => {
     await expect(replyBox(app)).toHaveValue("");
     expect(await fake.calls(app, "edit_message")).toHaveLength(0);
   });
+
+  test("freeing a long history leaves the open thread alone", async ({ app }) => {
+    await app.clock.install();
+    await gardenWithThreads(app);
+    await openThread(app, "Which seeds?");
+    await expect(bodies(threadPanel(app))).toHaveText(SEEDS);
+    // Past 300 loaded messages the room is reopened after a few idle seconds at the bottom.
+    const many = Array.from({ length: 320 }, (_, i) => message(`$m${i}`, ...MAYA, `line ${i}`));
+    await fake.emit(app, "timeline", { room_id: "!general:x", diffs: [{ op: "append", values: many }] });
+    await expect(roomView(app).getByText("line 319")).toBeVisible();
+    await fake.arrive(app, "!general:x", message("$last", ...MAYA, "the last line"));
+    await expect(roomView(app).getByText("the last line")).toBeVisible();
+    await app.clock.runFor(10_000);
+    await fake.arriveInThread(app, "$seeds", message("$s4", ...MAYA, "Fennel"));
+    await expect(bodies(threadPanel(app))).toHaveText([...SEEDS, "Fennel"]);
+    // Once the thread is closed the history may go.
+    await closeThread(app);
+    await fake.arrive(app, "!general:x", message("$more", ...MAYA, "one more"));
+    await expect(roomView(app).getByText("one more")).toBeVisible();
+    await app.clock.runFor(10_000);
+    await expect.poll(() => fake.calls(app, "open_room")).toHaveLength(2);
+  });
 });
