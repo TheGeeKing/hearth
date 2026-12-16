@@ -93,3 +93,56 @@ test.describe("showing the text of messages in pop-ups", () => {
     await expect(app.getByRole("dialog", { name: "Settings" }).getByText("Show message text").first()).toBeVisible();
   });
 });
+
+test.describe("requests to join", () => {
+  const asking = (...ids: string[]) => ({
+    can_answer: true,
+    requests: ids.map((user_id) => ({ user_id, display_name: user_id.slice(1, 5), reason: null })),
+  });
+
+  test("the banner follows the backend's word, not a timer", async ({ app }) => {
+    await openApp(app);
+    await fake.answer(app, "knock_requests", asking());
+    await app.getByRole("button", { name: "Garden Club", exact: true }).click();
+    await app.locator(".room-item", { hasText: "general" }).first().click();
+    await expect(heading(app, "general")).toBeVisible();
+    await expect.poll(() => fake.listeners(app, "knocks-changed")).toBe(1);
+    await expect(app.getByText(/ask(s)? to join this room/)).toHaveCount(0);
+    const before = (await fake.calls(app, "knock_requests")).length;
+
+    // Another room's request is not for this banner.
+    await fake.answer(app, "knock_requests", asking("@sam:matrix.org"));
+    await fake.emit(app, "knocks-changed", "!photos:x");
+    await expect(app.getByText(/ask(s)? to join this room/)).toHaveCount(0);
+    expect((await fake.calls(app, "knock_requests")).length).toBe(before);
+
+    await fake.emit(app, "knocks-changed", "!general:x");
+    await expect(app.getByText("1 person asks to join this room.")).toBeVisible();
+
+    // The request goes away (answered elsewhere).
+    await fake.answer(app, "knock_requests", asking());
+    await fake.emit(app, "knocks-changed", "!general:x");
+    await expect(app.getByText(/ask(s)? to join this room/)).toHaveCount(0);
+  });
+
+  test("looks once more when the window comes back", async ({ app }) => {
+    await openApp(app);
+    await fake.answer(app, "knock_requests", asking());
+    await app.getByRole("button", { name: "Garden Club", exact: true }).click();
+    await app.locator(".room-item", { hasText: "general" }).first().click();
+    await expect.poll(() => fake.listeners(app, "knocks-changed")).toBe(1);
+    await fake.answer(app, "knock_requests", asking("@sam:matrix.org", "@jules:matrix.org"));
+    await app.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect(app.getByText("2 people ask to join this room.")).toBeVisible();
+  });
+
+  test("stops listening when the room closes", async ({ app }) => {
+    await openApp(app);
+    await fake.answer(app, "knock_requests", asking());
+    await app.getByRole("button", { name: "Garden Club", exact: true }).click();
+    await app.locator(".room-item", { hasText: "general" }).first().click();
+    await expect.poll(() => fake.listeners(app, "knocks-changed")).toBe(1);
+    await app.locator(".room-item", { hasText: "photos" }).first().click();
+    await expect.poll(() => fake.listeners(app, "knocks-changed")).toBe(1);
+  });
+});

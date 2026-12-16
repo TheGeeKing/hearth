@@ -1,17 +1,24 @@
 // People asking to join the open room, for those who may let them in.
-import { createMemo, createSignal, For, Loading, onSettled, refresh, Show } from "solid-js";
+import { createMemo, createSignal, For, Loading, refresh, Show } from "solid-js";
+import { listen } from "@tauri-apps/api/event";
 import { answerKnock, knockRequests } from "./lib/api";
+import { onSettledAsync } from "./lib/lifecycle";
 import { userName } from "./lib/people";
 import { useAction } from "./ui";
-
-const REFRESH_MS = 30_000;
 
 export default function JoinRequests(props: { roomId: string }) {
   const list = createMemo(() => knockRequests(props.roomId).catch(() => null));
   const refetch = () => refresh(list);
-  onSettled(() => {
-    const timer = setInterval(() => !document.hidden && refetch(), REFRESH_MS);
-    return () => clearInterval(timer);
+  // The backend says when someone asks, or when a request goes away (see knocking.rs).
+  // After the window was hidden, one look in case something was missed meanwhile.
+  onSettledAsync(async (cleanup) => {
+    const unlisten = await listen<string>("knocks-changed", (e) => {
+      if (e.payload === props.roomId) refetch();
+    });
+    cleanup(unlisten);
+    const visible = () => !document.hidden && refetch();
+    document.addEventListener("visibilitychange", visible);
+    cleanup(() => document.removeEventListener("visibilitychange", visible));
   });
   const [open, setOpen] = createSignal(false);
   const { busy, error, run } = useAction();
