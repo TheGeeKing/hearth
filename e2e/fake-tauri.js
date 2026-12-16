@@ -87,6 +87,34 @@
     aliases: { main: "#general:matrix.org", local: ["#general:matrix.org"], other: [], server: "matrix.org", can_set_main: true },
   };
 
+  // --- The people of a room, for the members panel and the moderation menu ---
+  const crowd = [
+    { user_id: "@alex:matrix.org", display_name: "Alex", power_level: 100, membership: "joined" },
+    { user_id: "@maya:matrix.org", display_name: "Maya", power_level: 50, membership: "joined" },
+    { user_id: "@jules:matrix.org", display_name: "Jules", power_level: 0, membership: "joined" },
+    { user_id: "@sam:matrix.org", display_name: "Sam", power_level: 0, membership: "joined" },
+    { user_id: "@priya:matrix.org", display_name: "Priya", power_level: 0, membership: "joined" },
+  ];
+  state.crowd = crowd;
+  state.banned = [];
+  const ownRank = 100;
+  const crowdView = (p) => ({ user_id: p.user_id, display_name: p.display_name, avatar: null, power_level: p.power_level, membership: p.membership });
+  /** What we may do about someone: everything about those below us. */
+  state.standing = (userId) => {
+    const person = crowd.find((p) => p.user_id === userId);
+    const banned = state.banned.some((b) => b.user_id === userId);
+    const rank = person ? person.power_level : 0;
+    const other = userId !== me.user_id;
+    const below = other && rank < ownRank;
+    return {
+      rank, can_kick: below, can_ban: below, can_unban: below, can_remove_messages: other,
+      assignable_ranks: below ? [-1, 0, 50, 100] : [], ignored: state.ignored.includes(userId),
+      membership: banned ? "banned" : person ? person.membership : null,
+    };
+  };
+  const leaveCrowd = (userId) => { const at = crowd.findIndex((p) => p.user_id === userId); if (at >= 0) crowd.splice(at, 1); };
+  // --- End of the people of a room ---
+
   const calls = [];
   const listeners = new Map();
   const callbacks = new Map();
@@ -179,10 +207,21 @@
     get_user_profile: ({ userId }) => ({ user_id: userId, display_name: people[userId] ?? null, avatar: userId === me.user_id ? state.avatar : null }),
     user_presence: () => ({}),
     member_names: ({ userIds }) => Object.fromEntries(userIds.filter((u) => people[u]).map((u) => [u, people[u]])),
-    list_room_members: () => ({ members: Object.entries(people).map(([user_id, display_name]) => ({ user_id, display_name, avatar: null, power_level: 0, membership: "joined" })), can_mention_room: true }),
-    list_room_people: () => Object.entries(people).map(([user_id, display_name]) => ({ user_id, display_name, avatar: null, power_level: 0, membership: "joined" })),
+    list_room_members: () => ({ members: crowd.filter((p) => p.membership === "joined").map(crowdView), can_mention_room: true }),
+    list_room_people: () => crowd.map(crowdView),
+    list_banned: () => state.banned,
+    unban_user: ({ userId }) => { state.banned = state.banned.filter((b) => b.user_id !== userId); },
+    cancel_invitation: ({ userId }) => { leaveCrowd(userId); },
+    remove_recent_messages: () => ({ removed: 2, failed: 0 }),
+    set_user_rank: ({ userId, rank }) => { const p = crowd.find((c) => c.user_id === userId); if (p) p.power_level = rank; },
+    kick_user: ({ userId }) => { leaveCrowd(userId); },
+    ban_user: ({ userId, reason }) => {
+      const p = crowd.find((c) => c.user_id === userId);
+      leaveCrowd(userId);
+      state.banned = [...state.banned, { user_id: userId, display_name: p ? p.display_name : null, avatar: null, reason: reason || null, banned_by: me.user_id }];
+    },
     room_permissions: () => ({ can_redact_others: true, can_pin: true, can_send: true, can_react: true, can_invite: true }),
-    user_permissions: () => ({ rank: 0, can_kick: true, can_ban: true, assignable_ranks: [0, 50], ignored: false }),
+    user_permissions: ({ userId }) => state.standing(userId),
     pinned_events: () => state.pins,
     pinned_messages: () => state.pins.map((id) => ({ event_id: id, sender: "@sam:matrix.org", sender_name: "Sam", timestamp: NOW - 30 * MIN, body: "The swap is on Saturday." })),
     set_pinned: ({ eventIds }) => (state.pins = eventIds),

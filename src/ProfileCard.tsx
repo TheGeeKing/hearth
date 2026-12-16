@@ -1,5 +1,5 @@
-import { createMemo, createSignal, For, Loading, onSettled, refresh, Show } from "solid-js";
-import { getUserProfile, setUserRank, userPermissions } from "./lib/api";
+import { createMemo, createSignal, Loading, onSettled, Show } from "solid-js";
+import { getUserProfile, userPermissions } from "./lib/api";
 import { avatarColor } from "./lib/format";
 import { describeAgo, presenceOf, watchPresence } from "./lib/presence";
 import { closeProfile, localpart, notes, saveUserNote, type ProfileTarget } from "./lib/people";
@@ -26,13 +26,11 @@ export default function ProfileCard(props: {
   // A profile that cannot be read leaves the card usable, with the user ID as the name.
   const profile = createMemo(() => getUserProfile(userId(), roomId()).catch(() => null));
   const perms = createMemo(async () => (roomId() ? userPermissions(roomId()!, userId()).catch(() => null) : null));
-  const refetchPerms = () => refresh(perms);
   watchPresence(() => [userId()]);
   const saved = () => notes[userId()] ?? {};
   const [alias, setAlias] = createSignal(() => saved().alias ?? "");
   const [note, setNote] = createSignal(() => saved().note ?? "");
   const save = useAction();
-  const rank = useAction();
   let card!: HTMLDivElement;
 
   const displayName = () => profile()?.display_name ?? localpart(userId());
@@ -60,20 +58,6 @@ export default function ProfileCard(props: {
   async function saveNotes() {
     if (dirty()) await save.run(() => saveUserNote(userId(), alias(), note()));
   }
-
-  async function changeRank(value: number) {
-    await rank.run(() => setUserRank(roomId()!, userId(), value));
-    refetchPerms();
-  }
-
-  const RANK_NAMES: Record<number, string> = { [-1]: "Muted (can't write)", 0: "Default", 50: "Moderator", 100: "Admin" };
-  /** Levels offered: the ones we may give, plus the current one. */
-  const rankOptions = () => {
-    const p = perms();
-    if (!p || p.assignable_ranks.length === 0) return [];
-    const levels = new Set([...p.assignable_ranks, ...(p.rank === null ? [] : [p.rank])]);
-    return [...levels].sort((a, b) => a - b);
-  };
 
   return (
     <div
@@ -142,28 +126,13 @@ export default function ProfileCard(props: {
               onBlur={saveNotes}
             />
           </label>
-          <Show when={save.error() || rank.error()}>
-            <p class="error small">{save.error() || rank.error()}</p>
-          </Show>
-
-          <Show when={rankOptions().length > 0}>
-            <label class="profile-field">
-              <span class="profile-label">Rank</span>
-              <select
-                disabled={rank.busy()}
-                value={String(perms()?.rank ?? 0)}
-                onChange={(e) => changeRank(Number(e.currentTarget.value))}
-              >
-                <For each={rankOptions()}>
-                  {(level) => <option value={String(level)}>{RANK_NAMES[level] ?? `Custom (${level})`}</option>}
-                </For>
-              </select>
-            </label>
+          <Show when={save.error()}>
+            <p class="error small">{save.error()}</p>
           </Show>
 
           <InlineMenu
             class="profile-actions"
-            items={userMenuItems({ userId: userId(), roomId: roomId(), name: displayName() }, perms() ?? null).filter(
+            items={userMenuItems({ userId: userId(), roomId: roomId(), name: displayName(), onCard: true }, perms() ?? null).filter(
               // Nothing left to verify.
               (item) => !(profile()?.verified && item !== "separator" && "label" in item && item.label === "Verify"),
             )}

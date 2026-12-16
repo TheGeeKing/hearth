@@ -224,29 +224,29 @@ test.describe("one thing on top of another: Escape closes only the top one", () 
     await expect(app.locator(".composer-context")).toBeVisible();
   });
 
-  test("a kick confirmation over a profile card", async ({ app }) => {
+  test("a removal confirmation over a profile card", async ({ app }) => {
     await row(app, SWAP).locator(".sender").click();
-    await card(app).getByRole("button", { name: "Kick from room" }).click();
-    const confirm = app.getByRole("dialog", { name: "Kick from room" });
+    await card(app).getByRole("button", { name: "Remove from room" }).click();
+    const confirm = app.getByRole("dialog", { name: "Remove from room" });
     await confirm.getByRole("textbox").fill("being rude");
     await app.keyboard.press("Escape");
     await expect(confirm).toHaveCount(0);
     await expect(card(app)).toBeVisible();
-    await expect(card(app).getByRole("button", { name: "Kick from room" })).toBeFocused();
+    await expect(card(app).getByRole("button", { name: "Remove from room" })).toBeFocused();
     await app.keyboard.press("Escape");
     await expect(card(app)).toHaveCount(0);
     expect(await fake.calls(app, "kick_user")).toHaveLength(0);
   });
 
-  test("the kick confirmation over a profile card takes clicks, and both close when it is done", async ({ app }) => {
+  test("the removal confirmation over a profile card takes clicks, and both close when it is done", async ({ app }) => {
     await fake.answer(app, "kick_user", undefined);
     await row(app, SWAP).locator(".sender").click();
-    await card(app).getByRole("button", { name: "Kick from room" }).click();
-    const confirm = app.getByRole("dialog", { name: "Kick from room" });
+    await card(app).getByRole("button", { name: "Remove from room" }).click();
+    const confirm = app.getByRole("dialog", { name: "Remove from room" });
     await confirm.getByRole("button", { name: "Cancel" }).click();
     await expect(confirm).toHaveCount(0);
-    await card(app).getByRole("button", { name: "Kick from room" }).click();
-    await confirm.getByRole("button", { name: "Kick", exact: true }).click();
+    await card(app).getByRole("button", { name: "Remove from room" }).click();
+    await confirm.getByRole("button", { name: "Remove", exact: true }).click();
     await expect(app.getByRole("dialog")).toHaveCount(0);
     expect(await fake.calls(app, "kick_user")).toHaveLength(1);
   });

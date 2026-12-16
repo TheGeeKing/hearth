@@ -696,10 +696,16 @@ export type UserPermissions = {
   rank: number | null;
   can_kick: boolean;
   can_ban: boolean;
+  /** They are banned and we may lift it (needs the ban and the kick level). */
+  can_unban: boolean;
+  /** We may remove other people's messages here. */
+  can_remove_messages: boolean;
   /** Power levels we may give them (empty: their rank is not ours to change). */
   assignable_ranks: number[];
   /** We ignore them: their messages are hidden from us. */
   ignored: boolean;
+  /** Where they stand in the room as we know it; null when we know nothing about them. */
+  membership: "joined" | "invited" | "banned" | "knocked" | "left" | null;
 };
 
 export const userPermissions = (roomId: string, userId: string) =>
@@ -710,6 +716,25 @@ export const kickUser = (roomId: string, userId: string, reason: string | null =
   invoke<void>("kick_user", { roomId, userId, reason });
 export const banUser = (roomId: string, userId: string, reason: string | null = null) =>
   invoke<void>("ban_user", { roomId, userId, reason });
+// --- Moderation (members) ---
+export const unbanUser = (roomId: string, userId: string) => invoke<void>("unban_user", { roomId, userId });
+/** Refused unless the server says the person is invited right now. */
+export const cancelInvitation = (roomId: string, userId: string) =>
+  invoke<void>("cancel_invitation", { roomId, userId });
+export type BannedPerson = {
+  user_id: string;
+  display_name: string | null;
+  avatar: string | null;
+  reason: string | null;
+  banned_by: string | null;
+  /** The name that person has in the room, when known. */
+  banned_by_name: string | null;
+};
+export const listBanned = (roomId: string) => invoke<BannedPerson[]>("list_banned", { roomId });
+/** Removes that person's latest messages among those loaded in the open room (at most `limit`, never more than 100). */
+export const removeRecentMessages = (roomId: string, userId: string, limit: number) =>
+  invoke<{ removed: number; failed: number }>("remove_recent_messages", { roomId, userId, limit });
+// --- End of moderation ---
 export const setUserIgnored = (userId: string, ignored: boolean) =>
   invoke<void>("set_user_ignored", { userId, ignored });
 export const createRoom = (opts: {
