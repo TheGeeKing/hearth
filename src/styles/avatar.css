@@ -7,7 +7,7 @@
   place-items: center;
   overflow: hidden;
   color: #fff;
-  font-size: calc(var(--avatar-size, 32px) * 0.3 + 2px);
+  font-size: calc(var(--avatar-size, 32px) * 0.3 + 0.1333rem);
   font-weight: 600;
   line-height: 1;
   text-decoration: none;
@@ -24,6 +24,6 @@
 .avatar-button:hover .avatar { filter: brightness(1.1); }
 
 /* On the rail the button gives the shape, which changes on hover. */
-.rail-button .avatar { width: 100%; height: 100%; border-radius: 0; font-size: 13px; }
+.rail-button .avatar { width: 100%; height: 100%; border-radius: 0; font-size: 0.8667rem; }
 
 .room-empty { flex-shrink: 0; font-size: 0.8rem; color: var(--text-muted); }
