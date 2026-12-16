@@ -71,12 +71,14 @@ export default function Thread(props: {
   const events = () => items().filter((i): i is EventItem => i.type === "event");
   const replies = () => events().filter((e) => e.event_id !== props.threadId);
 
-  onSettledAsync(async (cleanup) => {
+  onSettledAsync(async (cleanup, gone) => {
     const unlisten = await listen<ThreadUpdate>("thread-timeline", (e) => {
       if (e.payload.room_id !== props.roomId || e.payload.thread_id !== props.threadId) return;
       setItems((old) => applyDiffsPlain(old, e.payload.diffs));
     });
     cleanup(unlisten);
+    // Closed already: opening it now would leave it open in the backend.
+    if (gone()) return;
     try {
       await openThread(props.roomId, props.threadId);
     } catch (e) {

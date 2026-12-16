@@ -8,8 +8,13 @@ import { onSettled } from "solid-js";
  *
  * A bare `onCleanup` after an `await` is lost: the component's owner is gone
  * by then, so the cleanup would never run.
+ *
+ * `gone()` says whether the component has gone away: check it after an `await`
+ * before starting anything in the backend that its disposal has already closed.
  */
-export function onSettledAsync(setup: (cleanup: (fn: () => void) => void) => void | Promise<void>) {
+export function onSettledAsync(
+  setup: (cleanup: (fn: () => void) => void, gone: () => boolean) => void | Promise<void>,
+) {
   onSettled(() => {
     let gone = false;
     const pending: (() => void)[] = [];
@@ -17,7 +22,7 @@ export function onSettledAsync(setup: (cleanup: (fn: () => void) => void) => voi
       if (gone) fn();
       else pending.push(fn);
     };
-    void setup(cleanup);
+    void setup(cleanup, () => gone);
     return () => {
       gone = true;
       for (const fn of pending.splice(0)) fn();

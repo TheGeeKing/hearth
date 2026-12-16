@@ -179,6 +179,23 @@ test.describe("threads that are slow or fail", () => {
     expect(await fake.listeners(app, "thread-timeline")).toBe(1);
   });
 
+  test("a thread closed before it started loading is never opened in the backend", async ({ app }) => {
+    await gardenWithThreads(app);
+    // The panel subscribes to the backend's updates first; it is closed before that is done.
+    await fake.hold(app, LISTEN);
+    await openThread(app, "Which seeds?");
+    await fake.waiting(app, LISTEN);
+    await closeThread(app);
+    await fake.unhold(app, LISTEN);
+    await openThread(app, "Which tools?");
+    await expect(bodies(threadPanel(app))).toHaveText(TOOLS);
+    await closeThread(app);
+    const opened = (await fake.calls(app, "open_thread")).map((c) => c.threadId);
+    expect(opened).toEqual(["$tools"]);
+    expect((await fake.open(app)).thread).toBeNull();
+    expect(await fake.listeners(app, "thread-timeline")).toBe(0);
+  });
+
   test("a thread that cannot be opened says why, and opens on the next try", async ({ app }) => {
     await gardenWithThreads(app);
     await fake.fail(app, "open_thread", "thread not found");

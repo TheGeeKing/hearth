@@ -170,6 +170,22 @@ test.describe("switching rooms", () => {
     expect(await fake.listeners(app, "timeline")).toBe(1);
   });
 
+  test("a room left before its view was ready is not opened after the next one", async ({ app }) => {
+    await openApp(app);
+    await fake.hold(app, LISTEN);
+    await openRoom(app, "Garden Club", "general");
+    await fake.waiting(app, LISTEN);
+    await pickRoom(app, "photos");
+    await fake.waiting(app, LISTEN, 2);
+    // The room that is showing gets ready first, the one left behind last.
+    await fake.release(app, LISTEN, 1);
+    await fake.unhold(app, LISTEN);
+    await expect(bodies(roomView(app))).toHaveText(PHOTOS);
+    expect((await fake.calls(app, "open_room")).map((c) => c.roomId)).toEqual(["!photos:x"]);
+    expect(await fake.listeners(app, "timeline")).toBe(1);
+    expect(await fake.listeners(app, "typing")).toBe(1);
+  });
+
   test("the error of a room left behind does not show in the next one", async ({ app }) => {
     await openApp(app);
     await fake.hold(app, "open_room");
