@@ -29,6 +29,7 @@ mod room_aliases;
 mod room_menu;
 mod room_names;
 mod room_permissions;
+mod room_preview;
 mod room_settings;
 mod room_upgrade;
 mod rooms;
@@ -232,6 +233,7 @@ pub fn run() {
             people::invite_users,
             links::room_link,
             links::message_link,
+            room_preview::room_preview,
             membership::leave_room,
             membership::join_room,
             membership::search_public_rooms,

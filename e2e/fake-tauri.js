@@ -14,7 +14,7 @@
   const room = (o) => ({
     room_id: "", name: "", is_empty: false, is_dm: false, dm_user: null, former_user: null, is_invite: false, is_knocked: false, is_space: false,
     encrypted: false, unread_messages: 0, unread_notifications: 0, unread_mentions: 0, marked_unread: false,
-    favourite: false, low_priority: false, last_activity: NOW, avatar: null, children: [], ...o,
+    favourite: false, low_priority: false, last_activity: NOW, avatar: null, children: [], aliases: [], ...o,
   });
   const rooms = [
     room({ room_id: "!garden:x", name: "Garden Club", is_space: true, children: ["!general:x", "!photos:x"] }),
@@ -326,6 +326,7 @@
         return null;
       }
       if (cmd === "plugin:app|version") return "1.11.0";
+      if (cmd === "plugin:opener|open_url") calls.push({ cmd, args });
       if (cmd.startsWith("plugin:")) return null;
       calls.push({ cmd, args: args || {} });
       if (cmd === "open_thread") {

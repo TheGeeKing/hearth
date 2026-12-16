@@ -27,11 +27,13 @@ export const EXCLUDED_TLDS: ReadonlySet<string> = new Set([
 const SCHEME = String.raw`https?:\/\/[^\s<>"]+`;
 const WWW = String.raw`(?<![\w.@/-])www\.[^\s<>"]+`;
 const BARE = String.raw`(?<![\w.@/-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}(?::\d{1,5})?(?:[/?#][^\s<>"]*)?(?![\w@-])`;
-const URL_RE = new RegExp(`${SCHEME}|${WWW}|${BARE}`, "gi");
+// Only the forms a Matrix link can have: "matrix:" alone is a word.
+const MATRIX = String.raw`(?<![\w.@/-])matrix:(?:u|user|r|room|roomid)\/[^\s<>"]+`;
+const URL_RE = new RegExp(`${SCHEME}|${MATRIX}|${WWW}|${BARE}`, "gi");
 
 /** Where a link found in text leads: one without a scheme is https. */
 export function hrefOf(url: string): string {
-  return /^https?:\/\//i.test(url) ? url : `https://${url}`;
+  return /^(https?:\/\/|matrix:)/i.test(url) ? url : `https://${url}`;
 }
 
 /** The host of a link with no scheme, to look its TLD up. */
@@ -58,7 +60,7 @@ export function splitLinks(text: string): (string | { url: string })[] {
         url = url.slice(0, -1);
       } else break;
     }
-    const schemed = /^https?:\/\//i.test(url);
+    const schemed = /^(https?:\/\/|matrix:)/i.test(url);
     if (schemed) {
       if (url.length <= "https://".length) continue;
     } else if (/^www\./i.test(url)) {

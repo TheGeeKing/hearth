@@ -1,0 +1,161 @@
+import type { Page } from "@playwright/test";
+import { test, expect, openApp, openRoom, fake, message, bodies, roomView } from "./fixtures";
+
+const MAYA = ["@maya:matrix.org", "Maya"] as const;
+
+/** A formatted message with one link in it. */
+const linkTo = (href: string, text = "here", id = "$link") =>
+  message(id, ...MAYA, `look ${text}`, { content: { kind: "text", body: `look ${text}`, media: null, html: `look <a href="${href}">${text}</a>` } });
+
+/** Change a room in the list, as a sync would. */
+const updateRoom = (page: Page, roomId: string, change: Record<string, unknown>) =>
+  page.evaluate(([id, c]) => {
+    const f = (window as any).__fake;
+    const at = f.rooms.findIndex((r: any) => r.room_id === id);
+    if (at < 0) f.rooms.push({ ...f.rooms.find((r: any) => r.room_id === "!general:x"), room_id: id, ...c });
+    else f.rooms[at] = { ...f.rooms[at], ...c };
+    f.emit("room-list", [{ op: "reset", values: f.rooms }]);
+  }, [roomId, change] as const);
+
+const CLUB = { room_id: "!club:hs.org", name: "Compost club", topic: "All about compost", avatar: null, members: 12, is_space: false, join_rule: "public", membership: null };
+
+test.describe("links to rooms and messages", () => {
+  /** Open general with these messages in it. */
+  async function withMessages(page: Page, ...items: unknown[]) {
+    await openApp(page);
+    await updateRoom(page, "!photos:x", { aliases: ["#photos:hs.org"] });
+    await fake.setTimeline(page, "!general:x", items);
+    await openRoom(page, "Garden Club", "general");
+    await expect(bodies(roomView(page))).toHaveCount(Math.min(items.length, 120));
+  }
+  const pill = (page: Page) => roomView(page).locator("a.mention-pill");
+  const preview = (page: Page, name: string) => page.getByRole("dialog", { name });
+
+  for (const [form, href] of Object.entries({
+    "a matrix.to ID": "https://matrix.to/#/!photos:x?via=x",
+    "a matrix.to address": "https://matrix.to/#/%23photos%3Ahs.org",
+    "a matrix: ID": "matrix:roomid/photos:x",
+    "a matrix: address": "matrix:r/photos:hs.org?action=join",
+  })) {
+    test(`${form} of a room we are in shows its name and opens it`, async ({ app }) => {
+      await withMessages(app, linkTo(href));
+      await expect(pill(app)).toHaveText("#photos");
+      await pill(app).click();
+      await expect(bodies(roomView(app))).toHaveText(["Look at these tomatoes"]);
+      expect(await fake.calls(app, "room_preview")).toEqual([]);
+      expect(await fake.calls(app, "join_room")).toEqual([]);
+    });
+  }
+
+  test("a bare link in plain text works the same, and gets no web preview", async ({ app }) => {
+    await withMessages(app, message("$m", ...MAYA, "see https://matrix.to/#/#photos:hs.org."));
+    await expect(pill(app)).toHaveText("#photos");
+    expect(await fake.calls(app, "link_preview")).toEqual([]);
+    await pill(app).click();
+    await expect(bodies(roomView(app))).toHaveText(["Look at these tomatoes"]);
+  });
+
+  test("a pill follows the room's name", async ({ app }) => {
+    await withMessages(app, linkTo("https://matrix.to/#/!photos:x"));
+    await updateRoom(app, "!photos:x", { name: "pictures" });
+    await expect(pill(app)).toHaveText("#pictures");
+  });
+
+  test("a link to a message in another room goes to it", async ({ app }) => {
+    await openApp(app);
+    await fake.setTimeline(app, "!photos:x", Array.from({ length: 150 }, (_, i) => message(`$p${i}`, ...MAYA, `photo ${i}.`)));
+    await fake.setTimeline(app, "!general:x", [linkTo("https://matrix.to/#/!photos:x/$p3")]);
+    await openRoom(app, "Garden Club", "general");
+    await expect(pill(app)).toHaveText("#photos › message");
+    await pill(app).click();
+    await expect(bodies(roomView(app)).filter({ hasText: "photo 3." })).toBeInViewport();
+  });
+
+  test("a link to a message of the room on screen scrolls to it", async ({ app }) => {
+    const lines = Array.from({ length: 150 }, (_, i) => message(`$g${i}`, ...MAYA, `line ${i}.`));
+    await withMessages(app, ...lines, linkTo("https://matrix.to/#/!general:x/$g3"));
+    await expect(bodies(roomView(app)).filter({ hasText: "line 3." })).not.toBeInViewport();
+    await pill(app).click();
+    await expect(bodies(roomView(app)).filter({ hasText: "line 3." })).toBeInViewport();
+    expect(await fake.calls(app, "open_room")).toHaveLength(1);
+  });
+
+  test("a person opens their card, and a web link the browser", async ({ app }) => {
+    await withMessages(app, linkTo("matrix:u/sam:matrix.org"), linkTo("https://example.org/a", "there", "$web"));
+    await roomView(app).getByRole("link", { name: "there" }).click();
+    expect(await fake.calls(app, "plugin:opener|open_url")).toMatchObject([{ url: "https://example.org/a" }]);
+    await expect(pill(app)).toHaveText("@here");
+    await pill(app).click();
+    await expect(app.locator(".profile-mxid")).toHaveText("@sam:matrix.org");
+    expect(await fake.calls(app, "plugin:opener|open_url")).toHaveLength(1);
+  });
+
+  test("a room we are not in is previewed on a click, and joined only on Join", async ({ app }) => {
+    await withMessages(app, linkTo("https://matrix.to/#/#compost:hs.org/$there?via=hs.org", "#photos"));
+    // The address, whatever the sender wrote.
+    await expect(pill(app)).toHaveText("#compost:hs.org › message");
+    await expect(pill(app)).toHaveAttribute("title", "#compost:hs.org › $there");
+    expect(await fake.calls(app, "room_preview")).toEqual([]);
+    await fake.answer(app, "room_preview", CLUB);
+    await pill(app).click();
+    const dialog = preview(app, "Compost club");
+    await expect(dialog).toContainText("#compost:hs.org");
+    await expect(dialog).toContainText("12 members");
+    await expect(dialog).toContainText("All about compost");
+    expect(await fake.calls(app, "room_preview")).toEqual([{ target: "#compost:hs.org", via: ["hs.org"] }]);
+    expect(await fake.calls(app, "join_room")).toEqual([]);
+
+    await fake.answer(app, "join_room", "!club:hs.org");
+    await fake.setTimeline(app, "!club:hs.org", [message("$there", ...MAYA, "Welcome to the heap")]);
+    await dialog.getByRole("button", { name: "Join room" }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(await fake.calls(app, "join_room")).toEqual([{ target: "#compost:hs.org?via=hs.org" }]);
+    await updateRoom(app, "!club:hs.org", { name: "Compost club" });
+    await expect(bodies(roomView(app))).toHaveText(["Welcome to the heap"]);
+    await expect(roomView(app).locator(".message.flash")).toHaveCount(1);
+  });
+
+  test("closing the preview joins nothing, also when the answer comes later", async ({ app }) => {
+    await withMessages(app, linkTo("https://matrix.to/#/!far:hs.org"));
+    await fake.answer(app, "room_preview", { ...CLUB, membership: "joined" });
+    await fake.hold(app, "room_preview");
+    await roomView(app).getByRole("link", { name: "here" }).click();
+    const dialog = preview(app, "Link to a room");
+    await expect(dialog).toContainText("!far:hs.org");
+    await expect(dialog.getByRole("button", { name: "Join room" })).toBeDisabled();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await fake.unhold(app, "room_preview");
+    await app.waitForTimeout(100);
+    await expect(app.getByRole("heading", { name: "general", exact: true })).toBeVisible();
+    expect(await fake.calls(app, "join_room")).toEqual([]);
+  });
+
+  test("a room without a preview says so, and a refused join shows why", async ({ app }) => {
+    await withMessages(app, linkTo("https://matrix.to/#/!secret:hs.org"));
+    await fake.fail(app, "room_preview", "M_FORBIDDEN");
+    await fake.fail(app, "join_room", "Could not join: you are not invited");
+    await roomView(app).getByRole("link", { name: "here" }).click();
+    const dialog = preview(app, "Link to a room");
+    await expect(dialog).toContainText("There is no preview of this room");
+    await dialog.getByRole("button", { name: "Join room" }).click();
+    await expect(dialog).toContainText("you are not invited");
+  });
+
+  test("a room that has to let people in is asked to", async ({ app }) => {
+    await withMessages(app, linkTo("https://matrix.to/#/#compost:hs.org"));
+    await fake.answer(app, "room_preview", { ...CLUB, join_rule: "knock" });
+    await fake.answer(app, "knock_room", "!club:hs.org");
+    await pill(app).click();
+    await preview(app, "Compost club").getByRole("button", { name: "Ask to join" }).click();
+    expect(await fake.calls(app, "knock_room")).toEqual([{ target: "#compost:hs.org", reason: null }]);
+    expect(await fake.calls(app, "join_room")).toEqual([]);
+  });
+
+  test("an address we didn't know of a room we are in opens it", async ({ app }) => {
+    await withMessages(app, linkTo("https://matrix.to/#/#old-photos:hs.org"));
+    await fake.answer(app, "room_preview", { ...CLUB, room_id: "!photos:x", membership: "joined" });
+    await pill(app).click();
+    await expect(bodies(roomView(app))).toHaveText(["Look at these tomatoes"]);
+    await expect(app.getByRole("dialog")).toHaveCount(0);
+  });
+});

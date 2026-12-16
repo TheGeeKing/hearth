@@ -70,6 +70,8 @@ export type RoomSummary = {
   avatar: string | null;
   /** For spaces: IDs of the child rooms (`m.space.child`). */
   children: string[];
+  /** The addresses the room goes by (`#name:server`), the main one first. */
+  aliases: string[];
 };
 
 export type ContentKind =
@@ -351,6 +353,27 @@ export const forwardMessage = (
 /** Report a message to the homeserver's administrators. */
 export const reportMessage = (roomId: string, eventId: string, reason: string | null = null) =>
   invoke<void>("report_message", { roomId, eventId, reason });
+
+// --- Links to rooms (src-tauri/src/room_preview.rs) ---
+
+/** What a room we may not be in looks like. */
+export type RoomPreviewInfo = {
+  room_id: string;
+  name: string | null;
+  topic: string | null;
+  /** JSON-encoded MediaSource (see `mediaUrl`). */
+  avatar: string | null;
+  members: number;
+  is_space: boolean;
+  /** Rooms with "knock" are asked to, not joined. */
+  join_rule: "public" | "knock" | "other";
+  /** Null for a room we are not in. */
+  membership: "joined" | "invited" | "knocked" | "banned" | null;
+};
+
+/** Asks the homeserver about a room, by ID or address. */
+export const roomPreview = (target: string, via: string[]) =>
+  invoke<RoomPreviewInfo>("room_preview", { target, via });
 
 /** What we may do in a room (from its power levels). */
 export type RoomPermissions = {

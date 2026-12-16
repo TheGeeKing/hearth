@@ -37,6 +37,8 @@ import JoinRequests from "./JoinRequests";
 import LiveShareBar from "./LiveShareBar";
 import { resetLiveShares } from "./lib/liveShare";
 import { requestJump, resetJump } from "./lib/jump";
+import { closeRoomPreview } from "./lib/roomLinks";
+import RoomPreview from "./RoomPreview";
 import { closeDialog, openDialog } from "./lib/dialogs";
 import ProfileCard from "./ProfileCard";
 import { accountUnread, unreadElsewhere } from "./lib/accounts";
@@ -322,6 +324,7 @@ export default function Chat(props: {
       closeMenuDialog();
       resetRoomMenu();
       resetJump();
+      closeRoomPreview();
       resetToasts();
       clearPreviewCache();
     }),
@@ -395,6 +398,7 @@ export default function Chat(props: {
       <ContextMenu />
       <ForwardDialog rooms={rooms} />
       <ViewSourceDialog />
+      <RoomPreview rooms={rooms} onOpenRoom={openRoom} onOpenSpace={openSpace} />
       <ModerationDialog />
       <nav class="rail" aria-label="Views">
         <RailButton

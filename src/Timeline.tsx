@@ -767,7 +767,8 @@ export default function Timeline(props: {
     jumpsAsked,
     () => {
       const target = takeJump(roomId);
-      if (target) untrack(() => void goToMessage(target));
+      // Once this update is done: jumping makes one of its own.
+      if (target) queueMicrotask(() => void goToMessage(target));
     },
   );
 

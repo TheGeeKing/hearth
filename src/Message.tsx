@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, deep, For, Loading, Match, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, deep, For, Loading, Match, Show, Switch, untrack } from "solid-js";
 import { Portal } from "@solidjs/web";
 import { prefs } from "./lib/prefs";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -35,6 +35,8 @@ import { FORWARDABLE_KINDS, openForward } from "./Forward";
 import { openSource } from "./ViewSource";
 import { renderMath } from "./lib/math";
 import { hrefOf, splitLinks } from "./lib/links";
+import { parseMatrixLink } from "./lib/matrixLink";
+import { openRoomLink, roomLinkLabel, roomLinkTitle } from "./lib/roomLinks";
 import { describeAgo } from "./lib/presence";
 import { copyAndSay, copyText } from "./lib/share";
 import { AlertIcon, CodeIcon, CopyIcon, EyeOffIcon, ForwardIcon, LinkIcon, PencilIcon,PinIcon, MapPinIcon, ReplyIcon, ShareIcon, ShieldAlertIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
@@ -109,10 +111,10 @@ function splitMentions(body: string, mentions: EventItem["mentions"]): Piece[] {
   return out;
 }
 
-/** The first few distinct links of a message, the ones that get a preview card. */
+/** The first few distinct web links of a message, the ones that get a preview card. */
 export function firstLinks(body: string): string[] {
   const urls = splitLinks(body).flatMap((p) => (typeof p === "string" ? [] : [p.url]));
-  return [...new Set(urls.map(hrefOf))].slice(0, 2);
+  return [...new Set(urls.map(hrefOf))].filter((url) => !parseMatrixLink(url)).slice(0, 2);
 }
 
 /** A fenced code block: monospace, highlighted when the language is known, copyable. */
@@ -433,44 +435,54 @@ function ReadBy(props: { roomId: string; ids: string[] }) {
   );
 }
 
-/** `https://matrix.to/#/@user:server` -> `@user:server`, else null. */
-function matrixToUser(href: string | null): string | null {
-  const m = href?.match(/^https:\/\/matrix\.to\/#\/(@[^?]+)/);
-  if (!m) return null;
-  try {
-    return decodeURIComponent(m[1]);
-  } catch {
-    return null;
-  }
+/**
+ * Follow a link of a message: people and rooms open here, the rest in the
+ * system browser.
+ */
+function followLink(href: string, anchor: Element, onOpenProfile: MessageActions["onOpenProfile"]) {
+  const link = parseMatrixLink(href);
+  if (!link) openUrl(href).catch(() => {});
+  else if (link.kind === "user") onOpenProfile(link.userId, anchor);
+  else openRoomLink(link);
+}
+
+/** What a link shows instead of the text its sender chose, if anything, and where it really goes. */
+function describeLink(href: string, text: string): { title: string; pill: string | null } {
+  const link = parseMatrixLink(href);
+  if (!link) return { title: href, pill: null };
+  if (link.kind === "user") return { title: link.userId, pill: `@${userName(link.userId, text.replace(/^@/, ""))}` };
+  return { title: roomLinkTitle(link), pill: roomLinkLabel(link) };
+}
+
+/** The names of the rooms linked in some HTML: they change with the room list. */
+function linkedRoomNames(html: string): string {
+  const hrefs = html.match(/(?:https:\/\/matrix\.to\/#\/|matrix:)[^\s"<>]+/gi) ?? [];
+  return hrefs
+    .map((href) => {
+      const link = parseMatrixLink(href.replace(/&amp;/g, "&"));
+      return link?.kind === "room" ? roomLinkLabel(link) : "";
+    })
+    .join("\n");
 }
 
 /**
  * A message's formatted body. The HTML is sanitized by the backend (no images,
- * scripts or styles); here people become pills, code gets highlighted and
- * links open in the system browser.
+ * scripts or styles); here people and rooms become pills, code gets highlighted
+ * and links open in the system browser.
  */
 function FormattedBody(props: { html: string; onOpenProfile: MessageActions["onOpenProfile"] }) {
   let el!: HTMLDivElement;
-  // Rebuilt when the text changes, and when an alias does (pills show aliases).
+  // A memo: the room list changes all the time, the names in it hardly ever.
+  const rooms = createMemo(() => linkedRoomNames(props.html));
+  // Rebuilt when the text changes, and when an alias or a room name does (pills show them).
   createEffect(
     () => {
       deep(notes);
+      rooms();
       return props.html;
     },
     (html) => {
     el.innerHTML = html;
-    for (const a of el.querySelectorAll<HTMLAnchorElement>("a[href]")) {
-      const user = matrixToUser(a.getAttribute("href"));
-      if (!user) {
-        // The sender chose the text: hovering shows where the link really goes.
-        a.title = a.href;
-        continue;
-      }
-      a.dataset.user = user;
-      a.title = user;
-      a.className = "mention-pill user-link";
-      a.textContent = `@${userName(user, (a.textContent ?? "").replace(/^@/, ""))}`;
-    }
     // Markdown doesn't link bare URLs: do it in the text outside links, code and maths.
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
       acceptNode: (n) =>
@@ -490,12 +502,19 @@ function FormattedBody(props: { html: string; onOpenProfile: MessageActions["onO
         } else {
           const a = document.createElement("a");
           a.href = hrefOf(part.url);
-          a.title = a.href;
           a.textContent = part.url;
           frag.append(a);
         }
       }
       node.replaceWith(frag);
+    }
+    for (const a of el.querySelectorAll<HTMLAnchorElement>("a[href]")) {
+      // The sender chose the text: hovering shows where the link really goes.
+      const { title, pill } = untrack(() => describeLink(a.href, a.textContent ?? ""));
+      a.title = title;
+      if (pill === null) continue;
+      a.className = "mention-pill user-link";
+      a.textContent = pill;
     }
     // Maths: the LaTeX is drawn in place; the fallback text stays if it can't be.
     for (const m of el.querySelectorAll<HTMLElement>("[data-mx-maths]")) {
@@ -547,8 +566,7 @@ function FormattedBody(props: { html: string; onOpenProfile: MessageActions["onO
         const a = (e.target as Element).closest<HTMLAnchorElement>("a[href]");
         if (!a) return;
         e.preventDefault();
-        if (a.dataset.user) props.onOpenProfile(a.dataset.user, a);
-        else openUrl(a.href).catch(() => {});
+        followLink(a.href, a, props.onOpenProfile);
       }}
     />
   );
@@ -590,6 +608,25 @@ function PlainText(props: {
   );
 }
 
+/** A link written as such in the text. */
+function BareLink(props: { url: string; onOpenProfile: MessageActions["onOpenProfile"] }) {
+  const href = () => hrefOf(props.url);
+  const look = createMemo(() => describeLink(href(), ""));
+  return (
+    <a
+      class={look().pill === null ? undefined : "mention-pill user-link"}
+      href={href()}
+      title={look().title}
+      onClick={(e) => {
+        e.preventDefault();
+        followLink(href(), e.currentTarget, props.onOpenProfile);
+      }}
+    >
+      {look().pill ?? props.url}
+    </a>
+  );
+}
+
 /** Prose; tagged people show as clickable pills, as the viewer names them. */
 function MessageProse(props: {
   body: string;
@@ -605,16 +642,7 @@ function MessageProse(props: {
               typeof part === "string" ? (
                 part
               ) : (
-                <a
-                  href={hrefOf(part.url)}
-                  title={hrefOf(part.url)}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    openUrl(hrefOf(part.url)).catch(() => {});
-                  }}
-                >
-                  {part.url}
-                </a>
+                <BareLink url={part.url} onOpenProfile={props.onOpenProfile} />
               )
             }
           </For>

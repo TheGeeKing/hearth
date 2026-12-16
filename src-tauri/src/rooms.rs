@@ -163,6 +163,8 @@ pub struct RoomSummary {
     avatar: Option<String>,
     /// For spaces: the room IDs listed in its `m.space.child` state.
     children: Vec<String>,
+    /// The addresses the room goes by (`#name:server`), the main one first.
+    aliases: Vec<String>,
 }
 
 impl RoomSummary {
@@ -204,6 +206,12 @@ impl RoomSummary {
             } else {
                 Vec::new()
             },
+            aliases: room
+                .canonical_alias()
+                .into_iter()
+                .chain(room.alt_aliases())
+                .map(|alias| alias.to_string())
+                .collect(),
             name: label.name,
             is_empty: label.is_empty,
         }

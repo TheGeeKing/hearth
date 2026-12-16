@@ -61,6 +61,7 @@ export function roomSummary(over: Partial<RoomSummary> = {}): RoomSummary {
     unread_mentions: 0,
     avatar: null,
     children: [],
+    aliases: [],
     ...over,
   } as RoomSummary;
 }
