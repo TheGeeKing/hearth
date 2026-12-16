@@ -68,8 +68,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        include:
+          # Windows is the slow platform: clippy and the tests share almost no
+          # build output, so they run side by side. Linux does both in one go.
+          - { os: windows-latest, checks: clippy }
+          - { os: windows-latest, checks: test }
+          - { os: ubuntu-latest, checks: fmt clippy test }
+    name: rust (${{ matrix.os }}, ${{ matrix.checks }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       # System libraries for Tauri (WebKitGTK, tray) and keyring's Secret
@@ -78,33 +85,33 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev pkg-config build-essential
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: 22
-          cache: pnpm
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
           components: rustfmt, clippy
+      # Formatting does not depend on the OS: check it once.
+      - if: contains(matrix.checks, 'fmt')
+        run: cargo fmt --check
+        working-directory: src-tauri
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: src-tauri
+          key: ${{ matrix.checks }}
           # Only main writes the cache, PRs restore from it. Never turn on
           # cache-on-failure: it also saves after a cancelled or failed build,
           # and a cache is never overwritten, so every later run would restore
           # that half-built one until Cargo.lock changes.
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: pnpm install --frozen-lockfile
-      # The Tauri build script needs the frontend bundle to exist.
-      - run: pnpm build
-      # ...and the Element Call build, which is bundled as a Tauri resource.
-      - run: pnpm fetch:call
-      # Formatting does not depend on the OS: check it once.
-      - if: runner.os == 'Windows'
-        run: cargo fmt --check
+      # The Tauri build script needs the frontend bundle and the Element Call
+      # resource to exist, but a dev build does not embed them: placeholders
+      # save installing Node packages here (the `frontend` job builds the real one).
+      - shell: bash
+        run: |
+          mkdir -p dist src-tauri/element-call
+          echo '<!doctype html>' | tee dist/index.html > src-tauri/element-call/index.html
+      - if: contains(matrix.checks, 'clippy')
+        run: cargo clippy --locked --all-targets -- -D warnings
         working-directory: src-tauri
-      - run: cargo clippy --all-targets -- -D warnings
-        working-directory: src-tauri
-      - run: cargo test
+      - if: contains(matrix.checks, 'test')
+        run: cargo test --locked
         working-directory: src-tauri
