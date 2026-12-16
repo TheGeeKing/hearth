@@ -2,11 +2,14 @@
 //! answering such requests as a room admin.
 
 use matrix_sdk::{
-    Client, RoomMemberships,
-    ruma::{OwnedRoomOrAliasId, RoomId, UserId},
+    Client, Room, RoomMemberships, RoomState,
+    ruma::{
+        OwnedRoomOrAliasId, RoomId, UserId,
+        events::room::member::{MembershipState, OriginalSyncRoomMemberEvent},
+    },
 };
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{auth::AppState, membership::parse_join_target};
 
@@ -50,6 +53,46 @@ pub async fn knock_room(
         .await
         .map_err(|e| format!("Could not ask to join: {e}"))?;
     Ok(room.room_id().to_string())
+}
+
+/// Tell the page when the requests to join a room change (someone asks, or an
+/// answer or a withdrawal takes one away), so it need not ask on a timer.
+/// Register once per client; the event `knocks-changed` carries the room ID. Only
+/// the account on screen speaks: the others have no page to tell.
+pub fn register(client: &Client, app: AppHandle, account_id: String) {
+    client.add_event_handler(move |event: OriginalSyncRoomMemberEvent, room: Room| {
+        let app = app.clone();
+        let account_id = account_id.clone();
+        async move {
+            // The cheap checks first: most member events have nothing to do with knocks.
+            if !touches_knocks(&event) || !app.state::<AppState>().is_active(&account_id).await {
+                return;
+            }
+            if may_answer_knocks(&room).await {
+                let _ = app.emit("knocks-changed", room.room_id().as_str());
+            }
+        }
+    });
+}
+
+/// Does this change of membership start or end a request to join?
+fn touches_knocks(event: &OriginalSyncRoomMemberEvent) -> bool {
+    let was_knocking = event
+        .prev_content()
+        .is_some_and(|before| before.membership == MembershipState::Knock);
+    event.content.membership == MembershipState::Knock || was_knocking
+}
+
+/// Requests are only shown to those who may let people in.
+async fn may_answer_knocks(room: &Room) -> bool {
+    let Some(me) = room.client().user_id().map(ToOwned::to_owned) else {
+        return false;
+    };
+    room.state() == RoomState::Joined
+        && room
+            .power_levels()
+            .await
+            .is_ok_and(|levels| levels.user_can_invite(&me))
 }
 
 #[derive(Serialize)]
@@ -135,6 +178,75 @@ pub async fn cancel_knock(auth: State<'_, AppState>, room_id: String) -> CmdResu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn member_event(membership: &str, before: Option<&str>) -> OriginalSyncRoomMemberEvent {
+        let mut event = serde_json::json!({
+            "type": "m.room.member",
+            "event_id": "$m",
+            "sender": "@maya:hs.org",
+            "state_key": "@maya:hs.org",
+            "origin_server_ts": 1_000,
+            "content": { "membership": membership },
+        });
+        if let Some(before) = before {
+            event["unsigned"] = serde_json::json!({ "prev_content": { "membership": before } });
+        }
+        serde_json::from_value(event).unwrap()
+    }
+
+    #[test]
+    fn only_changes_to_or_from_a_request_count() {
+        assert!(touches_knocks(&member_event("knock", None)));
+        assert!(touches_knocks(&member_event("invite", Some("knock"))));
+        assert!(touches_knocks(&member_event("leave", Some("knock"))));
+        assert!(touches_knocks(&member_event("ban", Some("knock"))));
+        assert!(!touches_knocks(&member_event("join", None)));
+        assert!(!touches_knocks(&member_event("join", Some("invite"))));
+        assert!(!touches_knocks(&member_event("leave", Some("join"))));
+    }
+
+    async fn room_where_invite_needs(
+        rank: i32,
+    ) -> (matrix_sdk::test_utils::mocks::MatrixMockServer, Room) {
+        use matrix_sdk::{
+            ruma::{
+                RoomVersionId, events::room::power_levels::RoomPowerLevelsEventContent, room_id,
+                room_version_rules::AuthorizationRules,
+            },
+            test_utils::mocks::MatrixMockServer,
+        };
+        use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
+
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let me = client.user_id().unwrap().to_owned();
+        let room_id = room_id!("!r:hs.org");
+        let f = EventFactory::new().room(room_id).sender(&me);
+        let mut levels = RoomPowerLevelsEventContent::new(&AuthorizationRules::V11);
+        levels.invite = rank.into();
+        let room = server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(room_id)
+                    .add_state_event(
+                        f.create(UserId::parse("@maya:hs.org").unwrap(), RoomVersionId::V11),
+                    )
+                    .add_state_event(f.member(&me))
+                    .add_state_event(f.event(levels).state_key(""))
+                    .set_joined_members_count(2),
+            )
+            .await;
+        (server, room)
+    }
+
+    #[tokio::test]
+    async fn requests_are_only_followed_where_we_may_answer_them() {
+        // We are an ordinary member: a room that asks more than that is not ours to answer.
+        let (_server, strict) = room_where_invite_needs(50).await;
+        assert!(!may_answer_knocks(&strict).await);
+        let (_server, open) = room_where_invite_needs(0).await;
+        assert!(may_answer_knocks(&open).await);
+    }
 
     #[test]
     fn reasons_are_trimmed_and_capped() {

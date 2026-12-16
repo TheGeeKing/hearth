@@ -265,6 +265,7 @@ async fn deactivate(app: &AppHandle, state: &AppState) -> Option<String> {
 /// refreshes and revocation.
 async fn track(app: &AppHandle, state: &AppState, id: &str, client: Client) {
     crate::notifications::register(&client, app.clone(), id.to_owned()).await;
+    crate::knocking::register(&client, app.clone(), id.to_owned());
 
     let mut changes = client.subscribe_to_session_changes();
     let watched = client.clone();
