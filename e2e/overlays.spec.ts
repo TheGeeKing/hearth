@@ -31,7 +31,6 @@ test.beforeEach(async ({ app }) => {
 
 /** Every dialog window: how it opens, and the button that closes it. */
 const DIALOGS: { name: string; close: string; open: (page: Page) => Promise<void> }[] = [
-  { name: "Room settings", close: "Close", open: (p) => headerButton(p, "Room settings") },
   { name: "Invite to general", close: "Done", open: (p) => headerButton(p, "Invite people") },
   { name: "Leave general?", close: "Cancel", open: (p) => headerButton(p, "Leave room") },
   { name: "New room", close: "Cancel", open: (p) => p.locator(".sidebar").getByTitle("Create a room").click() },

@@ -56,7 +56,7 @@
   const closeThread = () => { open.thread = null; return ++threadTurn; };
   /** Thread openings under way: commands for a thread wait for them, as in the real one. */
   const openings = new Set();
-  const requirements = { send_messages: 0, invite: 0, kick: 50, ban: 50, delete_messages: 50, room_name: 50, room_avatar: 50, room_topic: 50, other_settings: 100 };
+  const requirements = { send_messages: 0, invite: 0, kick: 50, ban: 50, delete_messages: 50, room_name: 50, room_avatar: 50, room_topic: 50, other_settings: 100, space_rooms: 50 };
   const pushSettings = {
     enabled: true, mentions: true, room_mentions: true, invites: true, reactions: false, room_upgrades: true, bot_notices: false,
     one_to_one: "all", group: "mentions", keywords: ["hearth"],
@@ -68,6 +68,18 @@
     avatar: null,
     ignored: ["@spam:bad.org", "@troll:bad.org"],
     notes: {},
+    access: {
+      join: {
+        rule: "invite", other_name: null, spaces: [], other_conditions: 0, seen: "invite",
+        options: ["invite", "knock", "restricted", "knock_restricted", "public"],
+      },
+      history: "shared", encryption: "off", can_edit_join_rule: true, can_edit_history: true, can_encrypt: true,
+    },
+    listed: false,
+    ranked: [
+      { user_id: "@alex:matrix.org", display_name: "Alex", avatar: null, rank: 100, assignable_ranks: [], is_gone: false },
+      { user_id: "@maya:matrix.org", display_name: "Maya", avatar: null, rank: 50, assignable_ranks: [0, 50, 100], is_gone: false },
+    ],
     aliases: { main: "#general:matrix.org", local: ["#general:matrix.org"], other: [], server: "matrix.org", can_set_main: true },
   };
 
@@ -158,8 +170,23 @@
     knock_requests: () => ({ requests: [], can_answer: false }),
     live_share_status: () => null,
     room_upgrade_info: () => ({ version: "10", default_version: "11", available: [{ version: "11", stable: true }], can_upgrade: true, successor: null, predecessor: null }),
-    room_settings: () => ({ name: "general", topic: "Everything garden", avatar: null, join_rule: "public", history: "shared", can_edit_name: true, can_edit_topic: true, can_edit_avatar: true, can_edit_join_rule: true, can_edit_history: true }),
-    update_room_settings: () => undefined,
+    room_settings: () => ({ name: "general", topic: "Everything garden", avatar: null, can_edit_name: true, can_edit_topic: true, can_edit_avatar: true }),
+    update_room_settings: ({ change }) => ({ saved: Object.keys(change), failed: [] }),
+    // --- Room settings: who can join and read, the public list, ranks ---
+    room_access: () => state.access,
+    set_room_join_rule: ({ rule, spaces, seen }) => {
+      if (seen !== state.access.join.seen) throw "Who can join changed in the meantime. Check it, then choose again.";
+      const join = { ...state.access.join, rule, spaces: rule.includes("restricted") ? spaces : [], other_name: null, seen: `${rule} ${spaces}` };
+      state.access = { ...state.access, join };
+      return join;
+    },
+    set_room_history: ({ history }) => { state.access = { ...state.access, history }; },
+    encrypt_room: () => { state.access = { ...state.access, encryption: "on" }; },
+    room_listing: () => ({ listed: state.listed, can_edit: true }),
+    set_room_listing: ({ listed }) => { state.listed = listed; },
+    ranked_members: () => state.ranked,
+    set_member_rank: ({ userId, rank }) => (state.ranked = state.ranked
+      .map((p) => (p.user_id === userId ? { ...p, rank } : p)).filter((p) => p.rank !== 0)),
     room_aliases: () => state.aliases,
     room_requirements: () => ({ ...requirements, can_edit: true, my_level: 100 }),
     update_room_permissions: () => ({ ...requirements, can_edit: true, my_level: 100 }),

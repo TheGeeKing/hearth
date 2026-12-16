@@ -24,11 +24,13 @@ export function ReplacedBanner(props: { roomId: string; onOpen: (roomId: string)
   );
 }
 
-/** Version line and upgrade button, inside the room settings dialog. */
+/** Version line and upgrade button, inside the room settings. */
 export default function RoomUpgradeSection(props: {
   roomId: string;
+  noun?: string;
   onUpgraded: (roomId: string) => void;
 }) {
+  const noun = () => props.noun ?? "room";
   const info = createMemo(() => roomUpgradeInfo(props.roomId));
   const [confirming, setConfirming] = createSignal(false);
   const [version, setVersion] = createSignal<string | null>(null);
@@ -53,24 +55,24 @@ export default function RoomUpgradeSection(props: {
               </Show>
             </span>
             <Show when={i().successor}>
-              <span class="muted small">This room was already replaced by a newer one.</span>
+              <span class="muted small">This {noun()} was already replaced by a newer one.</span>
             </Show>
             <Show when={!i().successor && i().can_upgrade && !confirming()}>
               <div class="row">
                 <button type="button" onClick={() => setConfirming(true)}>
-                  Upgrade this room…
+                  Upgrade this {noun()}…
                 </button>
               </div>
             </Show>
             <Show when={!i().successor && !i().can_upgrade}>
-              <span class="muted small">You don't have permission to upgrade this room.</span>
+              <span class="muted small">You don't have permission to upgrade this {noun()}.</span>
             </Show>
             <Show when={confirming()}>
               <div class="session-confirm">
                 <p>
-                  This creates a new room with the same settings and members' access, and closes
+                  This creates a new {noun()} with the same settings and members' access, and closes
                   this one with a link to it. Messages stay here; they are not copied. Members
-                  must move to the new room, and anyone who was not invited is left behind.
+                  must move to the new {noun()}, and anyone who was not invited is left behind.
                 </p>
                 <label class="settings-field">
                   <span>New version</span>

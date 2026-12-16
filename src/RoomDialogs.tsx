@@ -42,6 +42,7 @@ export default function RoomDialogs(props: {
               <Match when={dialog.kind === "settings"}>
                 <RoomSettingsDialog
                   room={room()}
+                  rooms={props.rooms}
                   onClose={closeDialog}
                   onUpgraded={(id) => {
                     closeDialog();

@@ -827,10 +827,14 @@ export default function Timeline(props: {
           >
             <UsersIcon size={20} />
           </button>
+          <button
+            class="icon-button"
+            title={props.room.is_dm ? "Conversation settings" : "Room settings"}
+            onClick={() => props.onRoomSettings()}
+          >
+            <GearIcon size={20} />
+          </button>
           <Show when={!props.room.is_dm}>
-            <button class="icon-button" title="Room settings" onClick={() => props.onRoomSettings()}>
-              <GearIcon size={20} />
-            </button>
             <button class="icon-button" title="Invite people" onClick={() => props.onInvite()}>
               <UserPlusIcon />
             </button>

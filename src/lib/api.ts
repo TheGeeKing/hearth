@@ -363,38 +363,97 @@ export type RoomPermissions = {
 export const roomPermissions = (roomId: string) =>
   invoke<RoomPermissions>("room_permissions", { roomId });
 
-/** A room's name, topic, picture and access rules, and what we may change. */
+/** A room's name, topic and picture, and which of them we may change. */
 export type RoomSettings = {
   name: string;
   topic: string;
   /** JSON-encoded MediaSource (see `mediaUrl`). */
   avatar: string | null;
-  join_rule: "public" | "invite" | "other";
-  history: "shared" | "invited" | "joined" | "world_readable" | "other";
   can_edit_name: boolean;
   can_edit_topic: boolean;
   can_edit_avatar: boolean;
-  can_edit_join_rule: boolean;
-  can_edit_history: boolean;
 };
 
 export const roomSettings = (roomId: string) => invoke<RoomSettings>("room_settings", { roomId });
 
-/** Fields left out stay as they are. */
-export const updateRoomSettings = (
-  roomId: string,
-  change: Partial<Pick<RoomSettings, "name" | "topic" | "join_rule" | "history">>,
-) => invoke<void>("update_room_settings", { roomId, change });
+export type RoomText = "name" | "topic";
+/** What became of each field sent: one can be refused while the other is saved. */
+export type SaveReport = { saved: RoomText[]; failed: { field: RoomText; error: string }[] };
 
+/** Fields left out stay as they are. */
+export const updateRoomSettings = (roomId: string, change: Partial<Record<RoomText, string>>) =>
+  invoke<SaveReport>("update_room_settings", { roomId, change });
+
+/** Returns the new picture, for `mediaUrl`. */
 export async function setRoomAvatar(roomId: string, file: File) {
   const headers = {
     "x-room-id": encodeURIComponent(roomId),
     "x-mime": encodeURIComponent(file.type),
   };
-  return invoke<void>("set_room_avatar", new Uint8Array(await file.arrayBuffer()), { headers });
+  return invoke<string | null>("set_room_avatar", new Uint8Array(await file.arrayBuffer()), { headers });
 }
 
 export const removeRoomAvatar = (roomId: string) => invoke<void>("remove_room_avatar", { roomId });
+
+// --- Who can join and read a room (src-tauri/src/room_settings.rs) ---
+
+export type JoinRule = "invite" | "knock" | "restricted" | "knock_restricted" | "public";
+
+export type JoinAccess = {
+  /** `other`: a rule we don't know, named in `other_name`. */
+  rule: JoinRule | "other";
+  other_name: string | null;
+  /** Being in one of these lets people join, for the two restricted rules. */
+  spaces: string[];
+  /** How many more ways in there are that we can't describe. */
+  other_conditions: number;
+  /** The rules this version of the room understands. */
+  options: JoinRule[];
+  /** Goes back with a change, which is refused if the rule isn't this one any more. */
+  seen: string;
+};
+
+export type RoomHistory = "shared" | "invited" | "joined" | "world_readable";
+
+export type RoomAccess = {
+  join: JoinAccess;
+  history: RoomHistory | "other";
+  encryption: "on" | "off" | "unknown";
+  can_edit_join_rule: boolean;
+  can_edit_history: boolean;
+  can_encrypt: boolean;
+};
+
+export const roomAccess = (roomId: string) => invoke<RoomAccess>("room_access", { roomId });
+/** `spaces` only counts for the two restricted rules. */
+export const setRoomJoinRule = (roomId: string, rule: JoinRule, spaces: string[], seen: string) =>
+  invoke<JoinAccess>("set_room_join_rule", { roomId, rule, spaces, seen });
+export const setRoomHistory = (roomId: string, history: RoomHistory) =>
+  invoke<void>("set_room_history", { roomId, history });
+/** There is no way to turn it off again. */
+export const encryptRoom = (roomId: string) => invoke<void>("encrypt_room", { roomId });
+
+/** Whether the homeserver's public list shows the room. Says nothing about who can join. */
+export type RoomListing = { listed: boolean; can_edit: boolean };
+export const roomListing = (roomId: string) => invoke<RoomListing>("room_listing", { roomId });
+export const setRoomListing = (roomId: string, listed: boolean) =>
+  invoke<void>("set_room_listing", { roomId, listed });
+
+/** Someone whose rank isn't the one everybody has. */
+export type RankedMember = {
+  user_id: string;
+  display_name: string | null;
+  avatar: string | null;
+  /** Their power level; null for a creator of the room. */
+  rank: number | null;
+  /** What we may give them instead; empty when their rank isn't ours to change. */
+  assignable_ranks: number[];
+  /** They have a rank but are not in the room any more. */
+  is_gone: boolean;
+};
+export const rankedMembers = (roomId: string) => invoke<RankedMember[]>("ranked_members", { roomId });
+export const setMemberRank = (roomId: string, userId: string, rank: number) =>
+  invoke<RankedMember[]>("set_member_rank", { roomId, userId, rank });
 
 export const toggleReaction = (
   roomId: string,
@@ -928,6 +987,8 @@ export type RoomRequirements = {
   room_avatar: number | null;
   room_topic: number | null;
   other_settings: number | null;
+  /** In a space: add and remove its rooms. */
+  space_rooms: number | null;
 };
 
 export type RoomPermissionsView = RoomRequirements & {

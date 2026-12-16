@@ -1,5 +1,5 @@
-// The addresses (#name:server) of a room, inside the room settings dialog.
-// Changes apply at once; they don't wait for the dialog's Save button.
+// The addresses (#name:server) of a room, inside the room settings.
+// Changes apply at once.
 import { createSignal, For, Show } from "solid-js";
 import {
   addRoomAlias,
@@ -10,7 +10,7 @@ import {
 } from "./lib/api";
 import { Async, useAction } from "./ui";
 
-export default function RoomAliasesSection(props: { roomId: string }) {
+export default function RoomAliasesSection(props: { roomId: string; noun?: string }) {
   const [data, setData] = createSignal(() => roomAliases(props.roomId));
   const [name, setName] = createSignal("");
   const { busy, error, run } = useAction();
@@ -30,7 +30,7 @@ export default function RoomAliasesSection(props: { roomId: string }) {
           <>
             <Show
               when={d().local.length + d().other.length > 0}
-              fallback={<span class="muted small">This room has no address yet.</span>}
+              fallback={<span class="muted small">This {props.noun ?? "room"} has no address yet.</span>}
             >
               <ul class="alias-list">
                 <For each={[...d().local, ...d().other]}>

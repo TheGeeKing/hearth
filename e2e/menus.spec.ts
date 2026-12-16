@@ -170,7 +170,7 @@ test.describe("windows opened from a menu", () => {
     const space = app.getByRole("button", { name: "Garden Club", exact: true });
     await space.click({ button: "right" });
     await entry(app, "Space settings").click();
-    await expect(app.getByRole("dialog", { name: "Room settings" })).toBeVisible();
+    await expect(app.getByRole("dialog", { name: "Space settings" })).toBeVisible();
     expect((await fake.calls(app, "room_settings")).map((c) => c.roomId)).toEqual(["!garden:x"]);
     await app.keyboard.press("Escape");
     await expect(app.getByRole("dialog")).toHaveCount(0);

@@ -1471,10 +1471,6 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 .read-by-row { display: flex; align-items: center; gap: 8px; padding: 3px 6px; font-size: 0.8667rem; }
 .read-by-row span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Room settings dialog */
-.room-settings-picture { display: flex; align-items: center; gap: 1rem; margin-bottom: 0.5rem; }
-.room-settings-picture-actions { display: flex; gap: 0.5rem; }
-
 /* Search panel */
 .search-controls { display: flex; flex-direction: column; gap: 0.4rem; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--border, rgb(128 128 128 / 0.25)); }
 .search-controls input[type="search"] { width: 100%; }

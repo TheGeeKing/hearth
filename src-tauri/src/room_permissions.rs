@@ -1,6 +1,6 @@
 //! What each rank may do in a room: the power level a room asks for to send
 //! messages, invite, kick, ban, delete others' messages and change its
-//! details. Ranks themselves are given to people in `membership`.
+//! details, and who has which rank.
 //!
 //! A change is made on the event the server has now, touching only what was
 //! asked: our own copy waits for the next sync, so a second change made right
@@ -10,11 +10,16 @@ use matrix_sdk::{
     Client, Room,
     room::power_levels::RoomPowerLevelChanges,
     ruma::{
-        RoomId, UserId,
+        OwnedUserId, RoomId, UserId,
         events::{
             StateEventType,
-            room::power_levels::{
-                RoomPowerLevels, RoomPowerLevelsEventContent, RoomPowerLevelsSource, UserPowerLevel,
+            room::{
+                MediaSource,
+                member::MembershipState,
+                power_levels::{
+                    RoomPowerLevels, RoomPowerLevelsEventContent, RoomPowerLevelsSource,
+                    UserPowerLevel,
+                },
             },
         },
     },
@@ -231,12 +236,139 @@ pub async fn update_room_permissions(
     Ok(describe(room.own_user_id(), levels))
 }
 
+// --- The people with a rank ---
+
+/// Someone whose rank isn't the one everybody has.
+#[derive(Serialize, Debug)]
+pub struct RankedMember {
+    user_id: String,
+    display_name: Option<String>,
+    /// JSON-encoded `MediaSource` of their picture, for `media://`.
+    avatar: Option<String>,
+    /// None for a creator of the room, who outranks everyone.
+    rank: Option<i64>,
+    /// The ranks we may give them instead; empty when theirs isn't ours to change.
+    assignable_ranks: Vec<i64>,
+    /// They have a rank, but left or were removed.
+    is_gone: bool,
+}
+
+/// The ranks the settings give: everyone's, moderator and admin.
+const RANKS: [i64; 3] = [0, 50, 100];
+
+/// Our own rank is left out: lowering it can't be undone.
+fn assignable(levels: &RoomPowerLevels, me: &UserId, target: &UserId) -> Vec<i64> {
+    if target == me || !levels.user_can_change_user_power_level(me, target) {
+        return Vec::new();
+    }
+    let mine = level_number(levels.for_user(me));
+    RANKS
+        .into_iter()
+        .filter(|rank| mine.is_none_or(|mine| *rank <= mine))
+        .collect()
+}
+
+/// Highest rank first, a creator before all.
+fn ranked(levels: &RoomPowerLevels, creators: Vec<OwnedUserId>) -> Vec<(OwnedUserId, Option<i64>)> {
+    let mut people: Vec<OwnedUserId> = levels
+        .users
+        .iter()
+        .filter(|(_, level)| **level != levels.users_default)
+        .map(|(user, _)| user.clone())
+        .chain(
+            creators
+                .into_iter()
+                .filter(|c| levels.for_user(c) == UserPowerLevel::Infinite),
+        )
+        .collect();
+    people.sort();
+    people.dedup();
+    let mut people: Vec<_> = people
+        .into_iter()
+        .map(|user| {
+            let rank = level_number(levels.for_user(&user));
+            (user, rank)
+        })
+        .collect();
+    people.sort_by_key(|(_, rank)| std::cmp::Reverse(rank.unwrap_or(i64::MAX)));
+    people
+}
+
+async fn describe_ranked(room: &Room, levels: RoomPowerLevels) -> Vec<RankedMember> {
+    let me = room.own_user_id();
+    let mut list = Vec::new();
+    for (user, rank) in ranked(&levels, room.creators().unwrap_or_default()) {
+        let known = room.get_member(&user).await;
+        let member = known.as_ref().ok().and_then(Option::as_ref);
+        list.push(RankedMember {
+            display_name: member.and_then(|m| m.display_name()).map(str::to_owned),
+            avatar: member
+                .and_then(|m| m.avatar_url())
+                .and_then(|url| serde_json::to_string(&MediaSource::Plain(url.to_owned())).ok()),
+            rank,
+            assignable_ranks: assignable(&levels, me, &user),
+            is_gone: known.is_ok()
+                && !member.is_some_and(|m| {
+                    matches!(
+                        m.membership(),
+                        MembershipState::Join | MembershipState::Invite
+                    )
+                }),
+            user_id: user.to_string(),
+        });
+    }
+    list
+}
+
+#[tauri::command]
+pub async fn ranked_members(
+    auth: State<'_, AppState>,
+    room_id: String,
+) -> CmdResult<Vec<RankedMember>> {
+    let client = current_client(&auth).await?;
+    let room = get_room(&client, &room_id)?;
+    let levels = read_levels(&room).await?;
+    Ok(describe_ranked(&room, levels).await)
+}
+
+async fn give_rank(room: &Room, target: &UserId, rank: i64) -> CmdResult<RoomPowerLevels> {
+    change_levels(room, |content, levels| {
+        if !assignable(levels, room.own_user_id(), target).contains(&rank) {
+            return Err("You can't give this person that rank".into());
+        }
+        if rank == i64::from(levels.users_default) {
+            if let Some(users) = content.get_mut("users").and_then(Value::as_object_mut) {
+                users.remove(target.as_str());
+            }
+        } else {
+            content["users"][target.as_str()] = json!(rank);
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// Give someone another rank, and return the people who then have one.
+#[tauri::command]
+pub async fn set_member_rank(
+    auth: State<'_, AppState>,
+    room_id: String,
+    user_id: String,
+    rank: i64,
+) -> CmdResult<Vec<RankedMember>> {
+    let client = current_client(&auth).await?;
+    let room = get_room(&client, &room_id)?;
+    let target = UserId::parse(&user_id).map_err(err)?;
+    let levels = give_rank(&room, &target, rank).await?;
+    Ok(describe_ranked(&room, levels).await)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     use matrix_sdk::{
-        ruma::{RoomVersionId, event_id, room_id},
+        ruma::{RoomVersionId, event_id, room_id, user_id},
         test_utils::mocks::MatrixMockServer,
     };
     use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
@@ -326,6 +458,67 @@ mod tests {
         assert_eq!((&sent["ban"], &sent["kick"]), (&json!(100), &json!(0)));
         assert_eq!(i64::from(levels.ban), 100);
         assert_eq!(i64::from(levels.kick), 0);
+    }
+
+    #[tokio::test]
+    async fn ranks_go_only_to_those_below() {
+        let server = MatrixMockServer::new().await;
+        let [boss, peer, helper, muted] = [
+            user_id!("@boss:hs.org"),
+            user_id!("@peer:hs.org"),
+            user_id!("@helper:hs.org"),
+            user_id!("@muted:hs.org"),
+        ];
+        let room = room_with(&server, RoomVersionId::V10, |me| {
+            json!({
+                "state_default": 50,
+                "users": {
+                    me.as_str(): 60, boss.as_str(): 100, peer.as_str(): 60,
+                    helper.as_str(): 50, muted.as_str(): -1,
+                },
+            })
+        })
+        .await;
+        let levels = read_levels(&room).await.unwrap();
+        let me = room.own_user_id();
+        let order: Vec<_> = ranked(&levels, vec![me.to_owned()])
+            .into_iter()
+            .map(|(_, rank)| rank)
+            .collect();
+        assert_eq!(order, [100, 60, 60, 50, -1].map(Some));
+        assert!(assignable(&levels, me, boss).is_empty());
+        assert!(assignable(&levels, me, peer).is_empty());
+        assert!(assignable(&levels, me, me).is_empty());
+        assert_eq!(assignable(&levels, me, helper), [0, 50]);
+
+        assert!(give_rank(&room, helper, 100).await.is_err());
+        assert!(give_rank(&room, boss, 0).await.is_err());
+        assert_eq!(last_sent(&server).await, None);
+
+        give_rank(&room, helper, 0).await.unwrap();
+        let sent = last_sent(&server).await.unwrap();
+        assert!(sent["users"].get(helper.as_str()).is_none());
+        assert_eq!(sent["users"][peer.as_str()], 60);
+    }
+
+    #[tokio::test]
+    async fn a_creator_outranks_everyone() {
+        let server = MatrixMockServer::new().await;
+        let admin = user_id!("@admin:hs.org");
+        let room = room_with(
+            &server,
+            RoomVersionId::V12,
+            |_| json!({ "users": { admin.as_str(): 100 } }),
+        )
+        .await;
+        let levels = read_levels(&room).await.unwrap();
+        let me = room.own_user_id();
+        assert_eq!(
+            ranked(&levels, room.creators().unwrap()),
+            [(me.to_owned(), None), (admin.to_owned(), Some(100))]
+        );
+        assert_eq!(assignable(&levels, me, admin), RANKS);
+        assert!(assignable(&levels, admin, me).is_empty());
     }
 
     #[test]

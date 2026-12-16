@@ -1,5 +1,5 @@
-// Which rank each action in a room needs, inside the room settings dialog.
-// Changes apply at once; they don't wait for the dialog's Save button.
+// Which rank each action in a room needs, inside the room settings.
+// Changes apply at once.
 import { createSignal, For, Show } from "solid-js";
 import {
   roomRequirements,
@@ -21,13 +21,25 @@ const ROWS: { key: keyof RoomRequirements; label: string }[] = [
   { key: "other_settings", label: "Change other settings" },
 ];
 
+/** Nobody writes in a space, but it has rooms to manage. */
+const SPACE_ROWS: typeof ROWS = [
+  { key: "space_rooms", label: "Add and remove rooms" },
+  { key: "invite", label: "Invite people" },
+  { key: "kick", label: "Remove people" },
+  { key: "ban", label: "Ban people" },
+  { key: "room_name", label: "Change the space name" },
+  { key: "room_avatar", label: "Change the space picture" },
+  { key: "room_topic", label: "Change the topic" },
+  { key: "other_settings", label: "Change other settings" },
+];
+
 const RANKS: [number, string][] = [
   [0, "Everyone"],
   [50, "Moderators"],
   [100, "Admins"],
 ];
 
-export default function RoomPermissionsSection(props: { roomId: string }) {
+export default function RoomPermissionsSection(props: { roomId: string; isSpace?: boolean }) {
   const [data, setData] = createSignal(() => roomRequirements(props.roomId));
   const { busy, error, run } = useAction();
 
@@ -63,7 +75,7 @@ export default function RoomPermissionsSection(props: { roomId: string }) {
       <Show when={data()}>
         {(d) => (
           <>
-            <For each={ROWS}>
+            <For each={props.isSpace ? SPACE_ROWS : ROWS}>
               {(row) => (
                 <label class="settings-field">
                   <span>{row.label}</span>
