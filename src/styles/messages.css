@@ -33,3 +33,8 @@
 }
 
 .message-actions button[aria-expanded="true"] { background: var(--hover-strong); color: var(--text); }
+
+/* The pale lilac of pills is for dark backgrounds. */
+@media (prefers-color-scheme: light) {
+  .mention-pill:not(:hover), .formatted a.mention-pill:not(:hover) { color: var(--accent-hover); }
+}
