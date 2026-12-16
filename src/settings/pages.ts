@@ -107,8 +107,6 @@ export function searchSettings(query: string): Entry[] {
   }).sort((a, b) => Number(inTitle(b)) - Number(inTitle(a)));
 }
 
-export const allSettings: readonly Entry[] = ENTRIES;
-
 /** What a search result brings into view and highlights. */
 const BLOCK = ".toggle-row, .settings-field, .settings-key, .profile-field";
 

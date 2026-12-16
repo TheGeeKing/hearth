@@ -116,7 +116,6 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             calls::start_call,
             calls::call_from_widget,
-            calls::current_call,
             calls::stop_call,
             auth::check_homeserver,
             auth::login_password,
@@ -199,7 +198,6 @@ pub fn run() {
             media::open_media,
             previews::link_preview,
             media::send_files,
-            media::pick_and_send_files,
             media::send_file_bytes,
             crypto::start_encryption,
             crypto::verify_this_device,

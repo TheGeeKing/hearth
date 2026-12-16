@@ -314,7 +314,6 @@
     get_pack_spaces: () => ["#packs:matrix.org"],
     browse_pack_store: () => [],
     event_source: () => ({ original: '{"type":"m.room.message"}', edit: null }),
-    current_call: () => null,
     get_version: () => "1.11.0",
   };
 

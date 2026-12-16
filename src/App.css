@@ -514,15 +514,6 @@ a { color: var(--link); }
 .timeline-row { display: flow-root; }
 
 .timeline-start { margin: 16px 16px 8px; }
-.timeline-start-icon {
-  display: grid;
-  place-items: center;
-  width: 68px;
-  height: 68px;
-  border-radius: 50%;
-  background: var(--raised);
-  color: var(--text-strong);
-}
 .timeline-start h3 { margin: 8px 0 4px; font-size: 2rem; font-weight: 700; color: var(--text-strong); }
 .timeline-start p { margin: 0; }
 

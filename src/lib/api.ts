@@ -577,12 +577,6 @@ export const sendFiles = (
   caption: string | null = null,
 ) => invoke<void>("send_files", { roomId, paths, replyTo, caption });
 
-export const pickAndSendFiles = (
-  roomId: string,
-  replyTo: string | null = null,
-  caption: string | null = null,
-) => invoke<void>("pick_and_send_files", { roomId, replyTo, caption });
-
 /** Send in-memory data (e.g. a pasted image) as a raw IPC body. */
 export async function sendFileBytes(
   roomId: string,
@@ -1238,5 +1232,4 @@ export const stopLiveShare = (roomId: string) => invoke<void>("stop_live_share",
 export const startCall = (roomId: string, intent: "start" | "join", dark: boolean) =>
   invoke<{ url: string; origin: string }>("start_call", { roomId, intent, dark });
 export const callFromWidget = (message: string) => invoke<void>("call_from_widget", { message });
-export const currentCall = () => invoke<string | null>("current_call");
 export const stopCall = () => invoke<void>("stop_call");

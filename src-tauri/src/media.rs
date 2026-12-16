@@ -27,7 +27,6 @@ use tauri::{
     http::{Request, Response, StatusCode, header, response},
     ipc::InvokeBody,
 };
-use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::{
@@ -745,28 +744,6 @@ pub async fn send_files(
     let options = SendOptions::new(reply_to.as_deref(), caption.as_deref());
     for (i, path) in paths.iter().enumerate() {
         send_path(&timeline, path, options.for_index(i)).await?;
-    }
-    Ok(())
-}
-
-/// Open the system file picker and send the chosen files.
-#[tauri::command]
-pub async fn pick_and_send_files(
-    app: AppHandle,
-    chat: State<'_, ChatState>,
-    room_id: String,
-    reply_to: Option<String>,
-    caption: Option<String>,
-) -> CmdResult<()> {
-    let timeline = timeline_for(&chat, &room_id).await?;
-    let options = SendOptions::new(reply_to.as_deref(), caption.as_deref());
-    let picked =
-        tauri::async_runtime::spawn_blocking(move || app.dialog().file().blocking_pick_files())
-            .await
-            .map_err(err)?;
-    for (i, file) in picked.unwrap_or_default().into_iter().enumerate() {
-        let path = file.into_path().map_err(err)?;
-        send_path(&timeline, &path, options.for_index(i)).await?;
     }
     Ok(())
 }

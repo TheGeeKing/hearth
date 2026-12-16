@@ -235,7 +235,6 @@ pub struct CallState {
 }
 
 struct Running {
-    room_id: String,
     handle: Arc<WidgetDriverHandle>,
     tasks: Vec<tauri::async_runtime::JoinHandle<()>>,
 }
@@ -355,7 +354,6 @@ pub async fn start_call(
         }
     });
     *running = Some(Running {
-        room_id,
         handle,
         tasks: vec![driver_task, forward_task],
     });
@@ -386,17 +384,6 @@ pub async fn call_from_widget(calls: State<'_, CallState>, message: String) -> C
     } else {
         Err("The call has ended".to_owned())
     }
-}
-
-/// Which room has the call running here, if any.
-#[tauri::command]
-pub async fn current_call(calls: State<'_, CallState>) -> CmdResult<Option<String>> {
-    Ok(calls
-        .running
-        .lock()
-        .await
-        .as_ref()
-        .map(|r| r.room_id.clone()))
 }
 
 /// Ends the call on this device.
