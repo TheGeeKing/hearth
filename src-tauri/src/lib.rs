@@ -7,6 +7,7 @@ mod diff;
 mod gifs;
 mod key_backup;
 mod knocking;
+mod links;
 #[cfg(target_os = "linux")]
 mod linux_webview;
 mod live_location;
@@ -200,6 +201,8 @@ pub fn run() {
             membership::accept_invite,
             membership::decline_invite,
             membership::invite_user,
+            links::room_link,
+            links::message_link,
             membership::leave_room,
             membership::join_room,
             membership::search_public_rooms,

@@ -6,6 +6,7 @@ import {
   endPoll,
   isAnimatable,
   mediaUrl,
+  messageLink,
   saveMedia,
   retryDecryption,
   votePoll,
@@ -35,7 +36,7 @@ import { openSource } from "./ViewSource";
 import { renderMath } from "./lib/math";
 import { hrefOf, splitLinks } from "./lib/links";
 import { describeAgo } from "./lib/presence";
-import { copyAndSay, copyText, messageLink } from "./lib/share";
+import { copyAndSay, copyText } from "./lib/share";
 import { AlertIcon, CodeIcon, CopyIcon, EyeOffIcon, ForwardIcon, LinkIcon, PencilIcon,PinIcon, MapPinIcon, ReplyIcon, ShareIcon, ShieldAlertIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
 
 export type MessageActions = {
@@ -924,7 +925,7 @@ export default function Message(props: {
         label: "Share",
         failed: "Could not copy the link",
         icon: () => <ShareIcon size={18} />,
-        onClick: () => copyAndSay(messageLink(props.actions.roomId, ev().event_id!), "Link copied"),
+        onClick: () => messageLink(props.actions.roomId, ev().event_id!).then((link) => copyAndSay(link, "Link copied")),
       });
     }
     if (props.actions.onMarkUnread && ev().event_id) {

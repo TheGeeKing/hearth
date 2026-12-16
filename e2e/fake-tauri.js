@@ -121,6 +121,8 @@
     typing_notice: () => undefined,
     send_message: () => undefined, edit_message: () => undefined, delete_message: () => undefined,
     toggle_reaction: () => undefined, send_sticker: () => undefined, send_gif: () => undefined,
+    room_link: ({ roomId }) => `https://matrix.to/#/${roomId}?via=matrix.org`,
+    message_link: ({ roomId, eventId }) => `https://matrix.to/#/${roomId}/${eventId}?via=matrix.org`,
     get_settings: () => state.settings,
     update_desktop_settings: ({ notifications, closeToTray }) => (state.settings = { ...state.settings, notifications, close_to_tray: closeToTray }),
     update_settings: ({ gifProvider, gifSendMode, gifRating }) => (state.settings = { ...state.settings, gif_provider: gifProvider, gif_send_mode: gifSendMode, gif_rating: gifRating }),

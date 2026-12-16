@@ -1,14 +1,7 @@
 import { showToast } from "./toast";
 
 // matrix.to links and the clipboard: what "Share" puts there.
-
-/** The server part of a room or user ID (`!abc:example.org` → `example.org`). */
-const serverOf = (id: string) => id.slice(id.indexOf(":") + 1);
-
-/** A link to one message, for people in the room. */
-export function messageLink(roomId: string, eventId: string) {
-  return `https://matrix.to/#/${encodeURIComponent(roomId)}/${encodeURIComponent(eventId)}?via=${encodeURIComponent(serverOf(roomId))}`;
-}
+// Links to rooms and messages come from the backend (`roomLink`, `messageLink`).
 
 /** A link to a user's profile. */
 export const profileLink = (userId: string) => `https://matrix.to/#/${encodeURIComponent(userId)}`;

@@ -544,6 +544,9 @@ export const declineInvite = (roomId: string) => invoke<void>("decline_invite", 
 export const inviteUser = (roomId: string, userId: string) =>
   invoke<void>("invite_user", { roomId, userId });
 export const leaveRoom = (roomId: string) => invoke<void>("leave_room", { roomId });
+/** matrix.to links to share, with the servers that know the room. */
+export const roomLink = (roomId: string) => invoke<string>("room_link", { roomId });
+export const messageLink = (roomId: string, eventId: string) => invoke<string>("message_link", { roomId, eventId });
 /** Accepts #alias:server, !id:server or a matrix.to link. Resolves to the room ID. */
 export const joinRoom = (target: string) => invoke<string>("join_room", { target });
 export const searchPublicRooms = (query: string, server: string | null, since: string | null) =>
