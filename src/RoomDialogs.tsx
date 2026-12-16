@@ -21,7 +21,8 @@ export default function RoomDialogs(props: {
   createEffect(
     () => openedDialog() !== null && !room(),
     (gone) => {
-      if (gone) closeDialog();
+      // Later: an effect can't write what it was run by.
+      if (gone) queueMicrotask(closeDialog);
     },
   );
   return (

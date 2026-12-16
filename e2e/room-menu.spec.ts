@@ -188,7 +188,7 @@ test.describe("leaving", () => {
     expect(await fake.calls(app, "leave_room")).toEqual([{ roomId: "!general:x" }]);
   });
 
-  test("the last of the list moves to the one above, even if the list changed first", async ({ app, problems }) => {
+  test("the last of the list moves to the one above, even if the list changed first", async ({ app }) => {
     await pickRoom(app, "photos");
     await fake.hold(app, "leave_room");
     await row(app, "photos").click({ button: "right" });
@@ -197,9 +197,6 @@ test.describe("leaving", () => {
     await updateRoom(app, "!photos:x", null);
     await fake.unhold(app, "leave_room");
     await expect(row(app, "general")).toHaveClass(/selected/);
-    // `RoomDialogs` closes a window whose room went away from an effect on that same window: known, and harmless.
-    const known = problems.findIndex((p) => p.includes("EFFECT_WRITES_OWN_SOURCE") && p.includes('"openedDialog"'));
-    if (known >= 0) problems.splice(known, 1);
   });
 
   test("with nothing left to show, the view is empty", async ({ app }) => {
