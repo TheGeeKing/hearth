@@ -63,8 +63,10 @@
   };
   const stickers = ["sun", "tomato"].map((n) => ({ shortcode: n, body: n, src: `st-${n}`, mime: "image/svg+xml", width: 128, height: 128 }));
   const state = {
-    settings: { gif_provider: "giphy", gif_send_mode: "upload", gif_rating: "g", has_giphy_key: true, has_klipy_key: false, notifications: true, close_to_tray: false },
+    settings: { gif_provider: "giphy", gif_send_mode: "upload", gif_rating: "g", has_giphy_key: true, has_klipy_key: false, notifications: true, close_to_tray: false, private_receipts: false },
     pins: [],
+    avatar: null,
+    ignored: ["@spam:bad.org", "@troll:bad.org"],
     notes: {},
     aliases: { main: "#general:matrix.org", local: ["#general:matrix.org"], other: [], server: "matrix.org", can_set_main: true },
   };
@@ -126,10 +128,20 @@
     get_settings: () => state.settings,
     update_desktop_settings: ({ notifications, closeToTray }) => (state.settings = { ...state.settings, notifications, close_to_tray: closeToTray }),
     update_settings: ({ gifProvider, gifSendMode, gifRating }) => (state.settings = { ...state.settings, gif_provider: gifProvider, gif_send_mode: gifSendMode, gif_rating: gifRating }),
+    // --- Own account and privacy ---
+    own_account: () => ({ can_change_name: true, can_change_avatar: true, can_change_password: true, provider_managed: false, management_url: null }),
+    set_own_name: ({ name }) => { people[me.user_id] = name.trim() || null; return people[me.user_id]; },
+    set_own_avatar: () => (state.avatar = '{"url":"mxc://x/me"}'),
+    remove_own_avatar: () => { state.avatar = null; },
+    change_password: () => undefined,
+    ignored_users: () => state.ignored,
+    stop_ignoring: ({ userId }) => (state.ignored = state.ignored.filter((u) => u !== userId)),
+    set_private_receipts: (args) => (state.settings = { ...state.settings, private_receipts: args.private }),
+    // --- end of own account and privacy ---
     get_muted_rooms: () => ({}), get_muted_users: () => [], get_user_notes: () => state.notes,
     set_user_note: ({ userId, alias, note }) => (state.notes = { ...state.notes, [userId]: { alias, note } }),
     set_room_mute: ({ roomId, until }) => (until == null ? {} : { [roomId]: until }),
-    get_user_profile: ({ userId }) => ({ user_id: userId, display_name: people[userId] ?? null, avatar: null }),
+    get_user_profile: ({ userId }) => ({ user_id: userId, display_name: people[userId] ?? null, avatar: userId === me.user_id ? state.avatar : null }),
     user_presence: () => ({}),
     member_names: ({ userIds }) => Object.fromEntries(userIds.filter((u) => people[u]).map((u) => [u, people[u]])),
     list_room_members: () => ({ members: Object.entries(people).map(([user_id, display_name]) => ({ user_id, display_name, avatar: null })), can_mention_room: true }),

@@ -640,6 +640,8 @@ export type Settings = {
   has_klipy_key: boolean;
   notifications: boolean;
   close_to_tray: boolean;
+  /** Read receipts go to the homeserver only. */
+  private_receipts: boolean;
 };
 
 export const getSettings = () => invoke<Settings>("get_settings");
@@ -650,6 +652,9 @@ export const updateSettings = (s: {
 }) => invoke<Settings>("update_settings", s);
 export const updateDesktopSettings = (s: { notifications: boolean; closeToTray: boolean }) =>
   invoke<Settings>("update_desktop_settings", s);
+/** Rejects when the homeserver doesn't support private receipts. */
+export const setPrivateReceipts = (enabled: boolean) =>
+  invoke<Settings>("set_private_receipts", { private: enabled });
 /** Muted rooms and spaces -> end of the mute (ms since the epoch). */
 export const getMutedRooms = () => invoke<Record<string, number>>("get_muted_rooms");
 /** People whose messages raise no desktop notification. */
@@ -799,6 +804,34 @@ export type LinkPreview = {
 /** Open Graph preview of `url`, fetched by the homeserver; null when it has none. */
 export const linkPreview = (url: string) =>
   invoke<LinkPreview | null>("link_preview", { url });
+
+// --- Own account (src-tauri/src/account.rs) ---
+
+/** What the homeserver lets us change about our account. */
+export type OwnAccount = {
+  can_change_name: boolean;
+  can_change_avatar: boolean;
+  can_change_password: boolean;
+  /** Signed in with OAuth: the password is managed on the provider's page. */
+  provider_managed: boolean;
+  management_url: string | null;
+};
+
+export const ownAccount = () => invoke<OwnAccount>("own_account");
+/** A blank name removes it. Resolves to the name as saved. */
+export const setOwnName = (name: string) => invoke<string | null>("set_own_name", { name });
+/** Resolves to the new picture, for `mediaUrl`. */
+export async function setOwnAvatar(file: File) {
+  const headers = { "x-mime": encodeURIComponent(file.type) };
+  return invoke<string>("set_own_avatar", new Uint8Array(await file.arrayBuffer()), { headers });
+}
+export const removeOwnAvatar = () => invoke<void>("remove_own_avatar");
+export const changePassword = (currentPassword: string, newPassword: string, signOutOthers: boolean) =>
+  invoke<void>("change_password", { currentPassword, newPassword, signOutOthers });
+/** User IDs of everyone this account ignores. */
+export const ignoredUsers = () => invoke<string[]>("ignored_users");
+/** Resolves to who is still ignored. */
+export const stopIgnoring = (userId: string) => invoke<string[]>("stop_ignoring", { userId });
 
 export type DeviceView = {
   device_id: string;

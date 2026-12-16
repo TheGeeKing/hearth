@@ -133,7 +133,7 @@ export default function SearchPanel(props: {
       </div>
       <div class="thread-scroll">
         <Show when={!enabled()}>
-          <p class="muted small pad">Search is turned off. Turn it on in Settings, under Rooms.</p>
+          <p class="muted small pad">Search is turned off. Turn it on in Settings, under Messages &amp; search.</p>
         </Show>
         <Show when={error()}>
           <p class="error small pad">{error()}</p>
