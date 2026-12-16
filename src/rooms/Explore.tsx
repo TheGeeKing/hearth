@@ -1,6 +1,7 @@
 import { createSignal, For, onSettled, Show } from "solid-js";
 import { joinRoom, knockRoom, searchPublicRooms, type PublicRoom } from "../lib/api";
-import { avatarColor, initials } from "../lib/format";
+import { RoomAvatar } from "../Avatar";
+import { plainRoom } from "../lib/spaces";
 import { takeText } from "../lib/prefill";
 import { Modal, useAction } from "../ui";
 
@@ -104,9 +105,10 @@ export function ExploreDialog(props: { onClose: () => void; onOpened: (roomId: s
         >
           {(room) => (
             <li class="directory-item">
-              <span class="avatar" style={{ background: avatarColor(room.room_id) }}>
-                {initials(room.name ?? room.alias ?? "?")}
-              </span>
+              <RoomAvatar
+                room={plainRoom({ room_id: room.room_id, name: room.name ?? room.alias ?? "", avatar: null, is_space: false })}
+                size={32}
+              />
               <div class="directory-text">
                 <strong>{room.name ?? room.alias ?? room.room_id}</strong>
                 <span class="muted small">

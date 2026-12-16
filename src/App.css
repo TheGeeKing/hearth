@@ -1126,17 +1126,6 @@ fieldset.settings-field legend { padding: 0; margin-bottom: 0.4rem; }
 .store-list h3 { font-size: 0.95em; margin: 0.9rem 0 0.4rem; }
 .store-card { border: 1px solid var(--border); border-radius: 10px; padding: 0.6rem 0.75rem; margin: 0 0 0.5rem; }
 .store-card-head { display: flex; align-items: flex-start; gap: 0.7rem; }
-.store-avatar {
-  flex: 0 0 2.6rem;
-  width: 2.6rem;
-  height: 2.6rem;
-  border-radius: 8px;
-  object-fit: cover;
-  display: grid;
-  place-items: center;
-  color: #fff;
-  font-weight: 600;
-}
 .store-card-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.1rem; }
 .store-card-text > * { overflow: hidden; text-overflow: ellipsis; }
 .store-topic { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
