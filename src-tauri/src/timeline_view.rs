@@ -257,6 +257,8 @@ pub enum TimelineItemView {
         edited: bool,
         /// "sending" | "failed" | "sent" for local echoes, null for remote events.
         send_state: Option<&'static str>,
+        /// Why it could not be sent, when `send_state` is "failed".
+        send_error: Option<String>,
         reactions: Vec<ReactionView>,
         in_reply_to: Option<ReplyView>,
         /// Set when this message is the root of a thread.
@@ -381,6 +383,10 @@ fn event_view(id: String, ev: &EventTimelineItem, own_user_id: &UserId) -> Timel
         EventSendState::SendingFailed { .. } => "failed",
         EventSendState::Sent { .. } => "sent",
     });
+    let send_error = match ev.send_state() {
+        Some(EventSendState::SendingFailed { error, .. }) => Some(error.to_string()),
+        _ => None,
+    };
     let item_ref = match ev.identifier() {
         TimelineEventItemId::EventId(event_id) => Some(event_id.to_string()),
         TimelineEventItemId::TransactionId(txn_id) => Some(txn_id.to_string()),
@@ -497,6 +503,7 @@ fn event_view(id: String, ev: &EventTimelineItem, own_user_id: &UserId) -> Timel
         content,
         edited,
         send_state,
+        send_error,
         reactions,
         in_reply_to,
         thread,

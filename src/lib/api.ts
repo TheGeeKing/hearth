@@ -154,6 +154,8 @@ export type TimelineItem =
       };
       edited: boolean;
       send_state: "sending" | "failed" | "sent" | null;
+      /** Why it could not be sent, when `send_state` is "failed". */
+      send_error: string | null;
       reactions: Reaction[];
       in_reply_to: ReplyPreview | null;
       /** Set when this message is the root of a thread. */
@@ -349,6 +351,10 @@ export const forwardMessage = (
   threadId: string | null,
   targetRoomId: string,
 ) => invoke<void>("forward_message", { roomId, eventId, threadId, targetRoomId });
+
+/** Try again to send a message marked as failed. It can't go out twice. */
+export const retrySend = (roomId: string, itemRef: string, threadId: string | null = null) =>
+  invoke<void>("retry_send", { roomId, itemRef, threadId });
 
 /** Report a message to the homeserver's administrators. */
 export const reportMessage = (roomId: string, eventId: string, reason: string | null = null) =>

@@ -882,7 +882,7 @@ pub async fn send_message(
 
 /// `item_ref` from the view: an event ID (`$...`), or a transaction ID for a
 /// local echo that hasn't been sent yet.
-fn item_id(item_ref: &str) -> CmdResult<TimelineEventItemId> {
+pub(crate) fn item_id(item_ref: &str) -> CmdResult<TimelineEventItemId> {
     if item_ref.starts_with('$') {
         Ok(TimelineEventItemId::EventId(
             EventId::parse(item_ref).map_err(err)?,

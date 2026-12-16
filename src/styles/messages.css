@@ -19,3 +19,6 @@
 .room-preview-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .room-preview-target { overflow-wrap: anywhere; user-select: text; color: var(--text); }
 .room-preview-topic { margin: 4px 0 0; max-height: 9em; overflow-y: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+
+.not-sent { color: var(--text-muted); }
+.not-sent .link { vertical-align: baseline; }

@@ -9,6 +9,7 @@ import {
   messageLink,
   saveMedia,
   retryDecryption,
+  retrySend,
   votePoll,
   type EventItem,
   type Media,
@@ -27,6 +28,7 @@ import { formatPoint, mapUrl } from "./lib/geo";
 import { highlightHtml, splitFences } from "./lib/code";
 import { frequentEmoji } from "./lib/emoji";
 import { UserAvatar } from "./Avatar";
+import { useAction } from "./ui";
 import { LinkPreviewCard } from "./LinkPreview";
 import { openContextMenu, type MenuItem } from "./ContextMenu";
 import { openUserMenu } from "./UserActions";
@@ -244,6 +246,39 @@ function RetryDecryption(props: { roomId: string }) {
       </Show>
       <Show when={state() === "error"}>
         <span class="error"> Could not try again.</span>
+      </Show>
+    </div>
+  );
+}
+
+/** Under a message that could not be sent: why, and what can be done about it. */
+function NotSent(props: { event: EventItem; actions: MessageActions }) {
+  const { busy, error, run } = useAction();
+  return (
+    <div class="not-sent small" role="status">
+      <span class="error" title={props.event.send_error ?? undefined}>
+        Not sent
+      </span>
+      {" · "}
+      <button
+        type="button"
+        class="link small"
+        disabled={busy()}
+        onClick={() =>
+          // Once retried, the message itself says how it goes.
+          run(() => retrySend(props.actions.roomId, props.event.item_ref!, props.actions.threadId ?? null))
+        }
+      >
+        {busy() ? "Retrying…" : "Retry"}
+      </button>
+      <Show when={props.actions.onDelete}>
+        {" · "}
+        <button type="button" class="link small" onClick={() => props.actions.onDelete?.(props.event)}>
+          Delete
+        </button>
+      </Show>
+      <Show when={error()}>
+        <span class="error"> Could not retry: {error()}</span>
       </Show>
     </div>
   );
@@ -1136,7 +1171,7 @@ export default function Message(props: {
                 </For>
               </Show>
               <Show when={ev().send_state === "failed"}>
-                <span class="error small">Not sent</span>
+                <NotSent event={ev()} actions={props.actions} />
               </Show>
               <Show when={kind() === "utd"}>
                 <RetryDecryption roomId={props.actions.roomId} />

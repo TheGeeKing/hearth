@@ -25,6 +25,7 @@ export function eventItem(over: { body?: string } & Partial<Omit<EventItem, "con
     },
     edited: false,
     send_state: "sent",
+    send_error: null,
     reactions: [],
     in_reply_to: null,
     thread: null,

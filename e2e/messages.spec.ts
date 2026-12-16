@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { test, expect, openApp, openRoom, fake, message, bodies, roomView } from "./fixtures";
+import { test, expect, openApp, openRoom, fake, message, bodies, roomView, threadPanel } from "./fixtures";
 
 const MAYA = ["@maya:matrix.org", "Maya"] as const;
 
@@ -18,6 +18,61 @@ const updateRoom = (page: Page, roomId: string, change: Record<string, unknown>)
   }, [roomId, change] as const);
 
 const CLUB = { room_id: "!club:hs.org", name: "Compost club", topic: "All about compost", avatar: null, members: 12, is_space: false, join_rule: "public", membership: null };
+
+test.describe("a message that could not be sent", () => {
+  const ALEX = ["@alex:matrix.org", "Alex"] as const;
+  const failed = message("t1", ...ALEX, "hello", { event_id: null, item_ref: "t1", send_state: "failed", send_error: "Too large" });
+
+  async function withFailed(page: Page) {
+    await openApp(page);
+    await fake.setTimeline(page, "!general:x", [failed]);
+    await openRoom(page, "Garden Club", "general");
+    await expect(page.getByText("Not sent")).toHaveAttribute("title", "Too large");
+  }
+
+  test("is sent again with Retry, once however much it is clicked", async ({ app }) => {
+    await withFailed(app);
+    await fake.hold(app, "retry_send");
+    await fake.answer(app, "retry_send", null);
+    await app.getByRole("button", { name: "Retry" }).dblclick();
+    await expect(app.getByRole("button", { name: "Retrying…" })).toBeDisabled();
+    await fake.unhold(app, "retry_send");
+    expect(await fake.calls(app, "retry_send")).toEqual([{ roomId: "!general:x", itemRef: "t1", threadId: null }]);
+    await fake.emit(app, "timeline", { room_id: "!general:x", diffs: [{ op: "set", index: 0, value: { ...failed, send_state: "sending" } }] });
+    await expect(app.getByText("Not sent")).toHaveCount(0);
+    // Never as a new message.
+    expect(await fake.calls(app, "send_message")).toEqual([]);
+  });
+
+  test("says why when the retry itself fails, and can be retried again", async ({ app }) => {
+    await withFailed(app);
+    await fake.fail(app, "retry_send", "This room is not open");
+    await app.getByRole("button", { name: "Retry" }).click();
+    await expect(app.getByText("Could not retry: This room is not open")).toBeVisible();
+    await expect(app.getByRole("button", { name: "Retry" })).toBeEnabled();
+  });
+
+  test("can be deleted", async ({ app }) => {
+    await withFailed(app);
+    await roomView(app).locator(".not-sent").getByRole("button", { name: "Delete" }).click();
+    const dialog = app.getByRole("dialog", { name: "Delete message?" });
+    await expect(dialog).toContainText("It was never sent");
+    await dialog.getByRole("button", { name: "Delete" }).click();
+    expect(await fake.calls(app, "delete_message")).toEqual([{ roomId: "!general:x", itemRef: "t1", threadId: null }]);
+  });
+
+  test("is retried in its thread", async ({ app }) => {
+    await openApp(app);
+    const root = message("$root", ...MAYA, "Root", { thread: { reply_count: 1, latest_sender: null, latest_body: null } });
+    await fake.setTimeline(app, "!general:x", [root]);
+    await fake.setThread(app, "$root", [root, failed]);
+    await fake.answer(app, "retry_send", null);
+    await openRoom(app, "Garden Club", "general");
+    await roomView(app).locator(".thread-chip").click();
+    await threadPanel(app).getByRole("button", { name: "Retry" }).click();
+    expect(await fake.calls(app, "retry_send")).toEqual([{ roomId: "!general:x", itemRef: "t1", threadId: "$root" }]);
+  });
+});
 
 test.describe("links to rooms and messages", () => {
   /** Open general with these messages in it. */

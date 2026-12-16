@@ -25,6 +25,7 @@ mod previews;
 mod profile;
 mod push_settings;
 mod receipts;
+mod retry;
 mod room_aliases;
 mod room_menu;
 mod room_names;
@@ -175,6 +176,7 @@ pub fn run() {
             rooms::mark_unread_from,
             rooms::edit_message,
             rooms::delete_message,
+            retry::retry_send,
             rooms::room_permissions,
             rooms::report_message,
             rooms::forward_message,
