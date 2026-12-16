@@ -2,7 +2,8 @@ import { createEffect, createMemo, createSignal, createStore, For, onCleanup, Sh
 import type { JSX } from "@solidjs/web";
 import { listen } from "@tauri-apps/api/event";
 import { RoomAvatar, UserAvatar } from "./Avatar";
-import RoomList, { isSpaceView, roomsInSpaces, spaceRoomIds, type View } from "./RoomList";
+import RoomList, { isSpaceView, type View } from "./RoomList";
+import { roomsInSpaces, spaceRoomIds } from "./lib/spaces";
 import { prefs, setPref, type RoomSort } from "./lib/prefs";
 import { isMutedNow, loadMutedUsers, loadMutes, mutedRoomIds, resetMutes } from "./lib/mute";
 import { clearMentionRequest } from "./lib/mentions";

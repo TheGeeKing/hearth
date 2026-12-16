@@ -1,9 +1,10 @@
-import { createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import type { RoomSummary } from "./lib/api";
 import { prefs, setPref } from "./lib/prefs";
 import { RoomAvatar } from "./Avatar";
 import { HashIcon } from "./icons";
 import { roomName } from "./lib/people";
+import { roomsInSpaces, spaceRoomIds } from "./lib/spaces";
 import { openRoomMenu } from "./RoomMenu";
 import PresenceDot from "./PresenceDot";
 
@@ -12,28 +13,61 @@ export type View = "home" | "rooms" | `!${string}`;
 
 export const isSpaceView = (view: View): view is `!${string}` => view.startsWith("!");
 
-/** IDs of the rooms in a space, including those of its sub-spaces. */
-export function spaceRoomIds(rooms: RoomSummary[], spaceId: string): Set<string> {
-  const byId = new Map(rooms.map((r) => [r.room_id, r]));
-  const found = new Set<string>();
-  const seen = new Set<string>();
-  const walk = (id: string) => {
-    if (seen.has(id)) return;
-    seen.add(id);
-    for (const child of byId.get(id)?.children ?? []) {
-      if (byId.get(child)?.is_space) walk(child);
-      else found.add(child);
+export type ListSection = { title: string; rooms: RoomSummary[] };
+
+const isUnread = (r: RoomSummary, muted: Set<string>) =>
+  !muted.has(r.room_id) && (r.unread_notifications > 0 || r.marked_unread);
+
+/** The rooms of one section, in the order chosen. Sorts `list` in place. */
+function sorted(list: RoomSummary[], muted: Set<string>): RoomSummary[] {
+  const recent = (a: RoomSummary, b: RoomSummary) => (b.last_activity ?? 0) - (a.last_activity ?? 0);
+  switch (prefs().roomSort) {
+    case "az":
+      return list.sort((a, b) => roomName(a).localeCompare(roomName(b), undefined, { sensitivity: "base" }));
+    case "custom": {
+      const order = prefs().roomOrder;
+      const rank = (r: RoomSummary) => {
+        const i = order.indexOf(r.room_id);
+        return i < 0 ? order.length : i;
+      };
+      // Not placed yet: after the placed ones, newest first.
+      return list.sort((a, b) => rank(a) - rank(b) || recent(a, b));
     }
-  };
-  walk(spaceId);
-  return found;
+    case "unread":
+      return list.sort((a, b) => Number(isUnread(b, muted)) - Number(isUnread(a, muted)) || recent(a, b));
+    default:
+      return list.sort(recent);
+  }
 }
 
-/** IDs of every room listed by some joined space. */
-export function roomsInSpaces(rooms: RoomSummary[]): Set<string> {
-  const ids = new Set<string>();
-  for (const space of rooms) if (space.is_space) space.children.forEach((c) => ids.add(c));
-  return ids;
+/** What the sidebar lists for a view, top to bottom. Sections with no room are left out. */
+export function listSections(rooms: RoomSummary[], view: View, muted: Set<string>): ListSection[] {
+  const space = isSpaceView(view) ? spaceRoomIds(rooms, view) : null;
+  const inSpaces = roomsInSpaces(rooms);
+  const invites = rooms.filter((r) => r.is_invite && (!space || space.has(r.room_id)));
+  const visible = rooms.filter((r) => {
+    if (r.is_invite) return false;
+    if (space) return space.has(r.room_id);
+    if (r.is_space) return false;
+    if (view === "home") return r.is_dm;
+    // In the Rooms view, optionally leave out rooms that live in a space.
+    return !r.is_dm && !(prefs().hideSpaceRooms && inSpaces.has(r.room_id));
+  });
+  // Rooms with no tag stay in their usual section.
+  const plain = visible.filter((r) => !r.favourite && !r.low_priority && !r.is_knocked && !r.is_space);
+  const requests = { title: "Requests sent", rooms: visible.filter((r) => r.is_knocked) };
+  const favourites = { title: "Favourites", rooms: visible.filter((r) => r.favourite) };
+  const lowPriority = { title: "Low priority", rooms: visible.filter((r) => r.low_priority) };
+  const sections = space
+    ? [requests, favourites, { title: "Invites", rooms: invites }, { title: "Rooms", rooms: plain }, lowPriority]
+    : [
+        { title: "Invites", rooms: invites },
+        requests,
+        favourites,
+        { title: view === "home" ? "Direct messages" : "Text rooms", rooms: plain },
+        lowPriority,
+      ];
+  return sections.filter((s) => s.rooms.length > 0).map((s) => ({ ...s, rooms: sorted(s.rooms, muted) }));
 }
 
 type Props = {
@@ -87,34 +121,11 @@ function startRoomDrag(e: PointerEvent, id: string, section: string, ids: () => 
   window.addEventListener("pointercancel", up);
 }
 
-function Section(props: Props & { title: string; filter: (r: RoomSummary) => boolean }) {
-  const unreadNow = (r: RoomSummary) =>
-    !props.muted.has(r.room_id) && (r.unread_notifications > 0 || r.marked_unread);
-  const rooms = () => {
-    const list = props.rooms.filter(props.filter);
-    const recent = (a: RoomSummary, b: RoomSummary) => (b.last_activity ?? 0) - (a.last_activity ?? 0);
-    switch (prefs().roomSort) {
-      case "az":
-        return list.sort((a, b) => roomName(a).localeCompare(roomName(b), undefined, { sensitivity: "base" }));
-      case "custom": {
-        const order = prefs().roomOrder;
-        const rank = (r: RoomSummary) => {
-          const i = order.indexOf(r.room_id);
-          return i < 0 ? order.length : i;
-        };
-        // Not placed yet: after the placed ones, newest first.
-        return list.sort((a, b) => rank(a) - rank(b) || recent(a, b));
-      }
-      case "unread":
-        return list.sort((a, b) => Number(unreadNow(b)) - Number(unreadNow(a)) || recent(a, b));
-      default:
-        return list.sort(recent);
-    }
-  };
+function Section(props: Props & { title: string; shown: RoomSummary[] }) {
   return (
-    <Show when={rooms().length > 0}>
+    <>
       <h3 class="room-section">{props.title}</h3>
-      <For each={rooms()}>
+      <For each={props.shown}>
         {(room, index) => {
           const muted = () => props.muted.has(room.room_id);
           const unread = () => (muted() ? 0 : room.unread_notifications || (room.marked_unread ? 1 : 0));
@@ -130,12 +141,12 @@ function Section(props: Props & { title: string; filter: (r: RoomSummary) => boo
                 "drop-before": roomDrag()?.section === props.title && roomDrag()?.over === index(),
                 "drop-after":
                   roomDrag()?.section === props.title &&
-                  roomDrag()?.over === rooms().length &&
-                  index() === rooms().length - 1,
+                  roomDrag()?.over === props.shown.length &&
+                  index() === props.shown.length - 1,
               }]}
               data-room-id={room.room_id}
               data-section={props.title}
-              onPointerDown={(e) => startRoomDrag(e, room.room_id, props.title, () => rooms().map((r) => r.room_id))}
+              onPointerDown={(e) => startRoomDrag(e, room.room_id, props.title, () => props.shown.map((r) => r.room_id))}
               onDragStart={(e) => e.preventDefault()}
               onClick={() => !justDragged && props.onSelect(room.room_id)}
               onContextMenu={(e) => {
@@ -171,59 +182,24 @@ function Section(props: Props & { title: string; filter: (r: RoomSummary) => boo
           );
         }}
       </For>
-    </Show>
+    </>
   );
 }
 
 export default function RoomList(props: Props) {
-  const inSpace = () => (isSpaceView(props.view) ? spaceRoomIds(props.rooms, props.view) : null);
-  /** In the Rooms view, optionally leave out rooms that live in a space. */
-  const groupRoom = (r: RoomSummary, inSpaces: Set<string>) =>
-    !r.is_invite && !r.is_space && !r.is_dm && !(prefs().hideSpaceRooms && inSpaces.has(r.room_id));
-  const visible = () => {
-    const space = inSpace();
-    const inSpaces = roomsInSpaces(props.rooms);
-    return props.rooms.filter((r) =>
-      space
-        ? space.has(r.room_id)
-        : props.view === "rooms"
-          ? r.is_invite || groupRoom(r, inSpaces)
-          : !r.is_space && (r.is_invite || r.is_dm),
-    );
-  };
-  /** Rooms with no tag, which stay in their usual section. */
-  const plain = (r: RoomSummary) => !r.favourite && !r.low_priority && !r.is_knocked;
-  const inView = (r: RoomSummary) => !r.is_invite && visible().some((v) => v.room_id === r.room_id);
+  const sections = createMemo(() => listSections(props.rooms, props.view, props.muted));
   return (
     <nav class="room-list">
-      <Show when={!isSpaceView(props.view)}>
-        <Section {...props} title="Invites" filter={(r) => r.is_invite} />
-      </Show>
-      <Section {...props} title="Requests sent" filter={(r) => r.is_knocked && inView(r)} />
-      <Section {...props} title="Favourites" filter={(r) => r.favourite && inView(r)} />
-      <Show when={props.view === "home"}>
-        <Section {...props} title="Direct messages" filter={(r) => !r.is_invite && !r.is_space && r.is_dm && plain(r)} />
-      </Show>
-      <Show when={inSpace()}>
-        {(space) => (
-          <>
-            <Section {...props} title="Invites" filter={(r) => r.is_invite && space().has(r.room_id)} />
-            <Section {...props} title="Rooms" filter={(r) => !r.is_invite && !r.is_space && space().has(r.room_id) && plain(r)} />
-          </>
+      {/* By title: a section keeps its rows while what is in it changes. */}
+      <For each={sections().map((s) => s.title)}>
+        {(title) => (
+          <Section {...props} title={title} shown={sections().find((s) => s.title === title)?.rooms ?? []} />
         )}
-      </Show>
-      <Show when={props.view === "rooms"}>
-        <Section
-          {...props}
-          title="Text rooms"
-          filter={(r) => groupRoom(r, roomsInSpaces(props.rooms)) && plain(r)}
-        />
-      </Show>
-      <Section {...props} title="Low priority" filter={(r) => r.low_priority && inView(r)} />
+      </For>
       <Show when={props.rooms.length === 0}>
         <p class="muted pad">Loading rooms…</p>
       </Show>
-      <Show when={props.rooms.length > 0 && visible().length === 0}>
+      <Show when={props.rooms.length > 0 && sections().length === 0}>
         <p class="muted pad small">
           {props.view === "home"
             ? "No direct messages yet."
