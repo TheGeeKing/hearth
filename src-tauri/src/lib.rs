@@ -17,6 +17,7 @@ mod media;
 mod membership;
 mod notifications;
 mod pack_store;
+mod people;
 mod polls;
 mod presence;
 mod previews;
@@ -201,6 +202,11 @@ pub fn run() {
             membership::accept_invite,
             membership::decline_invite,
             membership::invite_user,
+            // --- People picker ---
+            people::search_people,
+            people::known_people,
+            people::invite_candidates,
+            people::invite_users,
             links::room_link,
             links::message_link,
             membership::leave_room,
