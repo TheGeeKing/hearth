@@ -139,6 +139,18 @@ test.describe("room settings", () => {
     expect((await fake.calls(app, "add_room_alias"))[0]).toMatchObject({ roomId: "!general:x", name: "garden" });
   });
 
+  test("an address only lets people join where the room's access does", async ({ app }) => {
+    await openApp(app);
+    const dlg = await openSettings(app);
+    // The room is for invited people.
+    await expect(dlg.getByText("An address alone does not let people join: they also need an invitation.")).toBeVisible();
+    await expect(dlg.getByText(/People can join this room with an address/)).toHaveCount(0);
+    await fake.answer(app, "room_access", { join: { rule: "public", other_name: null, spaces: [], other_conditions: 0, seen: "public", options: ["invite", "public"] }, history: "shared", encryption: "off", can_edit_join_rule: true, can_edit_history: true, can_encrypt: true });
+    await app.keyboard.press("Escape");
+    const again = await openSettings(app);
+    await expect(again.getByText("People can join this room with an address.")).toBeVisible();
+  });
+
   test("an address the server refuses shows the reason", async ({ app }) => {
     await openApp(app);
     const dlg = await openSettings(app);

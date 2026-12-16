@@ -135,7 +135,7 @@ export default function General(props: { s: RoomSettingsState }) {
         </Show>
       </Async>
       <Show when={!props.s.isDm()}>
-        <RoomAliasesSection roomId={props.s.id} noun={props.s.noun()} />
+        <RoomAliasesSection roomId={props.s.id} noun={props.s.noun()} rule={() => props.s.access().join.rule} />
         <Listing s={props.s} />
       </Show>
       <Section title={leaveLabel()}>
