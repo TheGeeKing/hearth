@@ -334,6 +334,15 @@ export default function Timeline(props: {
     }, TRIM_DELAY_MS);
   }
 
+  // An open thread holds the history back: once it is closed, the history may go.
+  createEffect(
+    threadId,
+    (id) => {
+      if (id === null) untrack(scheduleTrim);
+    },
+    { defer: true },
+  );
+
   function cancelTrim() {
     clearTimeout(trimTimer);
     trimTimer = undefined;

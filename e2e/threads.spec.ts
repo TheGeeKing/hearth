@@ -372,10 +372,8 @@ test.describe("threads and the rest of the room", () => {
     await app.clock.runFor(10_000);
     await fake.arriveInThread(app, "$seeds", message("$s4", ...MAYA, "Fennel"));
     await expect(bodies(threadPanel(app))).toHaveText([...SEEDS, "Fennel"]);
-    // Once the thread is closed the history may go.
+    // Once the thread is closed the history may go, with nothing new arriving.
     await closeThread(app);
-    await fake.arrive(app, "!general:x", message("$more", ...MAYA, "one more"));
-    await expect(roomView(app).getByText("one more")).toBeVisible();
     await app.clock.runFor(10_000);
     await expect.poll(() => fake.calls(app, "open_room")).toHaveLength(2);
   });
