@@ -77,6 +77,10 @@ Gives the parallel packages what they share. No visible feature except P5.
    - `set_user_ignored` in `membership.rs` must edit the list fetched from the server,
      like `stop_ignoring` in `account.rs`: share that code and its lock. *Test:* a person
      ignored on another device is still there afterwards.
+   - Messages still unsent when the app closed never go out: after sign-in and after each
+     account switch, once the sync runs, call
+     `client.send_queue().respawn_tasks_for_rooms_with_unsent_requests()`, where the client
+     is started (also in `background.rs`). *Test:* Rust, with the SDK's mock server.
    - `FormattedBody` in `Message.tsx`: read `userName` in the compute part of the effect,
      not in the apply part (Solid warns `STRICT_READ_UNTRACKED`). *Test:* e2e with a
      formatted message holding a mention, which fails today.
@@ -194,6 +198,12 @@ order equals what is drawn.
    room · New space · Existing rooms, only when `info.can_edit_space` (new field of
    `room_menu_info`: may send `m.space.child`).
 
+### 6.6 A room we are removed from
+
+While it is open, it shows "Opening room…" for ever (`test.fixme` in
+`e2e/navigation.spec.ts`). Show "You are no longer in this room", with the name it had, and
+a button back to the list. Enable the test.
+
 *Browser tests:* join from the home; create in a space sends the space and access; fold a
 sub-space, reload, still folded; leave with each of the three choices; accept a space
 invitation lands on its home; the space menu's exact entries with and without rights.
@@ -295,7 +305,7 @@ admin; cancel an invitation; asking before giving admin.
    characters; with a window open (`openLayers() > 0`) only `Ctrl+K` and `Ctrl+/` act, and
    only to close their own window. Compare `e.key`, not `e.code`.
 4. Escape marks the open room as read only when nothing is open (`openLayers() === 0`), no
-   menu took it, and the focus is not in a box with text or in a reply or edit.
+   menu took it, no old messages cover the room, and the focus is not in a box with text or in a reply or edit.
 
 ### 8.3 List filter (`src/ListFilter.tsx`, `lib/listFilter.ts`)
 
@@ -394,6 +404,9 @@ steps in the report.
    menu, each window, every settings page and room settings tab, members, search, pins,
    threads, space home, switcher, shortcuts.
 2. The same with the keyboard only: everything reachable, focus visible, focus returned.
+   Known gap: the bar of a message ("⋯", reactions) can't be reached for follow-up messages
+   of a group. Make each message focusable with one tab stop for the list (↑ ↓ to move, the
+   menu key opens its menu).
 3. Search for leftovers: avatar markup by hand (`Explore.tsx`, `PackStore.tsx`,
    `ProfileCard.tsx` still use `avatarColor`), unused exports, commands and styles, failures
    that only reach `console.warn` after a click.
