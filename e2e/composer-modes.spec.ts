@@ -248,6 +248,20 @@ test.describe("sending", () => {
     await expect(context(app)).toHaveCount(0);
   });
 
+  test("text added while a file uploads is kept; only the caption goes", async ({ app }) => {
+    await app.locator('input[type="file"]').setInputFiles(FILE);
+    await expect(app.locator(".staged")).toHaveCount(1);
+    await box(app).fill("the plan");
+    await fake.answer(app, "send_file_bytes", undefined);
+    await fake.hold(app, "send_file_bytes");
+    await box(app).press("Enter");
+    await fake.waiting(app, "send_file_bytes");
+    await box(app).pressSequentially(" and more");
+    await fake.unhold(app, "send_file_bytes");
+    await expect(app.locator(".staged")).toHaveCount(0);
+    await expect(box(app)).toHaveValue("and more");
+  });
+
   test("files in the tray do not follow to another room", async ({ app }) => {
     await app.locator('input[type="file"]').setInputFiles(FILE);
     await expect(app.locator(".staged")).toHaveCount(1);
