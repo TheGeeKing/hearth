@@ -5,6 +5,7 @@ import { describeAgo, presenceOf, watchPresence } from "./lib/presence";
 import { closeProfile, localpart, notes, saveUserNote, type ProfileTarget } from "./lib/people";
 import { clickOutside, useAction, useEscape } from "./ui";
 import { UserAvatar } from "./Avatar";
+import { InlineMenu } from "./ContextMenu";
 import { userMenuItems } from "./UserActions";
 
 const CARD_WIDTH = 300;
@@ -160,27 +161,13 @@ export default function ProfileCard(props: {
             </label>
           </Show>
 
-          <div class="profile-actions context-menu">
-            <For
-              each={userMenuItems({ userId: userId(), roomId: roomId(), name: displayName() }, perms() ?? null).filter(
-                // Nothing left to verify.
-                (item) => !(profile()?.verified && item !== "separator" && "label" in item && item.label === "Verify"),
-              )}
-            >
-              {(item) =>
-                item === "separator" ? (
-                  <div class="context-menu-separator" role="separator" />
-                ) : "heading" in item ? (
-                  <div class="context-menu-title">{item.heading}</div>
-                ) : (
-                  <button class={["context-menu-item", { danger: item.danger }]} onClick={item.onClick}>
-                    <span class="context-menu-icon">{item.icon?.()}</span>
-                    {item.label}
-                  </button>
-                )
-              }
-            </For>
-          </div>
+          <InlineMenu
+            class="profile-actions"
+            items={userMenuItems({ userId: userId(), roomId: roomId(), name: displayName() }, perms() ?? null).filter(
+              // Nothing left to verify.
+              (item) => !(profile()?.verified && item !== "separator" && "label" in item && item.label === "Verify"),
+            )}
+          />
         </div>
         </Loading>
       </div>

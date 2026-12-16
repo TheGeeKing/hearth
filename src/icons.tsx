@@ -27,6 +27,26 @@ export const ArrowDownIcon = (p: P) => (
     <path d="M12 5v14M6 13l6 6 6-6" />
   </Icon>
 );
+export const ChevronRightIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="m9 18 6-6-6-6" />
+  </Icon>
+);
+export const CheckIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="M20 6 9 17l-5-5" />
+  </Icon>
+);
+export const StarIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8-6.2-3.2L5.8 21 7 14.2 2 9.3l6.9-1z" />
+  </Icon>
+);
+export const BellIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a2 2 0 0 0 3.4 0" />
+  </Icon>
+);
 export const SearchIcon = (p: P) => (
   <Icon size={p.size}>
     <circle cx="11" cy="11" r="7" />

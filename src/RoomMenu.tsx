@@ -1,45 +1,10 @@
-// Right-click menu of a room or space: mute its notifications.
-import { createSignal, Errored, For, Loading, onSettled, Show } from "solid-js";
-import { Portal } from "@solidjs/web";
-import {
-  roomPushMode,
-  setRoomPushMode,
-  setRoomTag,
-  setRoomUnread,
-  type PushMode,
-  type RoomSummary,
-} from "./lib/api";
+// What can be done with a room or a space of the list, as menu entries.
+import { roomPushMode, setRoomPushMode, setRoomTag, setRoomUnread, type PushMode, type RoomSummary } from "./lib/api";
 import { describeMute, isMutedNow, MUTE_CHOICES, muteEnd, muteRoom, unmuteRoom } from "./lib/mute";
-
-type Open = {
-  roomId: string;
-  name: string;
-  room?: RoomSummary;
-  onSettings?: () => void;
-  x: number;
-  y: number;
-};
-
-const [open, setOpen] = createSignal<Open | null>(null);
-const [muteOpen, setMuteOpen] = createSignal(false);
-
-/**
- * `onContextMenu` handler for a room or space button. Pass the room itself
- * (not a space) to offer "Mark as read" when it has unread messages, and
- * `onSettings` to offer its settings.
- */
-export function roomMenuHandler(
-  roomId: string,
-  name: string,
-  room?: RoomSummary,
-  onSettings?: () => void,
-) {
-  return (e: MouseEvent) => {
-    e.preventDefault();
-    setMuteOpen(false);
-    setOpen({ roomId, name, room, onSettings, x: e.clientX, y: e.clientY });
-  };
-}
+import { openDialog } from "./lib/dialogs";
+import { roomName } from "./lib/people";
+import { openContextMenu, type MenuItem } from "./ContextMenu";
+import { ArrowDownIcon, BellIcon, BellOffIcon, CheckIcon, GearIcon, StarIcon } from "./icons";
 
 const PUSH_CHOICES: { mode: PushMode; label: string }[] = [
   { mode: "all", label: "Every message" },
@@ -48,192 +13,94 @@ const PUSH_CHOICES: { mode: PushMode; label: string }[] = [
 ];
 
 /** What the account's push rules do for one room, changeable here. */
-function RoomPushChoices(props: { roomId: string; onDone: () => void }) {
-  const [mode, setMode] = createSignal(() => roomPushMode(props.roomId));
-  const choose = (next: PushMode | null) =>
-    setRoomPushMode(props.roomId, next)
-      .then((m) => setMode(m))
-      .catch((e) => console.warn("could not change the notification mode", e))
-      .finally(props.onDone);
-  const label = (m: PushMode) => PUSH_CHOICES.find((c) => c.mode === m)?.label ?? m;
-  // Without the account's rules there is nothing to choose: the section stays out.
-  return (
-    <Errored fallback={null}>
-    <Loading>
-    <Show when={mode()}>
-      {(m) => (
-        <>
-          <div class="context-menu-title">Notify me about</div>
-          <button role="menuitem" onClick={() => choose(null)}>
-            {m().custom === null ? "✓ " : ""}Account default ({label(m().effective).toLowerCase()})
-          </button>
-          <For each={PUSH_CHOICES}>
-            {(c) => (
-              <button role="menuitem" onClick={() => choose(c.mode)}>
-                {m().custom === c.mode ? "✓ " : ""}
-                {c.label}
-              </button>
-            )}
-          </For>
-          <div class="context-menu-separator" role="separator" />
-        </>
-      )}
-    </Show>
-    </Loading>
-    </Errored>
-  );
-}
-
-/** Mount once: draws the menu opened by `roomMenuHandler`. */
-export default function RoomMenu() {
-  let menu: HTMLDivElement | undefined;
-  const close = () => setOpen(null);
-
-  onSettled(() => {
-    const onDown = (e: Event) => {
-      if (!menu?.contains(e.target as Node)) close();
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || !open()) return;
-      e.preventDefault(); // not for the window behind the menu
-      close();
-    };
-    // Capture, so a right-click on another room closes this menu first.
-    document.addEventListener("pointerdown", onDown, true);
-    document.addEventListener("keydown", onKey);
-    window.addEventListener("blur", close);
-    window.addEventListener("resize", close);
-    return () => {
-      document.removeEventListener("pointerdown", onDown, true);
-      document.removeEventListener("keydown", onKey);
-      window.removeEventListener("blur", close);
-      window.removeEventListener("resize", close);
-    };
+async function pushChoices(roomId: string): Promise<MenuItem[]> {
+  const { custom, effective } = await roomPushMode(roomId);
+  const choice = (label: string, mode: PushMode | null): MenuItem => ({
+    label,
+    checked: custom === mode,
+    failed: "Could not change the notifications",
+    onClick: () => setRoomPushMode(roomId, mode),
   });
-
-  /** Keep the menu inside the window once it is measured. */
-  const place = (el: HTMLDivElement) => {
-    menu = el;
-    const o = open();
-    if (!o) return;
-    // `ref` runs before the items are inserted: measure once they are in.
-    const fit = () => {
-      el.style.left = `${Math.max(4, Math.min(o.x, window.innerWidth - el.offsetWidth - 4))}px`;
-      el.style.top = `${Math.max(4, Math.min(o.y, window.innerHeight - el.offsetHeight - 4))}px`;
-    };
-    fit();
-    queueMicrotask(fit);
-  };
-
-  return (
-    <Show when={open()}>
-      {(o) => (
-        <Portal>
-          <div class="context-menu" role="menu" ref={place}>
-            <Show when={o().room?.marked_unread || (o().room?.unread_notifications ?? 0) > 0}>
-              <button
-                role="menuitem"
-                onClick={() => {
-                  setRoomUnread(o().roomId, false).catch((e) =>
-                    console.warn("could not mark the room as read", e),
-                  );
-                  close();
-                }}
-              >
-                Mark as read
-              </button>
-              <div class="context-menu-separator" role="separator" />
-            </Show>
-            <Show when={o().room && !o().room!.is_space}>
-              <button
-                role="menuitem"
-                onClick={() => {
-                  const room = o().room!;
-                  setRoomTag(o().roomId, room.favourite ? null : "favourite").catch((e) =>
-                    console.warn("could not change the tag", e),
-                  );
-                  close();
-                }}
-              >
-                {o().room!.favourite ? "Remove from favourites" : "Add to favourites"}
-              </button>
-              <button
-                role="menuitem"
-                onClick={() => {
-                  const room = o().room!;
-                  setRoomTag(o().roomId, room.low_priority ? null : "low_priority").catch((e) =>
-                    console.warn("could not change the tag", e),
-                  );
-                  close();
-                }}
-              >
-                {o().room!.low_priority ? "Remove from low priority" : "Move to low priority"}
-              </button>
-              <div class="context-menu-separator" role="separator" />
-              <RoomPushChoices roomId={o().roomId} onDone={close} />
-            </Show>
-            <Show when={o().onSettings}>
-              <button
-                role="menuitem"
-                onClick={() => {
-                  o().onSettings!();
-                  close();
-                }}
-              >
-                {o().room?.is_space || !o().room ? "Space settings" : "Room settings"}
-              </button>
-              <div class="context-menu-separator" role="separator" />
-            </Show>
-            <Show
-              when={isMutedNow(o().roomId)}
-              fallback={
-                <>
-                  <button
-                    role="menuitem"
-                    aria-haspopup="menu"
-                    aria-expanded={muteOpen() ? "true" : "false"}
-                    class="context-menu-submenu-toggle"
-                    onClick={() => setMuteOpen(!muteOpen())}
-                  >
-                    <span>Mute {o().name}</span>
-                    <span aria-hidden="true">{muteOpen() ? "⌄" : "›"}</span>
-                  </button>
-                  <Show when={muteOpen()}>
-                    <div class="context-menu-submenu" role="menu">
-                      <For each={MUTE_CHOICES}>
-                        {(choice) => (
-                          <button
-                            role="menuitem"
-                            onClick={() => {
-                              muteRoom(o().roomId, choice.ms);
-                              close();
-                            }}
-                          >
-                            {choice.label}
-                          </button>
-                        )}
-                      </For>
-                    </div>
-                  </Show>
-                </>
-              }
-            >
-              <div class="context-menu-title">
-                Muted {describeMute(muteEnd(o().roomId) ?? 0)}
-              </div>
-              <button
-                role="menuitem"
-                onClick={() => {
-                  unmuteRoom(o().roomId);
-                  close();
-                }}
-              >
-                Unmute
-              </button>
-            </Show>
-          </div>
-        </Portal>
-      )}
-    </Show>
-  );
+  const now = PUSH_CHOICES.find((c) => c.mode === effective)?.label ?? effective;
+  return [
+    choice(`Account default (${now.toLowerCase()})`, null),
+    ...PUSH_CHOICES.map(({ label, mode }) => choice(label, mode)),
+  ];
 }
+
+/** Mute on this device, for a while or for good. */
+function muteItems(room: RoomSummary): MenuItem[] {
+  const id = room.room_id;
+  if (isMutedNow(id)) {
+    return [
+      { heading: `Muted ${describeMute(muteEnd(id) ?? 0)}` },
+      {
+        label: "Unmute",
+        icon: () => <BellIcon size={18} />,
+        failed: "Could not unmute",
+        onClick: () => unmuteRoom(id),
+      },
+    ];
+  }
+  return [
+    {
+      label: `Mute ${roomName(room)}`,
+      icon: () => <BellOffIcon size={18} />,
+      items: MUTE_CHOICES.map(({ label, ms }) => ({
+        label,
+        failed: "Could not mute",
+        onClick: () => muteRoom(id, ms),
+      })),
+    },
+  ];
+}
+
+/** The entries for a room, a DM or a space. */
+export function roomMenuItems(room: RoomSummary): MenuItem[] {
+  const id = room.room_id;
+  if (room.is_space) {
+    return [
+      {
+        label: "Space settings",
+        icon: () => <GearIcon size={18} />,
+        onClick: () => openDialog({ kind: "settings", roomId: id }),
+      },
+      "separator",
+      ...muteItems(room),
+    ];
+  }
+  const items: MenuItem[] = [];
+  if (room.marked_unread || room.unread_notifications > 0) {
+    items.push(
+      {
+        label: "Mark as read",
+        icon: () => <CheckIcon size={18} />,
+        failed: "Could not mark the room as read",
+        onClick: () => setRoomUnread(id, false),
+      },
+      "separator",
+    );
+  }
+  const { favourite, low_priority } = room;
+  items.push(
+    {
+      label: favourite ? "Remove from favourites" : "Add to favourites",
+      icon: () => <StarIcon size={18} />,
+      failed: "Could not change the favourites",
+      onClick: () => setRoomTag(id, favourite ? null : "favourite"),
+    },
+    {
+      label: low_priority ? "Remove from low priority" : "Move to low priority",
+      icon: () => <ArrowDownIcon size={18} />,
+      failed: "Could not change the priority",
+      onClick: () => setRoomTag(id, low_priority ? null : "low_priority"),
+    },
+    "separator",
+    { label: "Notify me about", icon: () => <BellIcon size={18} />, load: () => pushChoices(id) },
+    ...muteItems(room),
+  );
+  return items;
+}
+
+/** For `onContextMenu` on a room or a space. */
+export const openRoomMenu = (e: MouseEvent, room: RoomSummary) => openContextMenu(e, roomMenuItems(room));

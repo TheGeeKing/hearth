@@ -3,11 +3,11 @@
 // same list shows on the profile card and in the right-click menu on a name.
 import { createSignal, Show, untrack } from "solid-js";
 import { banUser, kickUser, setUserIgnored, setUserRank, startDm, userPermissions, verifyUser, type UserPermissions } from "./lib/api";
-import { copyText, profileLink } from "./lib/share";
+import { copyAndSay, profileLink } from "./lib/share";
 import { requestMention } from "./lib/mentions";
 import { isUserMuted, muteUser } from "./lib/mute";
 import { closeProfile, localpart, notes } from "./lib/people";
-import { openContextMenuAt, type MenuItem } from "./ContextMenu";
+import { menuPoint, openContextMenuAt, type MenuItem } from "./ContextMenu";
 import { BanIcon, BellOffIcon, CopyAtIcon, DoorIcon, EyeOffIcon, MessageIcon, ShareIcon, ShieldIcon } from "./icons";
 import { Modal, useAction } from "./ui";
 
@@ -63,15 +63,12 @@ export function userMenuItems(
     items.push({
       label: "Send message",
       icon: () => <MessageIcon size={18} />,
+      failed: "Could not open the conversation",
       onClick: async () => {
         after();
-        try {
-          const dm = await startDm(userId);
-          closeProfile();
-          config.onOpenRoom(dm);
-        } catch {
-          /* the profile card shows DM errors; here there is nowhere to show one */
-        }
+        const dm = await startDm(userId);
+        closeProfile();
+        config.onOpenRoom(dm);
       },
     });
   }
@@ -88,10 +85,11 @@ export function userMenuItems(
   }
   items.push({
     label: "Share profile",
+    failed: "Could not copy the link",
     icon: () => <ShareIcon size={18} />,
     onClick: () => {
-      copyText(profileLink(userId)).catch(() => {});
       after();
+      return copyAndSay(profileLink(userId), "Profile link copied");
     },
   });
   if (roomId && !isMe) {
@@ -113,10 +111,11 @@ export function userMenuItems(
       label: silenced ? "Unmute in room" : "Mute in room",
       icon: () => <EyeOffIcon size={18} />,
       danger: !silenced,
+      failed: "Could not change the rank",
       onClick: () => {
-        setUserRank(roomId, userId, silenced ? 0 : -1).catch((e) => console.warn("could not change the rank", e));
         closeProfile();
         after();
+        return setUserRank(roomId, userId, silenced ? 0 : -1);
       },
     });
   }
@@ -125,9 +124,10 @@ export function userMenuItems(
       label: isUserMuted(userId) ? "Unmute notifications" : "Mute notifications",
       icon: () => <BellOffIcon size={18} />,
       danger: !isUserMuted(userId),
+      failed: "Could not change the notifications",
       onClick: () => {
-        muteUser(userId, !isUserMuted(userId));
         after();
+        return muteUser(userId, !isUserMuted(userId));
       },
     });
   }
@@ -161,11 +161,11 @@ export function userMenuItems(
 /** Right-click on a name or avatar. */
 export function openUserMenu(e: MouseEvent, subject: Subject) {
   e.preventDefault();
-  const { clientX: x, clientY: y } = e;
+  const { x, y, keyboard } = menuPoint(e);
   const perms = subject.roomId
     ? userPermissions(subject.roomId, subject.userId).catch(() => null)
     : Promise.resolve(null);
-  perms.then((p) => openContextMenuAt(x, y, userMenuItems(subject, p)));
+  perms.then((p) => openContextMenuAt(x, y, userMenuItems(subject, p), { keyboard }));
 }
 
 const COPY = {

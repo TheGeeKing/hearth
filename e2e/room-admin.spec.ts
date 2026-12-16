@@ -119,8 +119,8 @@ test.describe("context menus", () => {
     await app.locator(".room-item", { hasText: "general" }).first().click({ button: "right" });
     const menu = app.getByRole("menu");
     await expect(menu.getByRole("menuitem", { name: "Add to favourites" })).toBeVisible();
-    await expect(menu.getByText("Notify me about")).toBeVisible();
-    await expect(menu.getByRole("menuitem", { name: /Account default \(every message\)/ })).toBeVisible();
+    await menu.getByRole("menuitem", { name: "Notify me about" }).click();
+    await expect(app.getByRole("menuitemcheckbox", { name: /Account default \(every message\)/ })).toBeChecked();
   });
 
   test("Add to favourites tags the room and closes the menu", async ({ app }) => {
@@ -137,7 +137,8 @@ test.describe("context menus", () => {
     await app.getByRole("button", { name: "Garden Club", exact: true }).click();
     await app.locator(".room-item", { hasText: "general" }).first().click({ button: "right" });
     await fake.answer(app, "set_room_push_mode", { custom: "mute", effective: "mute" });
-    await app.getByRole("menuitem", { name: "Nothing" }).click();
+    await app.getByRole("menuitem", { name: "Notify me about" }).click();
+    await app.getByRole("menuitemcheckbox", { name: "Nothing" }).click();
     expect((await fake.calls(app, "set_room_push_mode"))[0]).toMatchObject({ roomId: "!general:x" });
   });
 

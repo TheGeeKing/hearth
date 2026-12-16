@@ -8,8 +8,8 @@ import { isMutedNow, loadMutedUsers, loadMutes, mutedRoomIds, resetMutes } from 
 import { clearMentionRequest } from "./lib/mentions";
 import { onSettledAsync } from "./lib/lifecycle";
 import { clearPreviewCache } from "./LinkPreview";
-import RoomMenu, { roomMenuHandler } from "./RoomMenu";
-import ContextMenu, { openContextMenuAt, type MenuItem } from "./ContextMenu";
+import { openRoomMenu } from "./RoomMenu";
+import ContextMenu, { closeContextMenu, openContextMenuAt, type MenuItem } from "./ContextMenu";
 import ForwardDialog, { closeForward } from "./Forward";
 import ViewSourceDialog, { closeSource } from "./ViewSource";
 import { resetPresence } from "./lib/presence";
@@ -177,7 +177,7 @@ export default function Chat(props: {
       choice("Unread first", "unread"),
       choice("A–Z", "az"),
       choice("Custom (drag to reorder)", "custom"),
-    ]);
+    ], { keyboard: e.detail === 0 });
   }
   const sidebarTitle = () =>
     view() === "home" ? "Direct Messages" : view() === "rooms" ? "Rooms" : (currentSpace()?.name ?? "Space");
@@ -263,6 +263,7 @@ export default function Chat(props: {
       closeForward();
       closeSource();
       closeModeration();
+      closeContextMenu();
       closeDialog();
       resetToasts();
       clearPreviewCache();
@@ -273,7 +274,7 @@ export default function Chat(props: {
   const elsewhere = unreadElsewhere(() => props.user.account_id);
 
   /** The account switcher, opened above the user panel. */
-  async function openAccountMenu(anchor: HTMLElement) {
+  async function openAccountMenu(anchor: HTMLElement, keyboard: boolean) {
     let accounts: AccountInfo[] = [];
     try {
       accounts = await listAccounts();
@@ -301,7 +302,7 @@ export default function Chat(props: {
     ];
     const rect = anchor.getBoundingClientRect();
     // Rough height (rows ~34px) so the menu sits above the panel, not over it.
-    openContextMenuAt(rect.left, rect.top - (items.length * 34 + 16), items);
+    openContextMenuAt(rect.left, rect.top - (items.length * 34 + 16), items, { keyboard });
   }
 
   configureUserActions({ ownUserId: () => props.user.user_id, onOpenRoom: openRoom });
@@ -336,7 +337,6 @@ export default function Chat(props: {
 
   return (
     <div class="chat">
-      <RoomMenu />
       <ContextMenu />
       <ForwardDialog rooms={rooms} />
       <ViewSourceDialog />
@@ -357,7 +357,7 @@ export default function Chat(props: {
                 class="rail-button rail-dm-button"
                 title={roomName(room)}
                 aria-label={`Unread messages from ${roomName(room)}`}
-                onContextMenu={(e) => roomMenuHandler(room.room_id, roomName(room), room)(e)}
+                onContextMenu={(e) => openRoomMenu(e, room)}
                 onClick={() => {
                   setView("home");
                   setSelectedId(room.room_id);
@@ -396,11 +396,7 @@ export default function Chat(props: {
                 active={view() === space.room_id}
                 unread={unread()}
                 muted={isMutedNow(space.room_id)}
-                onContextMenu={(e) =>
-                  roomMenuHandler(space.room_id, space.name, undefined, () =>
-                    openDialog({ kind: "settings", roomId: space.room_id }),
-                  )(e)
-                }
+                onContextMenu={(e) => openRoomMenu(e, space)}
                 spaceId={space.room_id}
                 onPointerDown={(e) => startSpaceDrag(e, space.room_id)}
                 dragging={spaceDrag()?.id === space.room_id}
@@ -459,7 +455,7 @@ export default function Chat(props: {
           <button
             class="user-panel-text user-link"
             title="Switch account"
-            onClick={(e) => void openAccountMenu(e.currentTarget)}
+            onClick={(e) => void openAccountMenu(e.currentTarget, e.detail === 0)}
           >
             <strong>{localpart(props.user.user_id)}</strong>
             <span class="muted small">{props.user.user_id}</span>

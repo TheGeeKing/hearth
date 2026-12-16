@@ -4,7 +4,7 @@ import { prefs, setPref } from "./lib/prefs";
 import { RoomAvatar } from "./Avatar";
 import { HashIcon } from "./icons";
 import { roomName } from "./lib/people";
-import { roomMenuHandler } from "./RoomMenu";
+import { openRoomMenu } from "./RoomMenu";
 import PresenceDot from "./PresenceDot";
 
 /** "home" lists people, "rooms" lists group rooms, a space ID lists that space's rooms. */
@@ -139,7 +139,7 @@ function Section(props: Props & { title: string; filter: (r: RoomSummary) => boo
               onDragStart={(e) => e.preventDefault()}
               onClick={() => !justDragged && props.onSelect(room.room_id)}
               onContextMenu={(e) => {
-                if (!room.is_invite) roomMenuHandler(room.room_id, roomName(room), room)(e);
+                if (!room.is_invite) openRoomMenu(e, room);
               }}
               title={room.room_id}
             >

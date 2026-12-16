@@ -35,7 +35,7 @@ import { openSource } from "./ViewSource";
 import { renderMath } from "./lib/math";
 import { hrefOf, splitLinks } from "./lib/links";
 import { describeAgo } from "./lib/presence";
-import { copyText, messageLink } from "./lib/share";
+import { copyAndSay, copyText, messageLink } from "./lib/share";
 import { AlertIcon, CodeIcon, CopyIcon, EyeOffIcon, ForwardIcon, LinkIcon, PencilIcon,PinIcon, MapPinIcon, ReplyIcon, ShareIcon, ShieldAlertIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
 
 export type MessageActions = {
@@ -887,16 +887,18 @@ export default function Message(props: {
     if (link) {
       items.push({
         label: "Copy link",
+        failed: "Could not copy",
         icon: () => <LinkIcon size={18} />,
-        onClick: () => copyText(link.href).catch(() => {}),
+        onClick: () => copyAndSay(link.href, "Link copied"),
       });
     }
     const body = ev().content.body;
     if (body && COPYABLE_KINDS.includes(kind())) {
       items.push({
         label: "Copy message",
+        failed: "Could not copy",
         icon: () => <CopyIcon size={18} />,
-        onClick: () => copyText(body).catch(() => {}),
+        onClick: () => copyAndSay(body, "Message copied"),
       });
     }
     if (items.length > 0) items.push("separator");
@@ -920,8 +922,9 @@ export default function Message(props: {
     if (ev().event_id) {
       items.push({
         label: "Share",
+        failed: "Could not copy the link",
         icon: () => <ShareIcon size={18} />,
-        onClick: () => copyText(messageLink(props.actions.roomId, ev().event_id!)).catch(() => {}),
+        onClick: () => copyAndSay(messageLink(props.actions.roomId, ev().event_id!), "Link copied"),
       });
     }
     if (props.actions.onMarkUnread && ev().event_id) {
