@@ -2414,7 +2414,7 @@ dependencies = [
 
 [[package]]
 name = "hearth"
-version = "1.13.0"
+version = "1.14.0"
 dependencies = [
  "ammonia",
  "anyhow",
