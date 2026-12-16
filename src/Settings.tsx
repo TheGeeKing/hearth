@@ -1,5 +1,5 @@
 // Settings: a full-screen, Discord-style menu with a category list on the left.
-import { createMemo, createSignal, For, Loading, onSettled, Show } from "solid-js";
+import { createMemo, createSignal, For, Loading, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
@@ -17,7 +17,7 @@ import {
 import { avatarColor, initials } from "./lib/format";
 import { CloseIcon } from "./icons";
 import { prefs, setPref, type AnimatedImages, type SpaceSort } from "./lib/prefs";
-import { Async, Toggle, useAction } from "./ui";
+import { Async, Toggle, useAction, useEscape } from "./ui";
 import PushSettingsPanel from "./PushSettings";
 import SessionsSettings from "./SessionsSettings";
 import EncryptionSettings from "./EncryptionSettings";
@@ -323,11 +323,7 @@ export default function SettingsDialog(props: {
 }) {
   const [page, setPage] = createSignal<PageId>("account");
 
-  onSettled(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && props.onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
+  useEscape(() => props.onClose());
 
   return (
     <div class="settings-screen" role="dialog" aria-modal="true" aria-label="Settings">

@@ -33,7 +33,11 @@ import {
  */
 function useDismiss(el: () => HTMLElement | undefined, onClose: () => void) {
   onSettled(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault(); // not for the window behind the picker
+      onClose();
+    };
     const onDown = (e: PointerEvent) => {
       const node = el();
       const target = e.target as Element;
