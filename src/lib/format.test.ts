@@ -12,6 +12,17 @@ describe("initials", () => {
   });
   it("falls back to a question mark", () => {
     expect(initials("  ")).toBe("?");
+    expect(initials("(…)")).toBe("?");
+  });
+  it("counts an emoji or a combined character as one", () => {
+    expect(initials("\u{1F469}\u200D\u{1F33E} farm")).toBe("\u{1F469}\u200D\u{1F33E}F");
+    expect(initials("\u{1F1EB}\u{1F1F7}")).toBe("\u{1F1EB}\u{1F1F7}");
+    expect(initials("e\u0301lan")).toBe("E\u0301L");
+  });
+  it("ignores brackets and punctuation", () => {
+    expect(initials("(Maya) Lopez")).toBe("ML");
+    expect(initials("[ada] - lovelace")).toBe("AL");
+    expect(initials("O'Brien")).toBe("OB");
   });
 });
 

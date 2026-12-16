@@ -1,9 +1,17 @@
-/** Up to two letters for an avatar placeholder. */
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const DRAWABLE = /[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u;
+
+/**
+ * Up to two letters for an avatar placeholder. An emoji or an accented letter
+ * counts as one, however many code points it has; punctuation doesn't count.
+ */
 export function initials(name: string): string {
-  const clean = name.replace(/^[#@!]/, "").trim();
-  const words = clean.split(/\s+/).filter(Boolean);
-  const letters = words.length > 1 ? words[0][0] + words[1][0] : clean.slice(0, 2);
-  return letters.toUpperCase() || "?";
+  const words = name
+    .split(/\s+/)
+    .map((word) => [...graphemes.segment(word)].map((g) => g.segment).filter((g) => DRAWABLE.test(g)))
+    .filter((word) => word.length > 0);
+  const letters = words.length > 1 ? [words[0][0], words[1][0]] : (words[0]?.slice(0, 2) ?? []);
+  return letters.join("").toUpperCase() || "?";
 }
 
 /** Stable color derived from an ID, so a user or room keeps the same color. */
