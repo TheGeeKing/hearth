@@ -59,16 +59,14 @@ import {
   setTrayUnread,
 } from "./lib/api";
 import { applyDiffs, type ListDiff } from "./lib/listDiff";
-import {
-  ExploreDialog,
-  InviteUserDialog,
-  InviteView,
-  KnockedView,
-  LeaveRoomDialog,
-  NewRoomDialog,
-  StartChatDialog,
-  type RoomDialog,
-} from "./Rooms";
+import { ExploreDialog } from "./rooms/Explore";
+import { InviteUserDialog } from "./rooms/InvitePeople";
+import { InviteView, KnockedView } from "./rooms/InviteView";
+import { LeaveRoomDialog } from "./rooms/Leave";
+import { NewRoomDialog } from "./rooms/NewRoom";
+import { StartChatDialog } from "./rooms/StartChat";
+
+type RoomDialog = "start-chat" | "explore" | "new-room" | null;
 
 export default function Chat(props: {
   user: UserInfo;

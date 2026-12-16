@@ -1,0 +1,77 @@
+// Rooms we are not in yet: an invitation to answer, or a request we sent.
+import { createMemo, Show } from "solid-js";
+import { acceptInvite, cancelKnock, declineInvite, inviteDetails, type RoomSummary } from "../lib/api";
+import { RoomAvatar } from "../RoomList";
+import { Async, useAction } from "../ui";
+
+/** Shown instead of the timeline for rooms we're invited to. */
+export function InviteView(props: { room: RoomSummary; onDeclined: () => void }) {
+  const info = createMemo(() => inviteDetails(props.room.room_id));
+  const { busy, error, run } = useAction();
+  const inviter = () => info().inviter_name ?? info().inviter_id ?? "Someone";
+
+  return (
+    <section class="invite-view">
+      <RoomAvatar room={props.room} class="avatar large" />
+      <h2>{props.room.name}</h2>
+      <p class="muted">
+        <Async loading="Loading invite…" failed="Could not load the invite details">
+          <strong>{inviter()}</strong>{" "}
+          {info().is_dm ? "wants to chat with you." : "invited you to join this room."}
+          <Show when={info().inviter_name && info().inviter_id}>
+            <br />
+            <span class="small">{info().inviter_id}</span>
+          </Show>
+        </Async>
+      </p>
+      <div class="row">
+        <button
+          class="danger"
+          disabled={busy()}
+          onClick={async () => {
+            await run(() => declineInvite(props.room.room_id));
+            if (!error()) props.onDeclined();
+          }}
+        >
+          Decline
+        </button>
+        {/* Once joined, the room list update swaps this view for the timeline. */}
+        <button disabled={busy()} onClick={() => run(() => acceptInvite(props.room.room_id))}>
+          {busy() ? "Joining…" : "Accept"}
+        </button>
+      </div>
+      <Show when={error()}>
+        <p class="error small">{error()}</p>
+      </Show>
+    </section>
+  );
+}
+
+/** Shown instead of the timeline for a room we asked to join. */
+export function KnockedView(props: { room: RoomSummary; onCancelled: () => void }) {
+  const { busy, error, run } = useAction();
+  return (
+    <section class="invite-view">
+      <RoomAvatar room={props.room} class="avatar large" />
+      <h2>{props.room.name}</h2>
+      <p class="muted">
+        You asked to join this room. You'll get an invitation if the people in charge accept.
+      </p>
+      <div class="row">
+        <button
+          class="danger"
+          disabled={busy()}
+          onClick={async () => {
+            await run(() => cancelKnock(props.room.room_id));
+            if (!error()) props.onCancelled();
+          }}
+        >
+          {busy() ? "Cancelling…" : "Cancel request"}
+        </button>
+      </div>
+      <Show when={error()}>
+        <p class="error small">{error()}</p>
+      </Show>
+    </section>
+  );
+}

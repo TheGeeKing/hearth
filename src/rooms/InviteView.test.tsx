@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { InviteView } from "./Rooms";
-import { backend, callsTo, deferred } from "./test/backend";
-import { roomSummary } from "./test/fixtures";
-import { $, byText, click, mount, settle } from "./test/mount";
+import { InviteView } from "./InviteView";
+import { backend, callsTo, deferred } from "../test/backend";
+import { roomSummary } from "../test/fixtures";
+import { $, byText, click, mount, settle } from "../test/mount";
 
 type Invite = {
   inviter_id: string | null;
