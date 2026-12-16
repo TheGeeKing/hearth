@@ -230,6 +230,7 @@ test.describe("one thing on top of another: Escape closes only the top one", () 
     await app.keyboard.press("Escape");
     await expect(confirm).toHaveCount(0);
     await expect(card(app)).toBeVisible();
+    await expect(card(app).getByRole("button", { name: "Kick from room" })).toBeFocused();
     await app.keyboard.press("Escape");
     await expect(card(app)).toHaveCount(0);
     expect(await fake.calls(app, "kick_user")).toHaveLength(0);

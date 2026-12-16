@@ -1,5 +1,5 @@
 // Small shared UI building blocks.
-import { createSignal, Errored, Loading, onSettled } from "solid-js";
+import { createSignal, Errored, Loading, onCleanup, onSettled } from "solid-js";
 import type { JSX } from "@solidjs/web";
 
 /** Run an async action, tracking busy state and keeping its error message. */
@@ -85,6 +85,14 @@ export function clickOutside(close: () => void) {
 export function Dialog(props: { label: string; class?: string; onClose?: () => void; children: JSX.Element }) {
   let dialog!: HTMLDivElement;
   const close = () => props.onClose?.();
+  // Closed, it gives the keyboard back where it was, unless closing took it somewhere else.
+  const before = document.activeElement;
+  onCleanup(() =>
+    queueMicrotask(() => {
+      const lost = !document.activeElement || document.activeElement === document.body;
+      if (lost && before instanceof HTMLElement && before.isConnected) before.focus();
+    }),
+  );
   const outside = clickOutside(close);
   useEscape(close);
   onSettled(() => {
