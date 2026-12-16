@@ -11,7 +11,6 @@ import "./styles/finding.css";
 import { callProblem, callRoomId, openCall } from "./CallFrame";
 import { AtIcon, GearIcon, HashIcon, LockIcon, LogOutIcon, PinIcon, SearchIcon, UserPlusIcon, UsersIcon, VideoIcon } from "./icons";
 
-/** The bar above a room: its name, and what can be done with it. */
 /** Who the other person of a DM is for now. */
 function PresenceLine(props: { userId: string }) {
   watchPresence(() => [props.userId]);
@@ -54,6 +53,7 @@ function TopicDialog(props: { room: RoomSummary; onClose: () => void }) {
   );
 }
 
+/** The bar above a room: its name, and what can be done with it. */
 export default function RoomHeader(props: {
   room: RoomSummary;
   /** Which side panel is open. */
