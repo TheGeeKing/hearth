@@ -17,6 +17,7 @@ import {
 import { UserAvatar } from "./Avatar";
 import { localpart } from "./lib/people";
 import { CloseIcon } from "./icons";
+import { credentialStore } from "./lib/platform";
 import { prefs, setPref, type AnimatedImages, type SpaceSort } from "./lib/prefs";
 import { Async, Toggle, useAction, useEscape } from "./ui";
 import PushSettingsPanel from "./PushSettings";
@@ -197,7 +198,7 @@ function GifSettings() {
       {(s) => (
         <div class="settings">
           <p class="muted small">
-            Keys are kept in the Windows Credential Manager. Searches go from this app straight to
+            Keys are kept in {credentialStore()}. Searches go from this app straight to
             the provider, which sees your search words and IP address.
           </p>
           <For each={PROVIDERS}>
@@ -457,7 +458,7 @@ export default function SettingsDialog(props: {
               />
               <Toggle
                 title="Search your messages"
-                description="Keeps an index of your messages on this computer so you can search them, typos and all. The index is encrypted on disk, with a key in the Windows Credential Manager. While Hearth runs, it is read in memory, including messages from encrypted rooms. Turning this off deletes the index."
+                description={`Keeps an index of your messages on this computer so you can search them, typos and all. The index is encrypted on disk, with a key in ${credentialStore()}. While Hearth runs, it is read in memory, including messages from encrypted rooms. Turning this off deletes the index.`}
                 checked={prefs().searchIndex}
                 onChange={(v) => {
                   setPref("searchIndex", v);
