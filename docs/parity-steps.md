@@ -217,6 +217,11 @@ invitation lands on its home; the space menu's exact entries with and without ri
 
 *Rust tests:* each permission flag; `cancel_invitation` refuses a joined member.
 
+5. `set_user_rank` still uses the SDK helper, which starts from a copy that can be out of
+   date, so a second quick change can undo the first. Move it onto `change_levels` in
+   `room_permissions.rs` (make it `pub(crate)`), allowing rank -1 as today. *Test:* two
+   changes in a row with no sync between keep both, and it fails with the SDK helper.
+
 ### 7.2 The panel (`MembersPanel.tsx`)
 
 1. Data from `list_room_people`. Reload when the room's `member_count` changes and after an
