@@ -451,12 +451,12 @@ a { color: var(--link); }
 .unread-bar-action {
   padding: 2px 10px;
   border-radius: 3px;
-  background: rgb(255 255 255 / 0.16);
+  background: rgb(0 0 0 / 0.2);
   color: #fff;
   font-size: 0.8667rem;
   font-weight: 600;
 }
-.unread-bar-action:hover:not(:disabled) { background: rgb(255 255 255 / 0.28); }
+.unread-bar-action:hover:not(:disabled) { background: rgb(0 0 0 / 0.32); }
 
 /* The red "New" line above the first unread message. */
 .unread-divider {
