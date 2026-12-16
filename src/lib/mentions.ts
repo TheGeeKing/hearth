@@ -85,6 +85,10 @@ export function matchMembers(
 }
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const tag = (label: string, flags = "u") => new RegExp(`@${escapeRegExp(label)}(?![\\p{L}\\p{N}_])`, flags);
+
+/** The chosen mentions whose `@label` is still in the text. */
+export const stillIn = (text: string, chosen: Chosen[]) => chosen.filter((c) => tag(c.label).test(text));
 
 /**
  * The text to send and who it tags. Chosen mentions whose `@label` is no
@@ -96,7 +100,7 @@ export function finalizeMentions(
   chosen: Chosen[],
   canMentionRoom: boolean,
 ): { body: string; mentions: MentionInput[]; room: boolean } {
-  const present = chosen.filter((c) => c.userId !== null && new RegExp(`@${escapeRegExp(c.label)}(?![\\p{L}\\p{N}_])`, "u").test(text));
+  const present = stillIn(text, chosen).filter((c) => c.userId !== null);
   const byLabel = new Map(present.map((c) => [c.label, c]));
   let body = text;
   if (byLabel.size > 0) {

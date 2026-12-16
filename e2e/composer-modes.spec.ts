@@ -262,6 +262,26 @@ test.describe("sending", () => {
     await expect(box(app)).toHaveValue("and more");
   });
 
+  test("someone tagged while a file uploads is still tagged when the text left is sent", async ({ app }) => {
+    await app.locator('input[type="file"]').setInputFiles(FILE);
+    await box(app).fill("the plan");
+    await fake.answer(app, "send_file_bytes", undefined);
+    await fake.hold(app, "send_file_bytes");
+    await box(app).press("Enter");
+    await fake.waiting(app, "send_file_bytes");
+    await row(app, PHOTO).locator(".sender").click();
+    await app.getByRole("dialog", { name: "Profile of @jules:matrix.org" }).getByRole("button", { name: "Mention" }).click();
+    await fake.unhold(app, "send_file_bytes");
+    await expect(app.locator(".staged")).toHaveCount(0);
+    await expect(box(app)).toHaveValue("@Jules ");
+    await box(app).press("Enter");
+    await expect.poll(() => fake.calls(app, "send_message")).toHaveLength(1);
+    expect((await fake.calls(app, "send_message"))[0]).toMatchObject({
+      body: "@Jules",
+      mentions: [{ user_id: "@jules:matrix.org", text: "@Jules" }],
+    });
+  });
+
   test("files in the tray do not follow to another room", async ({ app }) => {
     await app.locator('input[type="file"]').setInputFiles(FILE);
     await expect(app.locator(".staged")).toHaveCount(1);

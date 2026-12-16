@@ -16,6 +16,7 @@ import {
   finalizeMentions,
   matchMembers,
   mentionRequest,
+  stillIn,
   tokenAt,
   type Candidate,
   type Chosen,
@@ -329,7 +330,7 @@ export default function Composer(props: {
     const items = staged();
     if (items.length === 0 || progress()) return;
     const replyTo = props.editing ? null : replyEventId();
-    const picked = chosen;
+    const picked = [...chosen];
     const raw = text().trim();
     const caption = raw ? finalizeMentions(raw, picked, canMentionRoom()).body : null;
     try {
@@ -345,9 +346,11 @@ export default function Composer(props: {
         unstage(item.id);
       }
       // Only the caption is gone: what was added during the upload stays.
-      update(text().trimStart().startsWith(raw) ? text().trimStart().slice(raw.length).trimStart() : text());
+      const rest = text().trimStart().startsWith(raw) ? text().trimStart().slice(raw.length).trimStart() : text();
+      update(rest);
       setToken(null);
-      chosen = [];
+      // Those tagged in what is left are still tagged when it is sent.
+      chosen = stillIn(rest, chosen);
       props.onCancel();
     } catch (e) {
       props.onError(String(e));
