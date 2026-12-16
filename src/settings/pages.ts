@@ -62,6 +62,7 @@ const ENTRIES: Entry[] = [
   { page: "appearance", title: "Text size", words: "font bigger smaller zoom" },
   { page: "appearance", title: "Compact mode", words: "density spacing" },
   { page: "notifications", title: "Desktop notifications", words: "pop-up alerts" },
+  { page: "notifications", title: "Show message text", words: "hide private content body preview encrypted" },
   { page: "notifications", title: "Keep running in the system tray", words: "close background quit" },
   { page: "notifications", title: "Notifications for this account", words: "push rules mute" },
   { page: "notifications", title: "Chats with one other person", words: "dm direct messages" },

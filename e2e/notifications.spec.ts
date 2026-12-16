@@ -55,3 +55,41 @@ test.describe("a click on a notification", () => {
     await expect(app.getByText("Could not open the conversation")).toHaveCount(0);
   });
 });
+
+test.describe("showing the text of messages in pop-ups", () => {
+  const open = async (page: import("@playwright/test").Page) => {
+    await openApp(page);
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "Notifications & tray", exact: true }).click();
+    return page.getByLabel("Show message text");
+  };
+
+  test("starts on Always, and a choice is saved and shown", async ({ app }) => {
+    const choice = await open(app);
+    await expect(choice).toHaveValue("always");
+    await choice.selectOption("not_encrypted");
+    await expect.poll(async () => (await fake.calls(app, "update_desktop_settings")).at(-1)).toMatchObject({
+      notifications: true,
+      closeToTray: false,
+      notificationText: "not_encrypted",
+    });
+    await expect(choice).toHaveValue("not_encrypted");
+    await choice.selectOption("never");
+    await expect.poll(async () => (await fake.calls(app, "update_desktop_settings")).at(-1)).toMatchObject({ notificationText: "never" });
+  });
+
+  test("a refused choice shows why and keeps the old one", async ({ app }) => {
+    const choice = await open(app);
+    await fake.fail(app, "update_desktop_settings", "disk full");
+    await choice.selectOption("never");
+    await expect(app.getByText(/disk full/)).toBeVisible();
+    await expect(choice).toHaveValue("always");
+  });
+
+  test("the settings search finds it", async ({ app }) => {
+    await openApp(app);
+    await app.getByRole("button", { name: "Settings", exact: true }).click();
+    await app.getByRole("dialog", { name: "Settings" }).getByRole("searchbox").fill("Show message text");
+    await expect(app.getByRole("dialog", { name: "Settings" }).getByText("Show message text").first()).toBeVisible();
+  });
+});

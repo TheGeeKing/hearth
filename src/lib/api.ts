@@ -753,6 +753,8 @@ export type GifProvider = "giphy" | "klipy";
 export type GifSendMode = "upload" | "link";
 export type GifRating = "g" | "pg" | "pg-13" | "r";
 
+export type NotificationText = "always" | "not_encrypted" | "never";
+
 export type Settings = {
   gif_provider: GifProvider;
   gif_send_mode: GifSendMode;
@@ -760,6 +762,8 @@ export type Settings = {
   has_giphy_key: boolean;
   has_klipy_key: boolean;
   notifications: boolean;
+  /** Whether pop-ups show what a message says. */
+  notification_text: NotificationText;
   close_to_tray: boolean;
   /** Read receipts go to the homeserver only. */
   private_receipts: boolean;
@@ -771,7 +775,11 @@ export const updateSettings = (s: {
   gifSendMode: GifSendMode;
   gifRating: GifRating;
 }) => invoke<Settings>("update_settings", s);
-export const updateDesktopSettings = (s: { notifications: boolean; closeToTray: boolean }) =>
+export const updateDesktopSettings = (s: {
+  notifications: boolean;
+  closeToTray: boolean;
+  notificationText: NotificationText;
+}) =>
   invoke<Settings>("update_desktop_settings", s);
 /** Rejects when the homeserver doesn't support private receipts. */
 export const setPrivateReceipts = (enabled: boolean) =>

@@ -100,7 +100,7 @@
     open_room: ({ roomId }) => {
       setTimeout(() => emit("timeline", { room_id: roomId, diffs: [{ op: "reset", values: [...(timelines[roomId] || []), ] }] }), 50);
     },
-    get_settings: () => ({ gif_provider: "giphy", gif_send_mode: "upload", gif_rating: "g", has_giphy_key: true, has_klipy_key: false, notifications: true, close_to_tray: false }),
+    get_settings: () => ({ gif_provider: "giphy", gif_send_mode: "upload", gif_rating: "g", has_giphy_key: true, has_klipy_key: false, notifications: true, notification_text: "always", close_to_tray: false }),
     get_muted_rooms: () => ({}), get_muted_users: () => [], get_user_notes: () => ({}),
     get_user_profile: ({ userId }) => ({ user_id: userId, display_name: (people[userId] || [userId])[0], avatar: (people[userId] || [])[1] || null }),
     room_permissions: () => ({ can_redact_others: true, can_pin: true }),

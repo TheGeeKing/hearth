@@ -67,7 +67,7 @@
   };
   const stickers = ["sun", "tomato"].map((n) => ({ shortcode: n, body: n, src: `st-${n}`, mime: "image/svg+xml", width: 128, height: 128 }));
   const state = {
-    settings: { gif_provider: "giphy", gif_send_mode: "upload", gif_rating: "g", has_giphy_key: true, has_klipy_key: false, notifications: true, close_to_tray: false, private_receipts: false },
+    settings: { gif_provider: "giphy", gif_send_mode: "upload", gif_rating: "g", has_giphy_key: true, has_klipy_key: false, notifications: true, notification_text: "always", close_to_tray: false, private_receipts: false },
     pins: [],
     avatar: null,
     ignored: ["@spam:bad.org", "@troll:bad.org"],
@@ -157,7 +157,7 @@
     room_link: ({ roomId }) => `https://matrix.to/#/${roomId}?via=matrix.org`,
     message_link: ({ roomId, eventId }) => `https://matrix.to/#/${roomId}/${eventId}?via=matrix.org`,
     get_settings: () => state.settings,
-    update_desktop_settings: ({ notifications, closeToTray }) => (state.settings = { ...state.settings, notifications, close_to_tray: closeToTray }),
+    update_desktop_settings: ({ notifications, closeToTray, notificationText }) => (state.settings = { ...state.settings, notifications, close_to_tray: closeToTray, notification_text: notificationText }),
     update_settings: ({ gifProvider, gifSendMode, gifRating }) => (state.settings = { ...state.settings, gif_provider: gifProvider, gif_send_mode: gifSendMode, gif_rating: gifRating }),
     // --- Own account and privacy ---
     own_account: () => ({ can_change_name: true, can_change_avatar: true, can_change_password: true, provider_managed: false, management_url: null }),
