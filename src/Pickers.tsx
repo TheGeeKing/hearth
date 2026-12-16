@@ -1,7 +1,7 @@
 // Emoji, GIF and sticker pickers, and the composer panel that holds them.
 import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { Async } from "./ui";
+import { Async, openLayers } from "./ui";
 import {
   getSettings,
   canThumbnail,
@@ -33,8 +33,10 @@ import {
  */
 function useDismiss(el: () => HTMLElement | undefined, onClose: () => void) {
   onSettled(() => {
+    // A window opened over the picker since takes Escape for itself.
+    const under = openLayers();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || openLayers() > under) return;
       e.preventDefault(); // not for the window behind the picker
       onClose();
     };
