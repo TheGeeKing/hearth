@@ -553,6 +553,24 @@ export const searchPublicRooms = (query: string, server: string | null, since: s
   invoke<DirectoryPage>("search_public_rooms", { query, server, since });
 /** Resolves to the room ID of the (new or existing) DM. */
 export const startDm = (userId: string) => invoke<string>("start_dm", { userId });
+
+// --- People picker (src-tauri/src/people.rs) ---
+
+/** `avatar`: JSON-encoded MediaSource (see `mediaUrl`). */
+export type FoundPerson = { user_id: string; display_name: string | null; avatar: string | null };
+/** Asks the homeserver's user directory. `limited`: it knows more people than it sent. */
+export const searchPeople = (query: string) =>
+  invoke<{ people: FoundPerson[]; limited: boolean }>("search_people", { query });
+/** People who share rooms with us, the closest first, and the IDs of those we ignore (not in `people`). */
+export const knownPeople = () => invoke<{ people: FoundPerson[]; ignored: string[] }>("known_people");
+export type InviteCandidate = { user_id: string; membership: "joined" | "invited" | "banned" };
+/** The people who can't be invited to a room or a space, and why. Everybody else can. */
+export const inviteCandidates = (roomId: string) => invoke<InviteCandidate[]>("invite_candidates", { roomId });
+/** One result per person, in order; `error` is null for those who were invited. */
+export const inviteUsers = (roomId: string, userIds: string[]) =>
+  invoke<{ user_id: string; error: string | null }[]>("invite_users", { roomId, userIds });
+// --- End of the people picker ---
+
 /** What we may do about a person in a room. */
 export type UserPermissions = {
   /** Their power level; null for a room creator. */

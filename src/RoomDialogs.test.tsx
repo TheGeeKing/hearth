@@ -1,5 +1,5 @@
 import { createStore } from "solid-js";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import RoomDialogs from "./RoomDialogs";
 import type { RoomSummary } from "./lib/api";
 import { closeDialog, openDialog } from "./lib/dialogs";
@@ -21,16 +21,18 @@ function setup() {
   return { host, setRooms, onLeft };
 }
 
+beforeEach(() => backend({ known_people: { people: [], ignored: [] }, invite_candidates: [] }));
+
 describe("windows about a room", () => {
   it("invites to the room it was opened for, a space included", async () => {
-    backend({ invite_user: undefined });
+    backend({ invite_users: [{ user_id: "@amy:x", error: null }] });
     const { host } = setup();
     openDialog({ kind: "invite", roomId: "!garden:x" });
     await settle();
     expect($(host, "h2")!.textContent).toBe("Invite to Garden Club");
     await type($(host, "input"), "@amy:x");
     await click(byText(host, "Invite", "button"));
-    expect(callsTo("invite_user")).toEqual([{ roomId: "!garden:x", userId: "@amy:x" }]);
+    expect(callsTo("invite_users")).toEqual([{ roomId: "!garden:x", userIds: ["@amy:x"] }]);
   });
 
   it("leaves that room, says which one, and closes", async () => {

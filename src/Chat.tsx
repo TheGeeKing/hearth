@@ -521,6 +521,7 @@ export default function Chat(props: {
 
       <Show when={newDialog() === "start-chat"}>
         <StartChatDialog
+          rooms={rooms}
           ownUserId={props.user.user_id}
           onClose={() => setNewDialog(null)}
           onOpened={openRoom}

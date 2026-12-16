@@ -156,6 +156,22 @@
     push_settings: () => pushSettings,
     invite_details: () => ({ inviter_id: "@maya:matrix.org", inviter_name: "Maya", is_dm: false }),
     accept_invite: () => undefined, decline_invite: () => undefined,
+    // --- People picker ---
+    search_people: ({ query }) => ({
+      people: Object.entries({ ...people, "@robin:example.org": "Robin" })
+        .filter(([id, name]) => `${id} ${name}`.toLowerCase().includes(query.toLowerCase()))
+        .map(([user_id, display_name]) => ({ user_id, display_name, avatar: null })),
+      limited: false,
+    }),
+    known_people: () => ({
+      people: ["@maya:matrix.org", "@jules:matrix.org", "@sam:matrix.org", "@priya:matrix.org"].map((user_id) => ({ user_id, display_name: people[user_id], avatar: null })),
+      ignored: [],
+    }),
+    invite_candidates: () => [me.user_id, "@sam:matrix.org"].map((user_id) => ({ user_id, membership: "joined" })),
+    invite_users: ({ userIds }) => userIds.map((user_id) => ({ user_id, error: null })),
+    start_dm: () => "!dm-maya:x",
+    create_room: () => "!lonely:x",
+    // --- End of the people picker ---
     key_backup_status: () => ({ recovery: "enabled", backup_active: true, backup_on_server: true, busy: false }),
     search_public_rooms: () => ({ rooms: [], next_batch: null }),
     search_pack_directory: () => ({ space: "", name: "Room directory", error: null, needs_join: false, packs: [] }),

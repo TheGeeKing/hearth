@@ -31,7 +31,12 @@ export default function RoomDialogs(props: {
           {(room) => (
             <Switch>
               <Match when={dialog.kind === "invite"}>
-                <InviteUserDialog room={room()} ownUserId={props.ownUserId} onClose={closeDialog} />
+                <InviteUserDialog
+                  room={room()}
+                  rooms={props.rooms}
+                  ownUserId={props.ownUserId}
+                  onClose={closeDialog}
+                />
               </Match>
               <Match when={dialog.kind === "settings"}>
                 <RoomSettingsDialog

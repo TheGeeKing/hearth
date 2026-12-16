@@ -79,7 +79,7 @@ test.describe("dialogs", () => {
       () => clickOutside(app),
     ]) {
       await app.getByTitle("Start a chat").click();
-      await expect(app.getByPlaceholder("@name:server.org")).toBeFocused();
+      await expect(app.getByRole("combobox", { name: "Search people" })).toBeFocused();
       await leave();
       await expect(dialog).toHaveCount(0);
     }
@@ -87,14 +87,15 @@ test.describe("dialogs", () => {
 
   test("a reopened dialog starts fresh: no old text, no old error", async ({ app }) => {
     const dialog = app.getByRole("dialog", { name: "Invite to general" });
-    await fake.fail(app, "invite_user", "user not found");
+    const box = dialog.getByRole("combobox", { name: "Search people" });
+    await fake.fail(app, "invite_users", "user not found");
     await headerButton(app, "Invite people");
-    await dialog.getByPlaceholder("@name:server.org").fill("@nobody:x");
-    await dialog.getByRole("button", { name: "Invite" }).click();
+    await box.fill("@nobody:x");
+    await dialog.getByRole("button", { name: "Invite", exact: true }).click();
     await expect(dialog.getByText("user not found")).toBeVisible();
     await dialog.getByRole("button", { name: "Done" }).click();
     await headerButton(app, "Invite people");
-    await expect(dialog.getByPlaceholder("@name:server.org")).toHaveValue("");
+    await expect(box).toHaveValue("");
     await expect(dialog.getByText("user not found")).toHaveCount(0);
   });
 

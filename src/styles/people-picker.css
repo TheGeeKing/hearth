@@ -1,0 +1,89 @@
+.people-picker { display: flex; flex-direction: column; gap: 8px; }
+
+/* The chips and the box look like one field. */
+.people-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-height: 120px;
+  overflow-y: auto;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--rail);
+  cursor: text;
+}
+.people-box:focus-within { box-shadow: 0 0 0 2px var(--accent); }
+.people-box input { flex: 1; min-width: 160px; padding: 4px; background: none; }
+.people-box input:focus-visible { box-shadow: none; }
+
+.person-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 4px 3px 3px;
+  border-radius: 14px;
+  background: var(--accent-soft);
+  color: var(--text-strong);
+  font-size: 14px;
+  cursor: default;
+}
+.person-chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person-chip button {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-muted);
+}
+.person-chip button:hover { color: var(--text-strong); }
+
+/* One height whatever is found, so that nothing moves while typing. */
+.people-results { height: min(340px, 42vh); overflow-y: auto; margin: 0 -8px; }
+.people-section {
+  padding: 10px 8px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--text-muted);
+}
+.person-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.person-row:hover { background: var(--hover); }
+.person-row.active { background: var(--selected); }
+.person-row.unavailable { cursor: default; }
+.person-row.unavailable > .avatar,
+.person-row.unavailable > .person-text { opacity: 0.5; }
+.person-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.person-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person-text strong { font-weight: 500; color: var(--text-strong); }
+.person-reason { flex-shrink: 0; color: var(--text-muted); }
+.person-check { flex-shrink: 0; color: var(--success); }
+.people-status p { margin: 0; padding: 8px; overflow-wrap: anywhere; }
+
+/* Who could not be invited, and why. */
+.invite-problems {
+  padding: 8px 12px;
+  border-left: 3px solid var(--danger);
+  border-radius: 4px;
+  background: var(--raised);
+}
+.invite-problems p { margin: 0 0 4px; color: var(--text-strong); }
+.invite-problems ul { max-height: 96px; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.invite-problems li { overflow-wrap: anywhere; }
+
+.people-form > p { margin: 0; }
+.modal-actions .copy-link { display: flex; align-items: center; gap: 6px; margin-right: auto; color: var(--link); }

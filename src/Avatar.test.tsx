@@ -132,7 +132,7 @@ describe("names follow the alias", () => {
     await saveUserNote(MAYA, "Sis", "");
     const host = mount(() => (
       <>
-        <InviteUserDialog room={dm} ownUserId="@me:hs.org" onClose={() => {}} />
+        <InviteUserDialog room={dm} rooms={[]} ownUserId="@me:hs.org" onClose={() => {}} />
         <LeaveRoomDialog room={dm} onClose={() => {}} onLeft={() => {}} />
       </>
     ));
