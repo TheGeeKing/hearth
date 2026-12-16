@@ -6,6 +6,7 @@ import { roomName } from "./lib/people";
 import { RoomAvatar } from "./Avatar";
 import { CloseIcon } from "./icons";
 import Advanced from "./room-settings/Advanced";
+import Banned from "./room-settings/Banned";
 import General from "./room-settings/General";
 import Notifications from "./room-settings/Notifications";
 import Roles from "./room-settings/Roles";
@@ -20,6 +21,7 @@ const TABS: { label: string; view: (props: { s: RoomSettingsState }) => JSX.Elem
   { label: "General", view: General },
   { label: "Security & privacy", view: Security },
   { label: "Roles & permissions", view: Roles },
+  { label: "Banned", view: Banned },
   { label: "Notifications", view: Notifications },
   { label: "Advanced", view: Advanced },
 ];
