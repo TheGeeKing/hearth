@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, createStore, flush, For, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createStore, For, onCleanup, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { listen } from "@tauri-apps/api/event";
 import { RoomAvatar, UserAvatar } from "./Avatar";
@@ -82,17 +82,6 @@ const SORTS: { label: string; value: RoomSort }[] = [
   { label: "A–Z", value: "az" },
   { label: "Custom (drag to reorder)", value: "custom" },
 ];
-
-/** Open a menu that ends just above an element at the bottom of the window. */
-function openMenuAbove(below: Element, items: MenuItem[], keyboard: boolean) {
-  const { left, top } = below.getBoundingClientRect();
-  const openAt = (y: number) => openContextMenuAt(left + 8, y, items, { keyboard });
-  // Its height is only known once drawn: draw it, then put it in place, before anything shows.
-  openAt(0);
-  flush();
-  const height = document.querySelector("body > .context-menu")?.getBoundingClientRect().height ?? 0;
-  openAt(top - height - 4);
-}
 
 export default function Chat(props: {
   user: UserInfo;
@@ -371,7 +360,9 @@ export default function Chat(props: {
         onClick: props.onSignOut,
       },
     ];
-    openMenuAbove(anchor.closest(".user-panel") ?? anchor, items, keyboard);
+    // Its bottom edge sits just above the user panel, whatever its height turns out to be.
+    const { left, top } = (anchor.closest(".user-panel") ?? anchor).getBoundingClientRect();
+    openContextMenuAt(left + 8, top - 4, items, { keyboard, above: true });
   }
 
   configureUserActions({ ownUserId: () => props.user.user_id, onOpenRoom: openRoom });

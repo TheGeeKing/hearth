@@ -76,6 +76,42 @@ describe("menu entries", () => {
   });
 });
 
+describe("a menu above a point", () => {
+  it("keeps its bottom edge at y, also when its size changes later", async () => {
+    let height = 200;
+    const sizes = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(() => height);
+    const resizes: (() => void)[] = [];
+    const Observer = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(callback: ResizeObserverCallback) {
+        resizes.push(() => callback([], this));
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    };
+    try {
+      mount(() => <ContextMenu />);
+      openContextMenuAt(20, 500, [{ label: "Sign out", onClick: () => {} }], { above: true });
+      await settle();
+      const menu = $(document.body, ".context-menu")!;
+      expect(menu.style.top).toBe("300px");
+      expect(menu.style.left).toBe("20px");
+      height = 120;
+      resizes.forEach((callback) => callback());
+      expect(menu.style.top).toBe("380px");
+      // Without it, y is the top edge.
+      closeContextMenu();
+      openContextMenuAt(20, 500, [{ label: "Sign out", onClick: () => {} }]);
+      await settle();
+      expect($(document.body, ".context-menu")!.style.top).toBe("500px");
+    } finally {
+      sizes.mockRestore();
+      globalThis.ResizeObserver = Observer;
+    }
+  });
+});
+
 describe("submenus", () => {
   it("nest, and load only when opened", async () => {
     const d = deferred<MenuItem[]>();

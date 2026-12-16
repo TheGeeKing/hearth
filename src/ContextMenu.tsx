@@ -64,6 +64,8 @@ type Open = {
   items: MenuItem[];
   x: number;
   y: number;
+  /** `y` is the bottom edge of the menu, not its top. */
+  above: boolean;
   /** Opened without the mouse: the first entry takes the focus. */
   keyboard: boolean;
   /** Where the keyboard was, to give it back. */
@@ -96,19 +98,21 @@ export function openContextMenu(e: MouseEvent, items: MenuItem[]) {
 /**
  * Same, at a position: for a button that drops a menu down, or for a menu whose
  * items were not known at the click. `keyboard` puts the focus on the first entry.
- * `onClose` is called when the menu goes away, whatever closed it.
+ * `onClose` is called when the menu goes away, whatever closed it. With `above`,
+ * `y` is the bottom edge of the menu (for a button at the bottom of the window):
+ * it stays there when the menu changes size, as when loaded items arrive.
  */
 export function openContextMenuAt(
   x: number,
   y: number,
   items: MenuItem[],
-  opts: { keyboard?: boolean; onClose?: () => void } = {},
+  opts: { keyboard?: boolean; above?: boolean; onClose?: () => void } = {},
 ) {
   if (!items.some(isEntry)) return opts.onClose?.();
   const previous = untrack(open);
   const inMenu = root?.contains(document.activeElement);
   const before = inMenu ? (previous?.before ?? null) : document.activeElement;
-  setOpen({ items, x, y, keyboard: !!opts.keyboard, before, onClose: opts.onClose });
+  setOpen({ items, x, y, above: !!opts.above, keyboard: !!opts.keyboard, before, onClose: opts.onClose });
   previous?.onClose?.();
 }
 
@@ -154,7 +158,7 @@ export default function ContextMenu() {
             items={o.items}
             place={(width, height) => ({
               left: Math.min(o.x, window.innerWidth - width - EDGE),
-              top: Math.min(o.y, window.innerHeight - height - EDGE),
+              top: Math.min(o.above ? o.y - height : o.y, window.innerHeight - height - EDGE),
             })}
             label={o.items.map((i) => (i !== "separator" && "heading" in i ? i.heading : "")).find(Boolean)}
             ref={(el) => (root = el)}
