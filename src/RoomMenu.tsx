@@ -291,7 +291,16 @@ function conversationMenu(room: RoomSummary, { info, anchor }: RoomMenuContext):
   const person = userId
     ? userMenuItems(
         { userId, roomId: null, name: room.name },
-        { rank: null, can_kick: false, can_ban: false, assignable_ranks: [], ignored: !!info?.ignored },
+        {
+          rank: null,
+          can_kick: false,
+          can_ban: false,
+          can_unban: false,
+          can_remove_messages: false,
+          assignable_ranks: [],
+          ignored: !!info?.ignored,
+          membership: null,
+        },
       )
     : [];
   const personal = (...labels: string[]) =>
