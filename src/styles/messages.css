@@ -31,3 +31,5 @@
   background: var(--raised);
   text-align: center;
 }
+
+.message-actions button[aria-expanded="true"] { background: var(--hover-strong); color: var(--text); }

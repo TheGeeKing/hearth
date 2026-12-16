@@ -7,6 +7,7 @@ import {
   isAnimatable,
   mediaUrl,
   messageLink,
+  openMedia,
   saveMedia,
   retryDecryption,
   retrySend,
@@ -30,7 +31,7 @@ import { frequentEmoji } from "./lib/emoji";
 import { UserAvatar } from "./Avatar";
 import { useAction } from "./ui";
 import { LinkPreviewCard } from "./LinkPreview";
-import { openContextMenu, type MenuItem } from "./ContextMenu";
+import { menuPoint, openContextMenu, openContextMenuAt, type MenuAction, type MenuItem } from "./ContextMenu";
 import { openUserMenu } from "./UserActions";
 import ReportDialog from "./ReportDialog";
 import { FORWARDABLE_KINDS, openForward } from "./Forward";
@@ -41,7 +42,7 @@ import { parseMatrixLink } from "./lib/matrixLink";
 import { openRoomLink, roomLinkLabel, roomLinkTitle } from "./lib/roomLinks";
 import { describeAgo } from "./lib/presence";
 import { copyAndSay, copyText } from "./lib/share";
-import { AlertIcon, CodeIcon, CopyIcon, EyeOffIcon, ForwardIcon, LinkIcon, PencilIcon,PinIcon, MapPinIcon, ReplyIcon, ShareIcon, ShieldAlertIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
+import { AlertIcon, CodeIcon, CopyIcon, DownloadIcon, EyeOffIcon, ForwardIcon, LinkIcon, MapPinIcon, MoreIcon, OpenOutsideIcon, PencilIcon, PinIcon, ReplyIcon, RetryIcon, ShareIcon, ShieldAlertIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
 
 export type MessageActions = {
   /** What we may do in the room. */
@@ -696,6 +697,14 @@ function MessageProse(props: {
   );
 }
 
+/** The selected text, if some of it is in this message. */
+function selectedIn(message: Element): string {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || !selection.containsNode(message, true)) return "";
+  const text = selection.toString();
+  return text.trim() ? text : "";
+}
+
 const MEDIA_KINDS = ["image", "sticker", "video", "audio", "file"];
 /** Kinds whose `body` was written by the sender, not made up by the app. */
 const COPYABLE_KINDS = ["text", "notice", "emote", ...MEDIA_KINDS];
@@ -955,88 +964,138 @@ export default function Message(props: {
     !!ev().event_id &&
     !["redacted", "utd", "state"].includes(kind());
 
-  /** Right-click on the message: what can be done with it. */
-  function onContextMenu(e: MouseEvent) {
-    const link = (e.target as Element).closest<HTMLAnchorElement>("a[href]");
-    // Selected text keeps the webview's own menu (Copy), except on a link.
-    if (!link && window.getSelection()?.toString()) return;
-    const items: MenuItem[] = [];
-    if (link) {
-      items.push({
-        label: "Copy link",
-        failed: "Could not copy",
-        icon: () => <LinkIcon size={18} />,
-        onClick: () => copyAndSay(link.href, "Link copied"),
-      });
-    }
-    const body = ev().content.body;
-    if (body && COPYABLE_KINDS.includes(kind())) {
-      items.push({
-        label: "Copy message",
-        failed: "Could not copy",
-        icon: () => <CopyIcon size={18} />,
-        onClick: () => copyAndSay(body, "Message copied"),
-      });
-    }
-    if (items.length > 0) items.push("separator");
-    if (canPin()) {
-      items.push(
-        {
+  const failed = () => ev().send_state === "failed";
+  /** The server has it: it can be linked to, forwarded and looked up. */
+  const sent = () => !!ev().event_id && ev().send_state !== "sending" && !failed();
+  const react = (key: string): MenuAction => ({
+    label: `React with ${key}`,
+    icon: () => key,
+    checked: ev().reactions.some((r) => r.key === key && r.mine),
+    onClick: () => props.actions.onReact(ev(), key),
+  });
+
+  /**
+   * What can be done with the message, in groups. `at` is where the menu goes,
+   * for the emoji picker; `link` and `selection` are what is under the pointer.
+   */
+  function menuItems(at: DOMRect, link: string | null = null, selection = ""): MenuItem[] {
+    const { actions } = props;
+    const { body, media } = ev().content;
+    const entry = (on: boolean, Icon: typeof LinkIcon, item: MenuAction): MenuItem[] =>
+      on ? [{ icon: () => <Icon size={18} />, ...item }] : [];
+    const copy = "Could not copy";
+    const groups: MenuItem[][] = [
+      canReact()
+        ? [
+            {
+              row: "React",
+              entries: [
+                ...frequentEmoji(5).map(react),
+                { label: "More reactions", icon: () => <SmileIcon size={18} />, onClick: () => actions.onPickReaction(ev(), at) },
+              ],
+            },
+          ]
+        : [],
+      [
+        ...entry(failed(), RetryIcon, {
+          label: "Retry",
+          failed: "Could not retry",
+          onClick: () => retrySend(actions.roomId, ev().item_ref!, actions.threadId ?? null),
+        }),
+        ...entry(canReply(), ReplyIcon, { label: "Reply", onClick: () => actions.onReply?.(ev()) }),
+        ...entry(canThread(), ThreadIcon, { label: "Reply in thread", onClick: () => actions.onOpenThread?.(ev()) }),
+        ...entry(canEdit(), PencilIcon, { label: "Edit", onClick: () => actions.onEdit(ev()) }),
+      ],
+      [
+        ...entry(!!selection, CopyIcon, {
+          label: "Copy selection",
+          failed: copy,
+          onClick: () => copyAndSay(selection, "Selection copied"),
+        }),
+        ...entry(!selection && !!body && COPYABLE_KINDS.includes(kind()), CopyIcon, {
+          label: "Copy text",
+          failed: copy,
+          onClick: () => copyAndSay(body, "Text copied"),
+        }),
+        ...entry(!!link, LinkIcon, {
+          label: "Copy link",
+          failed: copy,
+          onClick: () => copyAndSay(link!, "Link copied"),
+        }),
+        ...entry(sent(), ShareIcon, {
+          label: "Copy message link",
+          failed: "Could not copy the link",
+          onClick: () => messageLink(actions.roomId, ev().event_id!).then((url) => copyAndSay(url, "Link copied")),
+        }),
+      ],
+      [
+        ...entry(canPin(), PinIcon, {
           label: isPinned() ? "Unpin" : "Pin",
-          icon: () => <PinIcon size={18} />,
-          onClick: () => props.actions.onTogglePin(ev(), !isPinned()),
-        },
-        "separator",
-      );
-    }
-    if (ev().event_id && FORWARDABLE_KINDS.includes(kind())) {
-      items.push({
-        label: "Forward",
-        icon: () => <ForwardIcon size={18} />,
-        onClick: () => openForward(props.actions.roomId, ev(), props.actions.threadId ?? null),
-      });
-    }
-    if (ev().event_id) {
-      items.push({
-        label: "Share",
-        failed: "Could not copy the link",
-        icon: () => <ShareIcon size={18} />,
-        onClick: () => messageLink(props.actions.roomId, ev().event_id!).then((link) => copyAndSay(link, "Link copied")),
-      });
-    }
-    if (props.actions.onMarkUnread && ev().event_id) {
-      items.push({
-        label: "Mark as unread",
-        icon: () => <EyeOffIcon size={18} />,
-        onClick: () => props.actions.onMarkUnread?.(ev()),
-      });
-    }
-    if (ev().event_id && ev().send_state !== "sending" && ev().send_state !== "failed") {
-      items.push({
-        label: "View source",
-        icon: () => <CodeIcon size={18} />,
-        onClick: () => openSource(props.actions.roomId, ev().event_id!, props.actions.threadId ?? null),
-      });
-    }
-    if (canReport()) {
-      items.push({
-        label: "Report",
-        icon: () => <AlertIcon size={18} />,
-        onClick: () => setReporting(true),
-      });
-    }
-    if (canDelete() && props.actions.onDelete) {
-      if (items.length > 0) items.push("separator");
-      items.push({
+          onClick: () => actions.onTogglePin(ev(), !isPinned()),
+        }),
+        ...entry(sent() && FORWARDABLE_KINDS.includes(kind()), ForwardIcon, {
+          label: "Forward",
+          onClick: () => openForward(actions.roomId, ev(), actions.threadId ?? null),
+        }),
+        ...entry(sent() && !!actions.onMarkUnread, EyeOffIcon, {
+          label: "Mark as unread",
+          onClick: () => actions.onMarkUnread?.(ev()),
+        }),
+      ],
+      media && MEDIA_KINDS.includes(kind())
+        ? [
+            ...entry(true, DownloadIcon, {
+              label: kind() === "image" || kind() === "sticker" ? "Save image" : "Save file",
+              failed: "Could not save it",
+              onClick: () => saveMedia(media.src, media.filename),
+            }),
+            ...entry(true, OpenOutsideIcon, {
+              label: "Open externally",
+              failed: "Could not open it",
+              onClick: () => openMedia(media.src, media.filename),
+            }),
+          ]
+        : [],
+      [
+        ...entry(sent(), CodeIcon, {
+          label: "View source",
+          onClick: () => openSource(actions.roomId, ev().event_id!, actions.threadId ?? null),
+        }),
+        ...entry(canReport(), AlertIcon, { label: "Report", onClick: () => setReporting(true) }),
+      ],
+      entry(canDelete() && !!actions.onDelete, TrashIcon, {
         label: "Delete",
-        icon: () => <TrashIcon size={18} />,
         danger: true,
-        onClick: () => props.actions.onDelete?.(ev()),
-      });
-    }
-    // A separator with nothing after it would be a dangling line.
-    if (items[items.length - 1] === "separator") items.pop();
-    openContextMenu(e, items);
+        onClick: () => actions.onDelete?.(ev()),
+      }),
+    ];
+    return groups.filter((g) => g.length > 0).flatMap((g, i): MenuItem[] => (i > 0 ? ["separator", ...g] : g));
+  }
+
+  /** Right-click on the message. */
+  function onContextMenu(e: MouseEvent) {
+    const target = e.target as Element;
+    // The webview's own menu can do more in a text field, such as pasting.
+    if (target.closest("input, textarea, [contenteditable]")) return;
+    const link = target.closest<HTMLAnchorElement>("a[href]");
+    const { x, y } = menuPoint(e);
+    openContextMenu(e, menuItems(new DOMRect(x, y, 0, 0), link?.href ?? null, selectedIn(e.currentTarget as Element)));
+  }
+
+  /** The "More" button keeps the bar it is in on screen while its menu is open. */
+  const [menuOpen, setMenuOpen] = createSignal(false);
+  /**
+   * So does the keyboard, anywhere in the message. Not with CSS: between two
+   * elements nothing has the focus, and the bar would go before Tab gets to it.
+   */
+  const [keyboardIn, setKeyboardIn] = createSignal(false);
+  function openMore(e: MouseEvent & { currentTarget: HTMLElement }) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    setMenuOpen(true);
+    openContextMenuAt(rect.left, rect.bottom + 4, menuItems(rect), {
+      keyboard: e.detail === 0,
+      onClose: () => setMenuOpen(false),
+    });
   }
 
   return (
@@ -1049,6 +1108,10 @@ export default function Message(props: {
         data-event-id={ev().event_id ?? undefined}
         onPointerEnter={() => setQuick(frequentEmoji(3))}
         onContextMenu={onContextMenu}
+        onFocusIn={(e) => e.target.matches(":focus-visible") && setKeyboardIn(true)}
+        onFocusOut={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setKeyboardIn(false);
+        }}
       >
         <Show when={ev().in_reply_to}>
           {(reply) => (
@@ -1243,7 +1306,7 @@ export default function Message(props: {
           </div>
         </div>
 
-        <div class="message-actions">
+        <div class={["message-actions", { open: menuOpen() || keyboardIn() }]}>
           <Show when={canReact()}>
             <For each={quick()}>
               {(key) => (
@@ -1295,6 +1358,9 @@ export default function Message(props: {
               <TrashIcon />
             </button>
           </Show>
+          <button title="More" aria-haspopup="menu" aria-expanded={menuOpen() ? "true" : "false"} onClick={openMore}>
+            <MoreIcon />
+          </button>
         </div>
         <Show when={reporting()}>
           <Portal>

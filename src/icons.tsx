@@ -271,6 +271,28 @@ export const CodeIcon = (p: P) => (
     <path d="m16 18 6-6-6-6M8 6l-6 6 6 6" />
   </Icon>
 );
+// --- Messages ---
+export const MoreIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.5" />
+  </Icon>
+);
+export const RetryIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8M21 3v5h-5" />
+  </Icon>
+);
+export const DownloadIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="M12 3v12m0 0 5-5m-5 5-5-5M4 20h16" />
+  </Icon>
+);
+export const OpenOutsideIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+  </Icon>
+);
+
 export const CloseIcon = (p: P) => (
   <Icon size={p.size}>
     <path d="M18 6 6 18M6 6l12 12" />

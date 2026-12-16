@@ -1,6 +1,6 @@
 import { showToast } from "./toast";
 
-// matrix.to links and the clipboard: what "Share" puts there.
+// matrix.to links and the clipboard: what the "Copy link" entries put there.
 // Links to rooms and messages come from the backend (`roomLink`, `messageLink`).
 
 /** A link to a user's profile. */

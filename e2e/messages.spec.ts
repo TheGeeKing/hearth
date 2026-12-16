@@ -117,6 +117,107 @@ test.describe("a room we may only read", () => {
   });
 });
 
+test.describe("the menu of a message", () => {
+  const menu = (page: Page) => page.getByRole("menu");
+  const entries = (page: Page) => menu(page).locator(".context-menu-label");
+  const reaction = (page: Page, name: string) => menu(page).getByRole("group", { name: "React" }).locator(`[aria-label="${name}"]`);
+
+  async function withMessage(page: Page, ...items: unknown[]) {
+    await openApp(page);
+    await fake.setTimeline(page, "!general:x", items);
+    await openRoom(page, "Garden Club", "general");
+    await expect(bodies(roomView(page))).toHaveCount(items.length);
+  }
+  const rightClick = (page: Page) => bodies(roomView(page)).first().click({ button: "right", position: { x: 5, y: 5 } });
+
+  test("the More button opens the same menu as a right-click, and keeps its bar while it is open", async ({ app }) => {
+    await withMessage(app, message("$a", ...MAYA, "hello there"));
+    await rightClick(app);
+    const all = await entries(app).allTextContents();
+    expect(all).toEqual(["Reply", "Reply in thread", "Copy text", "Copy message link", "Pin", "Forward", "Mark as unread", "View source", "Report", "Delete"]);
+    await app.keyboard.press("Escape");
+    const more = roomView(app).getByTitle("More", { exact: true });
+    await bodies(roomView(app)).first().hover();
+    await more.click();
+    await expect(more).toHaveAttribute("aria-expanded", "true");
+    expect(await entries(app).allTextContents()).toEqual(all);
+    await app.mouse.move(400, 5);
+    await expect(more).toBeVisible();
+    await app.keyboard.press("Escape");
+    await expect(menu(app)).toHaveCount(0);
+    await expect(more).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("works with the keyboard alone, reactions in a row", async ({ app }) => {
+    await withMessage(app, message("$a", ...MAYA, "hello there"));
+    const more = roomView(app).getByTitle("More", { exact: true });
+    // From the sender's name, the bar is on the way.
+    await roomView(app).locator(".message .sender").focus();
+    await app.keyboard.press("Shift+Tab");
+    await app.keyboard.press("Tab");
+    for (let i = 0; i < 12 && !(await more.evaluate((el) => el === document.activeElement)); i++) await app.keyboard.press("Tab");
+    await app.keyboard.press("Enter");
+    const row = menu(app).getByRole("menuitemcheckbox");
+    await expect(row.first()).toBeFocused();
+    await app.keyboard.press("ArrowLeft");
+    await expect(reaction(app, "More reactions")).toBeFocused();
+    await app.keyboard.press("ArrowRight");
+    await app.keyboard.press("ArrowRight");
+    await expect(row.nth(1)).toBeFocused();
+    await app.keyboard.press("ArrowDown");
+    await expect(menu(app).getByRole("menuitem", { name: "Reply", exact: true })).toBeFocused();
+    await app.keyboard.press("Escape");
+    await expect(more).toBeFocused();
+    await expect(more).toBeVisible();
+  });
+
+  test("a quick reaction is sent, and More reactions opens the picker", async ({ app }) => {
+    await withMessage(app, message("$a", ...MAYA, "hello there"));
+    await rightClick(app);
+    const first = menu(app).getByRole("menuitemcheckbox").first();
+    const emoji = (await first.textContent())!;
+    await first.click();
+    expect(await fake.calls(app, "toggle_reaction")).toMatchObject([{ itemRef: "$a", key: emoji }]);
+    await rightClick(app);
+    await reaction(app, "More reactions").click();
+    await expect(app.locator(".floating-picker")).toBeVisible();
+  });
+
+  test("copies only the selection when there is one in the message", async ({ app }) => {
+    await app.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await withMessage(app, message("$a", ...MAYA, "hello there"), message("$b", ...MAYA, "another"));
+    // Selects the word.
+    await bodies(roomView(app)).first().dblclick({ position: { x: 5, y: 10 } });
+    await bodies(roomView(app)).first().click({ button: "right", position: { x: 5, y: 10 } });
+    await expect(entries(app).filter({ hasText: "Copy text" })).toHaveCount(0);
+    await entries(app).filter({ hasText: "Copy selection" }).click();
+    await expect.poll(() => app.evaluate(() => navigator.clipboard.readText().then((t) => t.trim()))).toBe("hello");
+    // Another message has nothing selected.
+    await bodies(roomView(app)).nth(1).click({ button: "right", position: { x: 5, y: 5 } });
+    await expect(entries(app).filter({ hasText: "Copy text" })).toHaveCount(1);
+  });
+
+  test("a failed message can be retried and deleted, not linked to or forwarded", async ({ app }) => {
+    await withMessage(app, message("t1", "@alex:matrix.org", "Alex", "hello", { event_id: null, item_ref: "t1", send_state: "failed", is_own: true, can_reply: false }));
+    await fake.answer(app, "retry_send", null);
+    await rightClick(app);
+    const all = await entries(app).allTextContents();
+    expect(all).toEqual(expect.arrayContaining(["Retry", "Copy text", "Delete"]));
+    for (const no of ["Copy message link", "Forward", "View source", "Pin"]) expect(all).not.toContain(no);
+    await entries(app).filter({ hasText: "Retry" }).click();
+    expect(await fake.calls(app, "retry_send")).toHaveLength(1);
+  });
+
+  test("text fields keep the menu of the webview", async ({ app }) => {
+    await withMessage(app, message("$a", ...MAYA, "hello there"));
+    const prevented = await app.getByPlaceholder("Message #general").evaluate(
+      (el) => !el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 })),
+    );
+    expect(prevented).toBe(false);
+    await expect(menu(app)).toHaveCount(0);
+  });
+});
+
 test.describe("links to rooms and messages", () => {
   /** Open general with these messages in it. */
   async function withMessages(page: Page, ...items: unknown[]) {

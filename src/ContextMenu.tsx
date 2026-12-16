@@ -41,7 +41,9 @@ export type Submenu = Look & { onClick?: undefined } & (
   );
 
 export type MenuEntry = MenuAction | Submenu;
-export type MenuItem = "separator" | { heading: string } | MenuEntry;
+/** Small buttons side by side, each showing its `icon`: the quick reactions. `row` names them. */
+export type MenuRow = { row: string; entries: MenuAction[] };
+export type MenuItem = "separator" | { heading: string } | MenuRow | MenuEntry;
 
 const isEntry = (item: MenuItem): item is MenuEntry => item !== "separator" && "label" in item;
 
@@ -66,6 +68,7 @@ type Open = {
   keyboard: boolean;
   /** Where the keyboard was, to give it back. */
   before: Element | null;
+  onClose?: () => void;
 };
 
 const [open, setOpen] = createSignal<Open | null>(null);
@@ -93,12 +96,20 @@ export function openContextMenu(e: MouseEvent, items: MenuItem[]) {
 /**
  * Same, at a position: for a button that drops a menu down, or for a menu whose
  * items were not known at the click. `keyboard` puts the focus on the first entry.
+ * `onClose` is called when the menu goes away, whatever closed it.
  */
-export function openContextMenuAt(x: number, y: number, items: MenuItem[], opts: { keyboard?: boolean } = {}) {
-  if (!items.some(isEntry)) return;
+export function openContextMenuAt(
+  x: number,
+  y: number,
+  items: MenuItem[],
+  opts: { keyboard?: boolean; onClose?: () => void } = {},
+) {
+  if (!items.some(isEntry)) return opts.onClose?.();
+  const previous = untrack(open);
   const inMenu = root?.contains(document.activeElement);
-  const before = inMenu ? (untrack(open)?.before ?? null) : document.activeElement;
-  setOpen({ items, x, y, keyboard: !!opts.keyboard, before });
+  const before = inMenu ? (previous?.before ?? null) : document.activeElement;
+  setOpen({ items, x, y, keyboard: !!opts.keyboard, before, onClose: opts.onClose });
+  previous?.onClose?.();
 }
 
 /** Close the menu, and give the keyboard back if the menu had it. */
@@ -108,6 +119,7 @@ export function closeContextMenu() {
   setOpen(null);
   const had = root?.contains(document.activeElement);
   if (had && o.before instanceof HTMLElement && o.before.isConnected) o.before.focus({ preventScroll: true });
+  o.onClose?.();
 }
 
 /** Mount once: draws the menu opened by `openContextMenu`. */
@@ -165,7 +177,10 @@ const HOVER_MS = 150;
 const TYPING_MS = 600;
 
 const entriesOf = (panel: Element) =>
-  [...panel.children].filter((el): el is HTMLButtonElement => el instanceof HTMLButtonElement && !el.disabled);
+  [...panel.querySelectorAll<HTMLButtonElement>(":scope > button, :scope > .context-menu-row > button")].filter(
+    (el) => !el.disabled,
+  );
+const rowOf = (entry: Element | undefined) => entry?.closest(".context-menu-row") ?? null;
 
 function Panel(props: {
   items?: MenuItem[];
@@ -211,12 +226,12 @@ function Panel(props: {
 
   // --- Mouse ---
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let hovered: number | null = null;
+  let hovered: EventTarget | null = null;
   onCleanup(() => clearTimeout(timer));
 
   function onHover(e: PointerEvent, index: number, entry: MenuEntry) {
-    if (e.pointerType === "touch" || hovered === index) return;
-    hovered = index;
+    if (e.pointerType === "touch" || hovered === e.currentTarget) return;
+    hovered = e.currentTarget;
     (e.currentTarget as HTMLElement).focus({ preventScroll: true });
     clearTimeout(timer);
     timer = setTimeout(() => {
@@ -255,9 +270,23 @@ function Panel(props: {
       entries[(to + entries.length) % entries.length]?.focus();
       setChild(null);
     };
+    /** Up and down treat a row as one entry. */
+    const step = (by: number) => {
+      const row = rowOf(entries[at]);
+      let to = at + by;
+      while (row && rowOf(entries[to]) === row) to += by;
+      go(to);
+    };
+    /** Left and right stay in the row. */
+    const along = (by: number) => {
+      const row = entries.filter((el) => rowOf(el) === rowOf(entries[at]));
+      go(entries.indexOf(row[(row.indexOf(entries[at]) + by + row.length) % row.length]));
+    };
     const searching = typed !== "" && Date.now() - typedAt < TYPING_MS;
-    if (e.key === "ArrowDown") go(at + 1);
-    else if (e.key === "ArrowUp") go(at < 0 ? -1 : at - 1);
+    if (e.key === "ArrowDown") step(1);
+    else if (e.key === "ArrowUp") (at < 0 ? go(-1) : step(-1));
+    else if (rowOf(entries[at]) && e.key === "ArrowRight") along(1);
+    else if (rowOf(entries[at]) && e.key === "ArrowLeft") along(-1);
     else if (e.key === "Home") go(0);
     else if (e.key === "End") go(-1);
     else if (e.key === "ArrowRight" && entries[at]?.hasAttribute("aria-haspopup")) {
@@ -298,7 +327,7 @@ function Panel(props: {
       <Async loading={<div class="context-menu-note">Loading…</div>} failed="Could not load">
         <For each={items()}>
           {(item, index) => (
-            <Show when={isEntry(item) && item} fallback={<Divider item={item} />}>
+            <Show when={isEntry(item) && item} fallback={<Other item={item} onHover={(e, entry) => onHover(e, index(), entry)} />}>
               {(entry) => (
                 <>
                   <button
@@ -346,7 +375,7 @@ function Panel(props: {
                       onBack={() => leaveChild(index())}
                       onEnter={() => {
                         clearTimeout(timer);
-                        hovered = index();
+                        hovered = panel.querySelector(`:scope > [data-index="${index()}"]`);
                         props.onEnter?.();
                       }}
                     />
@@ -366,6 +395,38 @@ function Panel(props: {
 function WhenIn(props: { run: () => void; items: MenuItem[] }) {
   onSettled(() => props.run());
   return null;
+}
+
+/** What isn't an ordinary entry: a row of buttons, a title or a line. */
+function Other(props: { item: MenuItem; onHover: (e: PointerEvent, entry: MenuAction) => void }) {
+  return (
+    <Show when={props.item !== "separator" && "row" in props.item && props.item} fallback={<Divider item={props.item} />}>
+      {(row) => (
+        <div class="context-menu-row" role="group" aria-label={row().row}>
+          <For each={row().entries}>
+            {(entry) => (
+              <button
+                role={entry.checked === undefined ? "menuitem" : "menuitemcheckbox"}
+                aria-checked={entry.checked === undefined ? undefined : entry.checked ? "true" : "false"}
+                aria-label={entry.label}
+                title={entry.label}
+                tabindex={-1}
+                data-label={entry.label}
+                onPointerMove={(e) => props.onHover(e, entry)}
+                onClick={() => {
+                  closeContextMenu();
+                  flush();
+                  run(entry);
+                }}
+              >
+                {entry.icon?.()}
+              </button>
+            )}
+          </For>
+        </div>
+      )}
+    </Show>
+  );
 }
 
 function Divider(props: { item: MenuItem }) {
