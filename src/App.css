@@ -1105,7 +1105,9 @@ audio { display: block; margin: 0.2rem 0; }
 .settings-key p { margin: 0.2rem 0 0.5rem; }
 .settings-key .row { justify-content: stretch; }
 .settings-key .row input { flex: 1; min-width: 0; }
-.settings-field { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 0.7rem 0; }
+.settings-field { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 1rem; margin: 0.7rem 0; }
+/* What a setting means goes under it, not into a narrow column beside it. */
+.settings-field > .muted.small { flex: 1 1 100%; }
 .settings-field select { font: inherit; padding: 0.35em 0.5em; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
 fieldset.settings-field { display: block; border: none; padding: 0; }
 fieldset.settings-field legend { padding: 0; margin-bottom: 0.4rem; }
