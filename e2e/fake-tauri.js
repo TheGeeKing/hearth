@@ -157,7 +157,7 @@
     user_presence: () => ({}),
     member_names: ({ userIds }) => Object.fromEntries(userIds.filter((u) => people[u]).map((u) => [u, people[u]])),
     list_room_members: () => ({ members: Object.entries(people).map(([user_id, display_name]) => ({ user_id, display_name, avatar: null })), can_mention_room: true }),
-    room_permissions: () => ({ can_redact_others: true, can_pin: true }),
+    room_permissions: () => ({ can_redact_others: true, can_pin: true, can_send: true, can_react: true, can_invite: true }),
     user_permissions: () => ({ rank: 0, can_kick: true, can_ban: true, assignable_ranks: [0, 50], ignored: false }),
     pinned_events: () => state.pins,
     pinned_messages: () => state.pins.map((id) => ({ event_id: id, sender: "@sam:matrix.org", sender_name: "Sam", timestamp: NOW - 30 * MIN, body: "The swap is on Saturday." })),

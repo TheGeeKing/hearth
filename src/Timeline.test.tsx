@@ -34,7 +34,7 @@ beforeEach(() => {
   resetPresence();
   backend({
     open_room: undefined,
-    room_permissions: { can_redact_others: false, can_pin: false },
+    room_permissions: { can_redact_others: false, can_pin: false, can_send: true, can_react: true, can_invite: true },
     pinned_events: [],
     mark_read: undefined,
     user_presence: {},

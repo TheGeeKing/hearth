@@ -387,6 +387,10 @@ export type RoomPermissions = {
   can_redact_others: boolean;
   /** Pin and unpin messages. */
   can_pin: boolean;
+  /** Write messages. */
+  can_send: boolean;
+  can_react: boolean;
+  can_invite: boolean;
 };
 
 export const roomPermissions = (roomId: string) =>

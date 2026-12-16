@@ -9,7 +9,7 @@ import {
   type TimelineItem,
 } from "./lib/api";
 import { rememberEmoji } from "./lib/emoji";
-import Composer from "./Composer";
+import Composer, { ReadOnlyNotice } from "./Composer";
 import DeleteDialog from "./DeleteDialog";
 import { FloatingEmojiPicker } from "./Pickers";
 import { applyDiffsPlain, type ListDiff } from "./lib/listDiff";
@@ -154,10 +154,11 @@ export default function Thread(props: {
           )}
         </For>
         <Show when={events().length > 0 && replies().length === 0}>
-          <p class="muted small center pad">No replies yet. Send the first one to start the thread.</p>
+          <p class="muted small center pad">No replies yet.{props.actions.permissions().can_send ? " Send the first one to start the thread." : ""}</p>
         </Show>
       </div>
 
+      <Show when={props.actions.permissions().can_send} fallback={<ReadOnlyNotice />}>
       <Composer
         roomId={props.roomId}
         threadId={props.threadId}
@@ -171,6 +172,7 @@ export default function Thread(props: {
         onOpenSettings={props.onOpenSettings}
         onOpenStore={props.onOpenStore}
       />
+      </Show>
 
       <Show when={deleting()}>
         {(ev) => (

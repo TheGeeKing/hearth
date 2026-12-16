@@ -290,7 +290,7 @@ function PollCard(props: { poll: Poll; eventId: string | null; isOwn: boolean; a
   const mine = () => props.poll.answers.filter((a) => a.mine).map((a) => a.id);
   const total = () => props.poll.answers.reduce((n, a) => n + a.votes, 0);
   const top = () => Math.max(0, ...props.poll.answers.map((a) => a.votes));
-  const open = () => !props.poll.ended && !!props.eventId;
+  const open = () => !props.poll.ended && !!props.eventId && props.actions.permissions().can_send;
 
   async function run(task: () => Promise<void>) {
     setBusy(true);
@@ -932,9 +932,14 @@ export default function Message(props: {
   const canReport = () =>
     !ev().is_own && !!ev().event_id && !["redacted", "state"].includes(kind());
   const [reporting, setReporting] = createSignal(false);
+  const may = () => props.actions.permissions();
   const canReact = () =>
-    !!ev().item_ref && !["redacted", "utd"].includes(kind());
+    may().can_react && !!ev().item_ref && !["redacted", "utd"].includes(kind());
+  const canReply = () => may().can_send && ev().can_reply && !!props.actions.onReply;
+  const canEdit = () => may().can_send && ev().can_edit;
   const canThread = () =>
+    // One that exists can still be read.
+    (may().can_send || !!ev().thread) &&
     !!props.actions.onOpenThread &&
     !!ev().event_id &&
     !["redacted", "utd", "state"].includes(kind());
@@ -1211,6 +1216,7 @@ export default function Message(props: {
                   {(r) => (
                     <button
                       class={["reaction", { mine: r.mine }]}
+                      disabled={!may().can_react && !r.mine}
                       title={r.senders.map((id) => userName(id)).join(", ")}
                       onClick={() => props.actions.onReact(ev(), r.key)}
                     >
@@ -1270,12 +1276,12 @@ export default function Message(props: {
               <ThreadIcon />
             </button>
           </Show>
-          <Show when={ev().can_reply && props.actions.onReply}>
+          <Show when={canReply()}>
             <button title="Reply" onClick={() => props.actions.onReply?.(ev())}>
               <ReplyIcon />
             </button>
           </Show>
-          <Show when={ev().can_edit}>
+          <Show when={canEdit()}>
             <button title="Edit" onClick={() => props.actions.onEdit(ev())}>
               <PencilIcon />
             </button>

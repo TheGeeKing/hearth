@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { test, expect, openApp, openRoom, fake, message, bodies, roomView, threadPanel } from "./fixtures";
 
 const MAYA = ["@maya:matrix.org", "Maya"] as const;
@@ -71,6 +71,49 @@ test.describe("a message that could not be sent", () => {
     await roomView(app).locator(".thread-chip").click();
     await threadPanel(app).getByRole("button", { name: "Retry" }).click();
     expect(await fake.calls(app, "retry_send")).toEqual([{ roomId: "!general:x", itemRef: "t1", threadId: "$root" }]);
+  });
+});
+
+test.describe("a room we may only read", () => {
+  const READ_ONLY = { can_redact_others: false, can_pin: false, can_send: false, can_react: false, can_invite: false };
+  const notice = (where: Locator) => where.getByText("You can't send messages in this room.");
+
+  test("has a notice in place of the message box, and nothing that writes", async ({ app }) => {
+    await openApp(app);
+    await fake.answer(app, "room_permissions", READ_ONLY);
+    await openRoom(app, "Garden Club", "general");
+    await expect(notice(roomView(app))).toBeVisible();
+    await expect(app.getByPlaceholder("Message #general")).toHaveCount(0);
+    await expect(roomView(app).locator(".reaction")).toBeDisabled();
+    await bodies(roomView(app)).last().hover();
+    await expect(app.getByTitle("Reply")).toHaveCount(0);
+    await expect(app.getByTitle("Add reaction")).toHaveCount(0);
+    await expect(app.getByTitle("Create thread")).toHaveCount(0);
+    await expect(app.getByTitle("Edit")).toHaveCount(0);
+  });
+
+  test("shows its threads, without a box either", async ({ app }) => {
+    await openApp(app);
+    const root = message("$root", ...MAYA, "Root", { thread: { reply_count: 1, latest_sender: null, latest_body: null } });
+    await fake.setTimeline(app, "!general:x", [root]);
+    await fake.answer(app, "room_permissions", READ_ONLY);
+    await openRoom(app, "Garden Club", "general");
+    await roomView(app).locator(".thread-chip").click();
+    await expect(notice(threadPanel(app))).toBeVisible();
+    await expect(app.getByPlaceholder("Reply in thread")).toHaveCount(0);
+  });
+
+  test("gets its message box back, draft included, once we may write", async ({ app }) => {
+    await openApp(app);
+    await openRoom(app, "Garden Club", "general");
+    await app.getByPlaceholder("Message #general").fill("half a thought");
+    const rank = (id: string) => message(id, ...MAYA, "", { content: { kind: "state", body: "Maya changed the ranks.", media: null } });
+    await fake.answer(app, "room_permissions", READ_ONLY);
+    await fake.arrive(app, "!general:x", rank("$rank1"));
+    await expect(notice(roomView(app))).toBeVisible();
+    await fake.restore(app, "room_permissions");
+    await fake.arrive(app, "!general:x", rank("$rank2"));
+    await expect(app.getByPlaceholder("Message #general")).toHaveValue("half a thought");
   });
 });
 

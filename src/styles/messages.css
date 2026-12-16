@@ -22,3 +22,12 @@
 
 .not-sent { color: var(--text-muted); }
 .not-sent .link { vertical-align: baseline; }
+
+/* Where the message box would be. */
+.read-only-notice {
+  margin: 0 16px 24px;
+  padding: 11px 16px;
+  border-radius: 8px;
+  background: var(--raised);
+  text-align: center;
+}

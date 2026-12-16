@@ -37,6 +37,7 @@ import { ExpressionPanel } from "./Pickers";
 import { CloseIcon, MapPinIcon, PlusCircleIcon, PlusIcon, PollIcon, SmileIcon } from "./icons";
 import PollDialog from "./PollDialog";
 import LocationDialog from "./LocationDialog";
+import "./styles/messages.css";
 
 /** A file waiting in the tray above the composer. */
 type Staged = {
@@ -47,6 +48,15 @@ type Staged = {
 };
 
 let nextStagedId = 0;
+
+/** In place of the message box, in a room where we may only read. */
+export function ReadOnlyNotice() {
+  return (
+    <p class="read-only-notice muted" role="note">
+      You can't send messages in this room.
+    </p>
+  );
+}
 
 export default function Composer(props: {
   roomId: string;

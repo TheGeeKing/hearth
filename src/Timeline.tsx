@@ -29,7 +29,7 @@ import { userName } from "./lib/people";
 import { applyDiffsPlain, type ListDiff } from "./lib/listDiff";
 import { shiftSpan, type Span } from "./lib/timelineWindow";
 import { formatDay, formatTime } from "./lib/format";
-import Composer from "./Composer";
+import Composer, { ReadOnlyNotice } from "./Composer";
 import Message, { firstLinks, flashMessage, type MessageActions } from "./Message";
 import DeleteDialog from "./DeleteDialog";
 import Thread from "./Thread";
@@ -127,6 +127,10 @@ export default function Timeline(props: {
   const [permissions, setPermissions] = createSignal<RoomPermissions>({
     can_redact_others: false,
     can_pin: false,
+    // Until the room says otherwise: hardly any forbids them.
+    can_send: true,
+    can_react: true,
+    can_invite: false,
   });
   const [pinned, setPinnedIds] = createSignal<string[]>([]);
   const [dragging, setDragging] = createSignal(false);
@@ -672,7 +676,8 @@ export default function Timeline(props: {
     window.addEventListener("keydown", onFind);
     cleanup(() => window.removeEventListener("keydown", onFind));
     cleanup(() => jumpTurn++);
-    roomPermissions(roomId).then(setPermissions, () => {});
+    const loadPermissions = () => roomPermissions(roomId).then((p) => void (gone() || setPermissions(p)), () => {});
+    void loadPermissions();
     pinnedEvents(roomId).then(setPinnedIds, () => {});
     const unlistenTyping = await listen<TypingUpdate>("typing", (e) => {
       if (e.payload.room_id === roomId) setTypers(e.payload.users);
@@ -686,9 +691,11 @@ export default function Timeline(props: {
       flush(); // everything below is about the new list
       ready = true;
       restoreAnchor();
-      // Someone (un)pinned a message: room state events are rare, so refresh.
-      if (JSON.stringify(e.payload.diffs).includes('"kind":"state"'))
+      // Someone (un)pinned a message or changed a rank: room state events are rare, so refresh.
+      if (JSON.stringify(e.payload.diffs).includes('"kind":"state"')) {
         pinnedEvents(roomId).then(setPinnedIds, () => {});
+        void loadPermissions();
+      }
       if (items().some((i) => i.type === "timelineStart")) setReachedStart(true);
       if (atBottom()) setSeenNewestId(lastItemId());
       scheduleMarkRead();
@@ -702,12 +709,12 @@ export default function Timeline(props: {
     // Files dragged from Explorer arrive as paths through Tauri, not the DOM.
     const unlistenDrop = await getCurrentWebview().onDragDropEvent((e) => {
       const { type } = e.payload;
-      if (type === "enter" || type === "over") setDragging(true);
+      if (type === "enter" || type === "over") setDragging(permissions().can_send);
       else if (type === "leave") setDragging(false);
       else if (type === "drop") {
         setDragging(false);
         const paths = e.payload.paths;
-        if (paths.length > 0) report(sendFiles(roomId, paths, replyTo()?.event_id ?? null));
+        if (paths.length > 0 && permissions().can_send) report(sendFiles(roomId, paths, replyTo()?.event_id ?? null));
       }
     });
     // Leaving the window and coming back: draw the "New" line above whatever
@@ -995,6 +1002,7 @@ export default function Timeline(props: {
         {typingText()}
       </div>
 
+      <Show when={permissions().can_send} fallback={<ReadOnlyNotice />}>
       <Composer
         roomId={roomId}
         placeholder={`Message ${props.room.is_dm ? "@" : "#"}${name()}`}
@@ -1013,6 +1021,7 @@ export default function Timeline(props: {
         onOpenSettings={props.onOpenSettings}
         onOpenStore={props.onOpenStore}
       />
+      </Show>
 
       <Show when={dragging()}>
         <div class="drop-overlay">Drop to send to {name()}</div>

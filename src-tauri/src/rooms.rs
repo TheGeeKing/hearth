@@ -23,7 +23,9 @@ use matrix_sdk::{
             },
         },
         events::{
-            StateEventType, SyncStateEvent, room::MediaSource, space::child::SpaceChildEventContent,
+            MessageLikeEventType, StateEventType, SyncStateEvent,
+            room::{MediaSource, power_levels::RoomPowerLevels},
+            space::child::SpaceChildEventContent,
         },
     },
 };
@@ -1122,6 +1124,10 @@ pub struct RoomPermissions {
     can_redact_others: bool,
     /// We may pin and unpin messages.
     can_pin: bool,
+    /// We may write messages.
+    can_send: bool,
+    can_react: bool,
+    can_invite: bool,
 }
 
 #[tauri::command]
@@ -1134,10 +1140,27 @@ pub async fn room_permissions(
     let room = client.get_room(&room_id).ok_or("Unknown room")?;
     let me = client.user_id().ok_or("Not signed in")?;
     let levels = room.power_levels().await.map_err(err)?;
-    Ok(RoomPermissions {
+    Ok(permissions_in(
+        &levels,
+        me,
+        room.encryption_state().is_encrypted(),
+    ))
+}
+
+fn permissions_in(levels: &RoomPowerLevels, me: &UserId, encrypted: bool) -> RoomPermissions {
+    // The type the server sees, and checks. Reactions are never encrypted.
+    let message = if encrypted {
+        MessageLikeEventType::RoomEncrypted
+    } else {
+        MessageLikeEventType::RoomMessage
+    };
+    RoomPermissions {
         can_redact_others: levels.user_can_redact_event_of_other(me),
         can_pin: levels.user_can_send_state(me, StateEventType::RoomPinnedEvents),
-    })
+        can_send: levels.user_can_send_message(me, message),
+        can_react: levels.user_can_send_message(me, MessageLikeEventType::Reaction),
+        can_invite: levels.user_can_invite(me),
+    }
 }
 
 /// Add our reaction with this key, or remove it if already there.
@@ -1296,4 +1319,60 @@ pub async fn mark_read(
     crate::receipts::mark_read(&timeline, crate::settings::private_receipts(&app))
         .await
         .map_err(err)
+}
+
+#[cfg(test)]
+mod tests {
+    use matrix_sdk::ruma::{
+        RoomVersionId,
+        events::{TimelineEventType, room::power_levels::RoomPowerLevelsEventContent},
+        int, room_id,
+        room_version_rules::AuthorizationRules,
+        user_id,
+    };
+    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+    use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
+
+    use super::*;
+
+    /// A room where only admins write, anyone reacts, and encrypted messages
+    /// have a level of their own.
+    #[tokio::test]
+    async fn permissions_follow_the_levels_of_each_kind_of_event() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let room_id = room_id!("!a:hs.org");
+        let (admin, mod_, me) = (
+            user_id!("@admin:hs.org"),
+            user_id!("@mod:hs.org"),
+            user_id!("@me:hs.org"),
+        );
+        let mut content = RoomPowerLevelsEventContent::new(&AuthorizationRules::V1);
+        content.events_default = int!(100);
+        content.events.insert(TimelineEventType::Reaction, int!(0));
+        content
+            .events
+            .insert(TimelineEventType::RoomEncrypted, int!(50));
+        content.invite = int!(50);
+        content.users.insert(admin.to_owned(), int!(100));
+        content.users.insert(mod_.to_owned(), int!(50));
+        let f = EventFactory::new().room(room_id).sender(admin);
+        let room = server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(room_id)
+                    .add_state_event(f.create(admin, RoomVersionId::V10))
+                    .add_state_event(f.event(content).state_key("")),
+            )
+            .await;
+        let levels = room.power_levels().await.unwrap();
+
+        let p = permissions_in(&levels, me, false);
+        assert!(!p.can_send && p.can_react && !p.can_invite && !p.can_pin);
+        let p = permissions_in(&levels, mod_, false);
+        assert!(!p.can_send && p.can_react && p.can_invite);
+        assert!(permissions_in(&levels, mod_, true).can_send);
+        assert!(!permissions_in(&levels, me, true).can_send);
+        assert!(permissions_in(&levels, admin, false).can_send);
+    }
 }
