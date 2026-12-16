@@ -174,7 +174,7 @@ async fn read_levels(room: &Room) -> CmdResult<RoomPowerLevels> {
 }
 
 /// Change the event the server has, and return what it then says.
-async fn change_levels(
+pub(crate) async fn change_levels(
     room: &Room,
     change: impl FnOnce(&mut Value, &RoomPowerLevels) -> CmdResult<()>,
 ) -> CmdResult<RoomPowerLevels> {
