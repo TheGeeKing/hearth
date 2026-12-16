@@ -344,7 +344,8 @@ export default function Composer(props: {
         );
         unstage(item.id);
       }
-      update("");
+      // Only the caption is gone: what was added during the upload stays.
+      update(text().trimStart().startsWith(raw) ? text().trimStart().slice(raw.length).trimStart() : text());
       setToken(null);
       chosen = [];
       props.onCancel();
