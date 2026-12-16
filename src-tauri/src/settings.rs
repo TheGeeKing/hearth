@@ -207,7 +207,17 @@ pub fn save(app: &AppHandle, settings: &Settings) -> Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    std::fs::write(&path, serde_json::to_string_pretty(settings)?).context("write settings")
+    write_whole(&path, &serde_json::to_string_pretty(settings)?).context("write settings")
+}
+
+/// Write beside the file, then rename: whoever reads it meanwhile sees the old
+/// text or the new one, never half a file (which would reset every setting).
+fn write_whole(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let temp = path.with_extension("json.tmp");
+    std::fs::write(&temp, text)?;
+    std::fs::rename(&temp, path)
 }
 
 fn key_entry(provider: GifProvider) -> Result<keyring::Entry> {
