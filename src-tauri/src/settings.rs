@@ -63,6 +63,17 @@ pub enum GifRating {
     R,
 }
 
+/// Whether a desktop pop-up shows what a message says.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum NotificationText {
+    #[default]
+    Always,
+    /// Not for rooms that are encrypted, or not known to be plain.
+    NotEncrypted,
+    Never,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Settings {
@@ -75,6 +86,8 @@ pub struct Settings {
     pub pack_spaces: Vec<String>,
     /// Desktop notifications for messages and invites.
     pub notifications: bool,
+    /// Whether pop-ups show the text of messages.
+    pub notification_text: NotificationText,
     /// Closing the window keeps the app running in the system tray.
     pub close_to_tray: bool,
     /// Read receipts go to the homeserver only, not to the people in the room.
@@ -147,6 +160,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             notifications: true,
+            notification_text: NotificationText::default(),
             private_receipts: false,
             account_mutes: HashMap::new(),
             muted_rooms: HashMap::new(),
@@ -242,6 +256,7 @@ pub struct SettingsView {
     has_giphy_key: bool,
     has_klipy_key: bool,
     notifications: bool,
+    notification_text: NotificationText,
     close_to_tray: bool,
     private_receipts: bool,
 }
@@ -249,6 +264,7 @@ pub struct SettingsView {
 fn view(settings: &Settings) -> SettingsView {
     SettingsView {
         notifications: settings.notifications,
+        notification_text: settings.notification_text,
         close_to_tray: settings.close_to_tray,
         private_receipts: settings.private_receipts,
         gif_provider: settings.gif_provider,
@@ -284,9 +300,11 @@ pub fn update_desktop_settings(
     app: AppHandle,
     notifications: bool,
     close_to_tray: bool,
+    notification_text: NotificationText,
 ) -> CmdResult<SettingsView> {
     let mut settings = load(&app);
     settings.notifications = notifications;
+    settings.notification_text = notification_text;
     settings.close_to_tray = close_to_tray;
     save(&app, &settings).map_err(|e| format!("{e:#}"))?;
     Ok(view(&settings))
@@ -438,6 +456,50 @@ mod tests {
         assert!(!settings.private_receipts);
         assert!(!settings.notifications && settings.close_to_tray);
         assert_eq!(settings.gif_rating, GifRating::Pg);
+    }
+
+    /// An old file has no such setting: pop-ups keep showing the text, as before.
+    #[test]
+    fn an_old_file_still_loads_and_shows_the_text() {
+        let old = r##"{
+            "gif_provider": "klipy",
+            "gif_send_mode": "link",
+            "gif_rating": "r",
+            "klipy_customer_id": "abc",
+            "pack_spaces": ["#packs:x"],
+            "notifications": false,
+            "close_to_tray": false,
+            "private_receipts": true,
+            "account_mutes": { "@a:x": { "rooms": { "!r:x": 5 }, "users": ["@spam:x"] } },
+            "muted_rooms": { "!old:x": 7 },
+            "muted_users": ["@old:x"]
+        }"##;
+        let settings: Settings = serde_json::from_str(old).unwrap();
+        assert_eq!(settings.notification_text, NotificationText::Always);
+        assert_eq!(settings.gif_provider, GifProvider::Klipy);
+        assert_eq!(settings.gif_send_mode, GifSendMode::Link);
+        assert_eq!(settings.gif_rating, GifRating::R);
+        assert_eq!(settings.klipy_customer_id, "abc");
+        assert_eq!(settings.pack_spaces, ["#packs:x"]);
+        assert!(!settings.notifications && !settings.close_to_tray && settings.private_receipts);
+        assert_eq!(settings.mutes_of("@a:x").rooms.get("!r:x"), Some(&5));
+        assert!(settings.mutes_of("@a:x").users.contains("@spam:x"));
+        assert_eq!(settings.muted_rooms.get("!old:x"), Some(&7));
+        assert!(settings.muted_users.contains("@old:x"));
+    }
+
+    #[test]
+    fn the_text_setting_is_saved_under_a_stable_name() {
+        for (value, name) in [
+            (NotificationText::Always, "always"),
+            (NotificationText::NotEncrypted, "not_encrypted"),
+            (NotificationText::Never, "never"),
+        ] {
+            assert_eq!(serde_json::to_value(value).unwrap(), name);
+            let settings: Settings =
+                serde_json::from_str(&format!(r#"{{ "notification_text": "{name}" }}"#)).unwrap();
+            assert_eq!(settings.notification_text, value);
+        }
     }
 
     #[test]

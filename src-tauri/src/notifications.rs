@@ -17,7 +17,7 @@ use std::{
 };
 
 use matrix_sdk::{
-    Client, Room, RoomState,
+    Client, EncryptionState, Room, RoomState,
     deserialized_responses::RawAnySyncOrStrippedTimelineEvent,
     ruma::{
         OwnedUserId, RoomId, UserId,
@@ -39,7 +39,10 @@ use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_notification::NotificationExt;
 
-use crate::{auth::AppState, room_names, rooms::ChatState, session, settings, tray};
+use crate::{
+    auth::AppState, room_names, rooms::ChatState, session, settings, settings::NotificationText,
+    tray,
+};
 
 /// Longest message excerpt shown in a toast.
 const MAX_BODY_CHARS: usize = 200;
@@ -198,9 +201,7 @@ async fn handle(
     else {
         return;
     };
-    let body = match text {
-        Text::Content(text) | Text::Notice(text) => text,
-    };
+    let body = body_text(text, settings.notification_text, &room.encryption_state());
     // With several accounts, say which one it is for.
     if session::load_index().is_ok_and(|i| i.accounts.len() > 1) {
         title = format!("{title} ({me})");
@@ -255,6 +256,24 @@ fn event_id_of(notification: &Notification) -> Option<String> {
 fn window_is_focused(app: &AppHandle) -> bool {
     app.get_webview_window("main")
         .is_some_and(|w| w.is_focused().unwrap_or(false) && w.is_visible().unwrap_or(false))
+}
+
+/// What the pop-up says when the text is hidden.
+const HIDDEN_TEXT: &str = "New message";
+
+/// The body of the pop-up. Hidden text hides everything of what was sent (the
+/// question of a poll, an emoji, a file name), not only message bodies.
+fn body_text(text: Text, mode: NotificationText, encryption: &EncryptionState) -> String {
+    let shown = match mode {
+        NotificationText::Always => true,
+        // What is not known to be plain is treated as encrypted.
+        NotificationText::NotEncrypted => matches!(encryption, EncryptionState::NotEncrypted),
+        NotificationText::Never => false,
+    };
+    match text {
+        Text::Content(_) if !shown => HIDDEN_TEXT.to_owned(),
+        Text::Content(text) | Text::Notice(text) => text,
+    }
 }
 
 /// What a pop-up says about an event.
@@ -802,6 +821,69 @@ mod tests {
         assert_eq!(said(&sticker(ME)), None);
         let own_knock = member_event(ME, "knock");
         assert_eq!(text(&own_knock, |f| f.can_answer_knocks = true), None);
+    }
+
+    /// Every kind of content, as it would show, with the text on and off.
+    fn every_content() -> Vec<Text> {
+        [
+            "hello",
+            "Sent an image",
+            "Sent a file: salaries.xlsx",
+            "Sent an encrypted message",
+            "Sent a sticker",
+            "Started a poll: Who stays late?",
+            "Reacted with 🎉",
+        ]
+        .map(|t| Text::Content(t.to_owned()))
+        .into()
+    }
+
+    #[test]
+    fn hidden_text_shows_nothing_of_what_was_sent() {
+        for mode in [NotificationText::Never, NotificationText::NotEncrypted] {
+            for text in every_content() {
+                let body = body_text(text, mode, &EncryptionState::Encrypted);
+                assert_eq!(body, "New message");
+            }
+        }
+        // A request to join or a call says nothing of the content: it stays.
+        let call = Text::Notice("Is calling you".to_owned());
+        let body = body_text(call, NotificationText::Never, &EncryptionState::Encrypted);
+        assert_eq!(body, "Is calling you");
+    }
+
+    #[test]
+    fn text_is_shown_when_the_setting_allows_it() {
+        let say =
+            |mode, encryption| body_text(Text::Content("hello".to_owned()), mode, &encryption);
+        assert_eq!(
+            say(NotificationText::Always, EncryptionState::Encrypted),
+            "hello"
+        );
+        assert_eq!(
+            say(NotificationText::Always, EncryptionState::Unknown),
+            "hello"
+        );
+        assert_eq!(
+            say(
+                NotificationText::NotEncrypted,
+                EncryptionState::NotEncrypted
+            ),
+            "hello"
+        );
+        assert_eq!(
+            say(NotificationText::NotEncrypted, EncryptionState::Encrypted),
+            "New message"
+        );
+        // Not knowing is not good enough to show it.
+        assert_eq!(
+            say(NotificationText::NotEncrypted, EncryptionState::Unknown),
+            "New message"
+        );
+        assert_eq!(
+            say(NotificationText::Never, EncryptionState::NotEncrypted),
+            "New message"
+        );
     }
 
     #[test]
