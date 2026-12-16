@@ -317,9 +317,12 @@ export default function Timeline(props: {
   /** The room is being reopened: the Rust timeline is briefly gone. */
   let trimming = false;
 
+  /** Reopening the room closes its thread in the backend: not while one is being read. */
+  const canTrim = () => items().length > MAX_LOADED_ITEMS && threadId() === null && atBottom();
+
   /** Not reset by later calls, so busy rooms still get trimmed. */
   function scheduleTrim() {
-    if (trimTimer !== undefined || items().length <= MAX_LOADED_ITEMS || !atBottom()) return;
+    if (trimTimer !== undefined || !canTrim()) return;
     trimTimer = window.setTimeout(() => {
       trimTimer = undefined;
       // Reopening swaps the whole list: never do it while the user is
@@ -335,7 +338,7 @@ export default function Timeline(props: {
   }
 
   async function trim() {
-    if (trimming || loadingOlder() || !atBottom() || items().length <= MAX_LOADED_ITEMS) return;
+    if (trimming || loadingOlder() || !canTrim()) return;
     trimming = true;
     setReachedStart(false);
     try {
