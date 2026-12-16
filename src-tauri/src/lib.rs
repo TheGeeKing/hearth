@@ -32,6 +32,7 @@ mod session;
 mod settings;
 mod spoilers;
 mod stickers;
+mod threads;
 mod timeline_view;
 mod tray;
 mod updates;

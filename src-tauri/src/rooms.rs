@@ -4,7 +4,10 @@
 //! - `room-list`: `Vec<ListDiff<RoomSummary>>`
 //! - `timeline`: `{ room_id, diffs: Vec<ListDiff<TimelineItemView>> }`
 
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
 
 use futures_util::{StreamExt, pin_mut};
 use matrix_sdk::{
@@ -40,6 +43,7 @@ use tokio::sync::Mutex;
 use crate::{
     auth::AppState,
     diff::ListDiff,
+    threads,
     timeline_view::{TimelineItemView, reply_needing_details, timeline_item_view},
 };
 
@@ -76,6 +80,8 @@ struct OpenThread {
     thread_id: OwnedEventId,
     timeline: Arc<Timeline>,
     task: JoinHandle<()>,
+    /// Loads the thread back to its root.
+    loader: JoinHandle<()>,
 }
 
 /// Running sync and the room currently shown in the UI.
@@ -84,6 +90,11 @@ pub struct ChatState {
     sync: Mutex<Option<SyncHandle>>,
     open: Mutex<Option<OpenRoom>>,
     thread: Mutex<Option<OpenThread>>,
+    /// Held while a thread is being opened, like `open_gate` for rooms.
+    thread_gate: Mutex<()>,
+    /// Changes each time a thread is opened or closed, so that an opening that
+    /// was overtaken meanwhile gives up.
+    thread_turn: AtomicU64,
     /// Held while a room is being opened, so quick room switches run one
     /// after the other instead of interleaving.
     open_gate: Mutex<()>,
@@ -103,9 +114,7 @@ impl ChatState {
 
     /// Stop everything (used on sign-out).
     pub async fn shutdown(&self) {
-        if let Some(thread) = self.thread.lock().await.take() {
-            thread.task.abort();
-        }
+        close_thread_inner(self).await;
         if let Some(open) = self.open.lock().await.take() {
             open.task.abort();
             open.typing_task.abort();
@@ -637,20 +646,35 @@ pub(crate) async fn timeline_in(
     let Some(thread_id) = thread_id else {
         return open_timeline(chat, room_id).await;
     };
-    match chat.thread.lock().await.as_ref() {
-        Some(t) if t.room_id.as_str() == room_id && t.thread_id.as_str() == thread_id => {
-            Ok(t.timeline.clone())
+    let find = || async {
+        match chat.thread.lock().await.as_ref() {
+            Some(t) if t.room_id.as_str() == room_id && t.thread_id.as_str() == thread_id => {
+                Some(t.timeline.clone())
+            }
+            _ => None,
         }
-        _ => Err("This thread is not open".into()),
+    };
+    if let Some(timeline) = find().await {
+        return Ok(timeline);
     }
+    // It may still be opening: wait for that to finish.
+    let _gate = chat.thread_gate.lock().await;
+    find()
+        .await
+        .ok_or_else(|| "This thread is not open".to_owned())
 }
 
-async fn close_thread_inner(chat: &ChatState) {
+/// Close the open thread and stop any opening under way. Returns the new turn.
+async fn close_thread_inner(chat: &ChatState) -> u64 {
+    let turn = chat.thread_turn.fetch_add(1, Ordering::SeqCst) + 1;
     if let Some(thread) = chat.thread.lock().await.take() {
         thread.task.abort();
+        thread.loader.abort();
         let _ = thread.task.await;
+        let _ = thread.loader.await;
         drop(thread.timeline);
     }
+    turn
 }
 
 /// Open the thread rooted at `thread_id` in the open room. A message with no
@@ -662,34 +686,38 @@ pub async fn open_thread(
     room_id: String,
     thread_id: String,
 ) -> CmdResult<()> {
+    let turn = close_thread_inner(&chat).await;
     let room = open_timeline(&chat, &room_id).await?.room().clone();
     let thread_id = EventId::parse(&thread_id).map_err(err)?;
-    close_thread_inner(&chat).await;
-    let timeline = Arc::new(
-        room.timeline_builder()
-            .with_focus(TimelineFocus::Thread {
-                thread_id: thread_id.clone(),
-            })
-            .build()
-            .await
-            .map_err(err)?,
-    );
+    let _gate = chat.thread_gate.lock().await;
+    let overtaken = || chat.thread_turn.load(Ordering::SeqCst) != turn;
+    if overtaken() {
+        return Ok(());
+    }
+    let timeline = threads::build(&room, &thread_id).await.map_err(err)?;
+    let mut open = chat.thread.lock().await;
+    // Closed, or another thread asked for, while this one was being built.
+    if overtaken() {
+        return Ok(());
+    }
     let task = tauri::async_runtime::spawn(thread_task(
         app,
         room.room_id().to_owned(),
         thread_id.clone(),
         timeline.clone(),
     ));
-    *chat.thread.lock().await = Some(OpenThread {
-        room_id: room.room_id().to_owned(),
-        thread_id,
-        timeline: timeline.clone(),
-        task,
-    });
-    tauri::async_runtime::spawn(async move {
-        if let Err(e) = timeline.paginate_backwards(PAGINATION_BATCH).await {
+    let loading = timeline.clone();
+    let loader = tauri::async_runtime::spawn(async move {
+        if let Err(e) = threads::load_all(&loading).await {
             tracing::warn!("thread pagination failed: {e}");
         }
+    });
+    *open = Some(OpenThread {
+        room_id: room.room_id().to_owned(),
+        thread_id,
+        timeline,
+        task,
+        loader,
     });
     Ok(())
 }
