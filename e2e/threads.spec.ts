@@ -222,6 +222,20 @@ test.describe("threads that are slow or fail", () => {
     await expect(bodies(threadPanel(app))).toHaveText(TOOLS);
     await expect(threadPanel(app).locator(".error")).toHaveCount(0);
   });
+
+  test("a reply that fails to send is reported and kept, and the report can be dismissed", async ({ app }) => {
+    await gardenWithThreads(app);
+    await openThread(app, "Which seeds?");
+    await expect(bodies(threadPanel(app))).toHaveText(SEEDS);
+    await fake.fail(app, "send_message", "no network");
+    await replyBox(app).fill("Parsley");
+    await replyBox(app).press("Enter");
+    const error = threadPanel(app).getByText("no network");
+    await expect(error).toBeVisible();
+    await expect(replyBox(app)).toHaveValue("Parsley");
+    await error.click();
+    await expect(error).toHaveCount(0);
+  });
 });
 
 test.describe("threads and the rest of the room", () => {
