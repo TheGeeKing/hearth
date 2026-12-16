@@ -179,6 +179,25 @@ test.describe("the menu of a person", () => {
     await expect(app.getByRole("menuitem", { name: "Send message" })).toBeVisible();
   });
 
+  test("from the keyboard alone: open the list, move through it, open a menu and come back to the row", async ({ app }) => {
+    await openApp(app);
+    await openRoom(app, "Garden Club", "general");
+    const button = app.getByTitle("Member list");
+    await button.focus();
+    await app.keyboard.press("Enter");
+    await expect(panel(app)).toBeVisible();
+    // One tab stop for the rows: Tab lands on one, the arrows move to the next.
+    await rowOf(app, "Alex").focus();
+    await app.keyboard.press("ArrowDown");
+    await expect(rows(app).nth(1)).toBeFocused();
+    await app.keyboard.press("ContextMenu");
+    await expect(app.getByRole("menuitem", { name: "Send message" })).toBeVisible();
+    await app.keyboard.press("Escape");
+    await expect(app.getByRole("menuitem", { name: "Send message" })).toHaveCount(0);
+    await expect(rows(app).nth(1)).toBeFocused();
+    await expect(panel(app)).toBeVisible();
+  });
+
   test("asks before giving admin, and says what it can't take back", async ({ app }) => {
     await openMembers(app);
     await rowOf(app, "Sam").click({ button: "right" });

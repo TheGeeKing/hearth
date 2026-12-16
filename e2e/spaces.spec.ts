@@ -116,6 +116,24 @@ test.describe("sub-spaces in the sidebar", () => {
     await expect(sidebarRooms(app).filter({ hasText: "roses" })).toHaveCount(0);
   });
 
+  test("fold and unfold with the keyboard, which stays on the same button", async ({ app }) => {
+    await openApp(app);
+    await withSub(app);
+    await app.getByRole("button", { name: "Garden Club", exact: true }).first().click();
+    const chevron = (name: string) => app.getByRole("button", { name });
+    await chevron("Fold Beds").focus();
+    await app.keyboard.press("Space");
+    await expect(sidebarRooms(app).filter({ hasText: "roses" })).toHaveCount(0);
+    await expect(chevron("Unfold Beds")).toBeFocused();
+    await app.keyboard.press("Enter");
+    await expect(sidebarRooms(app).filter({ hasText: "roses" })).toHaveCount(1);
+    await expect(chevron("Fold Beds")).toBeFocused();
+    // The name next to it opens the space home, also from the keyboard.
+    await app.keyboard.press("Tab");
+    await app.keyboard.press("Enter");
+    await expect(home(app).getByRole("heading", { name: "Beds" })).toBeVisible();
+  });
+
   test("the rooms are drawn in the order the list gives them", async ({ app }) => {
     await openApp(app);
     await withSub(app);
