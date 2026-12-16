@@ -25,6 +25,10 @@ function setup(initial: Setup = {}) {
       setEditing(null);
       setReplyTo(null);
     }),
+    onResume: vi.fn((to: { replyTo: EventItem | null; editing: EventItem | null }) => {
+      setReplyTo(to.replyTo);
+      setEditing(to.editing);
+    }),
     onEditLast: vi.fn(),
     onError: vi.fn(),
     onOpenSettings: vi.fn(),

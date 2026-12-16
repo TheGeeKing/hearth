@@ -158,6 +158,7 @@ export default function Thread(props: {
         replyTo={null}
         editing={editing()}
         onCancel={() => setEditing(null)}
+        onResume={(to) => setEditing(to.editing)}
         onEditLast={editLastOwnMessage}
         onError={setError}
         onOpenSettings={props.onOpenSettings}

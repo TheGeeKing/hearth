@@ -2,6 +2,8 @@
 // switching rooms and restarting the app. It is plain text on disk (it can be
 // from an encrypted room), so signing out deletes it.
 
+import { createSignal } from "solid-js";
+
 const PREFIX = "hearth.draft.";
 
 /** Matrix user ID of the account on screen. */
@@ -41,6 +43,23 @@ export function saveDraft(roomId: string, threadId: string | null | undefined, t
   } catch {
     // Storage full or unavailable: the draft is just not kept.
   }
+}
+
+/** A draft that text came back to because it could not be sent, what it holds now, and why. */
+export type Returned = { roomId: string; threadId: string | null; text: string; reason: string };
+const [returned, setReturned] = createSignal<Returned | null>(null);
+export { returned };
+
+/**
+ * Put a message that could not be sent back into its draft, above anything
+ * written there since. The message box open on that room or thread, if any,
+ * shows it: not always the one that sent it.
+ */
+export function returnToDraft(roomId: string, threadId: string | null, text: string, reason: string) {
+  const since = loadDraft(roomId, threadId);
+  const whole = since ? `${text}\n${since}` : text;
+  saveDraft(roomId, threadId, whole);
+  setReturned({ roomId, threadId, text: whole, reason });
 }
 
 /**
