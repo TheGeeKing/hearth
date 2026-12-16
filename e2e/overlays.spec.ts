@@ -165,12 +165,13 @@ test.describe("menus", () => {
   });
 
   test("the sort menu keeps the choice and closes", async ({ app }) => {
-    const az = app.getByRole("menuitem", { name: "A–Z" });
+    const az = app.getByRole("menuitemcheckbox", { name: "A–Z" });
     await app.getByTitle("Sort rooms").click();
     await az.click();
     await expect(app.getByRole("menu")).toHaveCount(0);
     await app.getByTitle("Sort rooms").click();
-    await expect(az.locator(".radio")).toHaveClass(/checked/);
+    await expect(az).toBeChecked();
+    await expect(app.getByRole("menuitemcheckbox", { checked: true })).toHaveCount(1);
     await app.keyboard.press("Escape");
     await expect(app.getByRole("menu")).toHaveCount(0);
   });

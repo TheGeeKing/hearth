@@ -373,7 +373,6 @@ a { color: var(--link); }
   border: 2px solid var(--text-muted);
   border-radius: 50%;
 }
-.radio.checked { border-color: var(--success); background: radial-gradient(var(--success) 45%, transparent 50%); }
 
 .room-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .channel-icon { display: grid; place-items: center; width: 24px; color: var(--channel); }

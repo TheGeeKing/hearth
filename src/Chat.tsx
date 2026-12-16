@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, createStore, For, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createStore, flush, For, onCleanup, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { listen } from "@tauri-apps/api/event";
 import { RoomAvatar, UserAvatar } from "./Avatar";
@@ -66,6 +66,24 @@ import { ExploreDialog } from "./rooms/Explore";
 import { InviteView, KnockedView } from "./rooms/InviteView";
 import { NewRoomDialog } from "./rooms/NewRoom";
 import { StartChatDialog } from "./rooms/StartChat";
+
+const SORTS: { label: string; value: RoomSort }[] = [
+  { label: "Latest activity", value: "recent" },
+  { label: "Unread first", value: "unread" },
+  { label: "A–Z", value: "az" },
+  { label: "Custom (drag to reorder)", value: "custom" },
+];
+
+/** Open a menu that ends just above an element at the bottom of the window. */
+function openMenuAbove(below: Element, items: MenuItem[], keyboard: boolean) {
+  const { left, top } = below.getBoundingClientRect();
+  const openAt = (y: number) => openContextMenuAt(left + 8, y, items, { keyboard });
+  // Its height is only known once drawn: draw it, then put it in place, before anything shows.
+  openAt(0);
+  flush();
+  const height = document.querySelector("body > .context-menu")?.getBoundingClientRect().height ?? 0;
+  openAt(top - height - 4);
+}
 
 export default function Chat(props: {
   user: UserInfo;
@@ -164,21 +182,17 @@ export default function Chat(props: {
     const v = view();
     return isSpaceView(v) ? rooms.find((r) => r.room_id === v) : undefined;
   };
-  /** "Sort" popup under the sidebar's sort button: pick how rooms are ordered. */
+  /** How the rooms of the sidebar are ordered. */
+  const sortChoices = (): MenuItem[] =>
+    SORTS.map(({ label, value }) => ({
+      label,
+      checked: prefs().roomSort === value,
+      onClick: () => setPref("roomSort", value),
+    }));
+  /** The same, under the sidebar's sort button. */
   function openSortMenu(e: MouseEvent) {
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const choice = (label: string, value: RoomSort): MenuItem => ({
-      label,
-      icon: () => <span class={["radio", { checked: prefs().roomSort === value }]} />,
-      onClick: () => setPref("roomSort", value),
-    });
-    openContextMenuAt(rect.left, rect.bottom + 4, [
-      { heading: "Sort" },
-      choice("Latest activity", "recent"),
-      choice("Unread first", "unread"),
-      choice("A–Z", "az"),
-      choice("Custom (drag to reorder)", "custom"),
-    ], { keyboard: e.detail === 0 });
+    openContextMenuAt(rect.left, rect.bottom + 4, [{ heading: "Sort" }, ...sortChoices()], { keyboard: e.detail === 0 });
   }
   const sidebarTitle = () =>
     view() === "home" ? "Direct Messages" : view() === "rooms" ? "Rooms" : (currentSpace()?.name ?? "Space");
@@ -286,6 +300,7 @@ export default function Chat(props: {
       { heading: "Accounts" },
       ...accounts.map((a): MenuItem => ({
         label: a.active ? `${a.user_id} (current)` : a.user_id,
+        icon: () => <UserAvatar userId={a.user_id} size={18} />,
         badge: a.active ? 0 : accountUnread()[a.account_id]?.notifications,
         badgeAlert: !!accountUnread()[a.account_id]?.mentions,
         onClick: () => {
@@ -301,9 +316,7 @@ export default function Chat(props: {
         onClick: props.onSignOut,
       },
     ];
-    const rect = anchor.getBoundingClientRect();
-    // Rough height (rows ~34px) so the menu sits above the panel, not over it.
-    openContextMenuAt(rect.left, rect.top - (items.length * 34 + 16), items, { keyboard });
+    openMenuAbove(anchor.closest(".user-panel") ?? anchor, items, keyboard);
   }
 
   configureUserActions({ ownUserId: () => props.user.user_id, onOpenRoom: openRoom });

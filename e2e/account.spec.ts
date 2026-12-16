@@ -113,3 +113,16 @@ test.describe("accounts", () => {
     await expect(app.getByText("Your session has ended. Please sign in again.")).toBeVisible();
   });
 });
+
+test("the account menu ends just above the panel, however many accounts there are", async ({ app }) => {
+  await openApp(app);
+  const panel = (await app.locator(".user-panel").boundingBox())!;
+  for (const n of [1, 9]) {
+    await fake.answer(app, "list_accounts", Array.from({ length: n }, (_, i) => ({ account_id: `a${i + 1}`, user_id: `@alex${i}:matrix.org`, active: i === 0 })));
+    await app.getByTitle("Switch account").click();
+    await expect(app.locator("body > .context-menu").getByText("Add account")).toBeVisible();
+    const menu = (await app.locator("body > .context-menu").boundingBox())!;
+    expect(Math.abs(menu.y + menu.height + 4 - panel.y)).toBeLessThanOrEqual(1);
+    await app.keyboard.press("Escape");
+  }
+});

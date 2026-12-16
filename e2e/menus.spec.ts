@@ -85,7 +85,8 @@ test.describe("menus by keyboard", () => {
   test("a button that drops a menu down puts the keyboard in it", async ({ app }) => {
     await app.getByTitle("Sort rooms").focus();
     await app.keyboard.press("Enter");
-    await expect(entry(app, "Latest activity")).toBeFocused();
+    await expect(tick(app, "Latest activity")).toBeFocused();
+    await expect(tick(app, "Latest activity")).toBeChecked();
     await app.keyboard.press("Escape");
     await expect(app.getByTitle("Sort rooms")).toBeFocused();
   });
