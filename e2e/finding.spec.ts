@@ -72,6 +72,7 @@ test.describe("the quick switcher", () => {
     await app.keyboard.type("garden");
     await app.keyboard.press("Enter");
     await expect(app.getByRole("button", { name: "Garden Club", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(app.getByRole("region", { name: "Garden Club home" })).toBeVisible();
   });
 
   test("an invitation opens its invitation", async ({ app }) => {

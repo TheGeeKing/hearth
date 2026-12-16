@@ -1,7 +1,7 @@
 import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 import { RoomAvatar } from "./Avatar";
 import type { RoomSummary } from "./lib/api";
-import { explore, openRoom, openSpace, startChat } from "./lib/navigation";
+import { explore, openRoom, startChat } from "./lib/navigation";
 import { offerText } from "./lib/prefill";
 import { localpart, roomName } from "./lib/people";
 import { recentRooms } from "./lib/recentRooms";
@@ -58,7 +58,8 @@ export default function QuickSwitcher(props: {
       id: `${uid}-${room.room_id}`,
       key: room.room_id,
       room,
-      run: () => (room.is_space ? openSpace(room.room_id) : openRoom(room.room_id)),
+      // A space we are in shows its home, an invitation to one its own view.
+      run: () => openRoom(room.room_id),
     }));
     const q = typed();
     if (!q) return found;
