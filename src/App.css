@@ -913,7 +913,8 @@ audio { display: block; margin: 0.2rem 0; }
   place-items: center;
   padding: 1rem;
   background: rgb(0 0 0 / 0.45);
-  z-index: 10;
+  /* Over the settings screen, a call and a profile card, which can open one. */
+  z-index: 60;
 }
 .modal:focus { outline: none; }
 .modal {
