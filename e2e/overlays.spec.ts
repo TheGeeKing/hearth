@@ -29,7 +29,62 @@ test.beforeEach(async ({ app }) => {
   await expect(row(app, SWAP)).toBeVisible();
 });
 
+/** Every dialog window: how it opens, and the button that closes it. */
+const DIALOGS: { name: string; close: string; open: (page: Page) => Promise<void> }[] = [
+  { name: "Room settings", close: "Close", open: (p) => headerButton(p, "Room settings") },
+  { name: "Invite to general", close: "Done", open: (p) => headerButton(p, "Invite people") },
+  { name: "Leave general?", close: "Cancel", open: (p) => headerButton(p, "Leave room") },
+  { name: "New room", close: "Cancel", open: (p) => p.locator(".sidebar").getByTitle("Create a room").click() },
+  { name: "Join or explore rooms", close: "Close", open: (p) => p.getByRole("button", { name: "Explore public rooms" }).click() },
+  { name: "Sticker packs", close: "Close", open: (p) => p.getByRole("button", { name: "Sticker & emoji packs" }).click() },
+  { name: "Create a poll", close: "Cancel", open: (p) => p.getByTitle("Create a poll").click() },
+  { name: "Share a location", close: "Cancel", open: (p) => p.getByTitle("Share a location").click() },
+  { name: "Delete message?", close: "Cancel", open: (p) => fromMenu(p, "Delete") },
+  { name: "Forward message", close: "Done", open: (p) => fromMenu(p, "Forward") },
+  { name: "Event source", close: "Close", open: (p) => fromMenu(p, "View source") },
+  { name: "Report message", close: "Cancel", open: (p) => fromMenu(p, "Report") },
+];
+
 test.describe("dialogs", () => {
+  for (const { name, close, open } of DIALOGS) {
+    test(`${name}: closes with Escape, its button and a click outside, and reopens`, async ({ app }) => {
+      const dialog = app.getByRole("dialog", { name, exact: true });
+      const ways: ((d: Locator) => Promise<void>)[] = [
+        () => app.keyboard.press("Escape"),
+        (d) => d.getByRole("button", { name: close, exact: true }).click(),
+        () => clickOutside(app),
+      ];
+      for (const leave of ways) {
+        await open(app);
+        await expect(dialog).toBeVisible();
+        // The keyboard is in the dialog, not in the page behind it.
+        await expect.poll(() => dialog.evaluate((d) => d.contains(document.activeElement)), "focus in the dialog").toBe(true);
+        await leave(dialog);
+        await expect(dialog).toHaveCount(0);
+        await expect(app.locator(".modal-backdrop")).toHaveCount(0);
+      }
+      // Nothing is left in the way of the room.
+      await app.getByPlaceholder("Message #general").click();
+      await app.keyboard.type("still works");
+      await expect(app.getByPlaceholder("Message #general")).toHaveValue("still works");
+    });
+  }
+
+  test("Start a chat: closes with Escape, its button and a click outside, and reopens", async ({ app }) => {
+    await app.getByRole("button", { name: "Direct messages", exact: true }).click();
+    const dialog = app.getByRole("dialog", { name: "Start a chat" });
+    for (const leave of [
+      () => app.keyboard.press("Escape"),
+      () => dialog.getByRole("button", { name: "Cancel" }).click(),
+      () => clickOutside(app),
+    ]) {
+      await app.getByTitle("Start a chat").click();
+      await expect(app.getByPlaceholder("@name:server.org")).toBeFocused();
+      await leave();
+      await expect(dialog).toHaveCount(0);
+    }
+  });
+
   test("a reopened dialog starts fresh: no old text, no old error", async ({ app }) => {
     const dialog = app.getByRole("dialog", { name: "Invite to general" });
     await fake.fail(app, "invite_user", "user not found");
@@ -53,6 +108,21 @@ test.describe("dialogs", () => {
     await dialog.getByRole("button", { name: "Delete" }).click();
     await expect(dialog).toHaveCount(0);
     expect(await fake.calls(app, "delete_message")).toHaveLength(2);
+  });
+
+  test("selecting text in a field and letting go outside does not close the dialog", async ({ app }) => {
+    await app.getByTitle("Create a poll").click();
+    const dialog = app.getByRole("dialog", { name: "Create a poll" });
+    const question = dialog.getByPlaceholder("What do you want to ask?");
+    await question.fill("Which day suits everyone?");
+    const at = (await question.boundingBox())!;
+    await app.mouse.move(at.x + 60, at.y + at.height / 2);
+    await app.mouse.down();
+    await app.mouse.move(3, at.y, { steps: 5 });
+    await app.mouse.up();
+    // The next answer lands in the dialog that is still there.
+    await dialog.getByPlaceholder("Answer 1").fill("Saturday");
+    await expect(question).toHaveValue("Which day suits everyone?");
   });
 });
 
@@ -152,6 +222,19 @@ test.describe("one thing on top of another: Escape closes only the top one", () 
     await expect(app.locator(".composer-context")).toBeVisible();
   });
 
+  test("a kick confirmation over a profile card", async ({ app }) => {
+    await row(app, SWAP).locator(".sender").click();
+    await card(app).getByRole("button", { name: "Kick from room" }).click();
+    const confirm = app.getByRole("dialog", { name: "Kick from room" });
+    await confirm.getByRole("textbox").fill("being rude");
+    await app.keyboard.press("Escape");
+    await expect(confirm).toHaveCount(0);
+    await expect(card(app)).toBeVisible();
+    await app.keyboard.press("Escape");
+    await expect(card(app)).toHaveCount(0);
+    expect(await fake.calls(app, "kick_user")).toHaveLength(0);
+  });
+
   test("a profile card over the member list", async ({ app }) => {
     await headerButton(app, "Member list");
     const members = app.getByRole("complementary", { name: "Members", exact: true });
@@ -160,6 +243,17 @@ test.describe("one thing on top of another: Escape closes only the top one", () 
     await app.keyboard.press("Escape");
     await expect(card(app)).toHaveCount(0);
     await expect(members).toBeVisible();
+  });
+
+  test("a delete confirmation over a thread with an unsent reply", async ({ app }) => {
+    await openedThread(app, message("$root", "@alex:matrix.org", "Alex", "Root", { thread }));
+    await app.getByPlaceholder("Reply in thread").fill("unsent");
+    await threadPanel(app).locator(".message").hover();
+    await threadPanel(app).getByTitle("Delete").click();
+    await expect(app.getByRole("dialog", { name: "Delete message?" })).toBeVisible();
+    await app.keyboard.press("Escape");
+    await expect(app.getByRole("dialog")).toHaveCount(0);
+    await expect(app.getByPlaceholder("Reply in thread")).toHaveValue("unsent");
   });
 
   test("the pack store, which takes the place of the settings it was opened from", async ({ app }) => {

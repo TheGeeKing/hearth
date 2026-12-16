@@ -37,7 +37,7 @@ import { prefs, setPref } from "./lib/prefs";
 import { FloatingEmojiPicker } from "./Pickers";
 import { rememberEmoji } from "./lib/emoji";
 import { hasKnownName, openProfile, rememberNames, roomName } from "./lib/people";
-import { useAction } from "./ui";
+import { useAction, useEscape } from "./ui";
 import { ArrowDownIcon, AtIcon, GearIcon, HashIcon, LogOutIcon, PinIcon, SearchIcon, UsersIcon, UserPlusIcon, VideoIcon } from "./icons";
 import { callProblem, callRoomId, openCall } from "./CallFrame";
 import MembersPanel from "./MembersPanel";
@@ -1036,6 +1036,7 @@ export default function Timeline(props: {
 
 function ImageViewer(props: { media: Media; onClose: () => void }) {
   const { busy, error, run } = useAction();
+  useEscape(() => props.onClose());
   // Fitted to the window by default: a 4K picture is shrunk before it is
   // decoded. Clicking shows it at full size; animated pictures always do.
   const [full, setFull] = createSignal(false);
@@ -1051,7 +1052,6 @@ function ImageViewer(props: { media: Media; onClose: () => void }) {
     <div
       class="lightbox"
       onClick={(e) => e.target === e.currentTarget && props.onClose()}
-      onKeyDown={(e) => e.key === "Escape" && props.onClose()}
       tabindex={-1}
       ref={(el) => queueMicrotask(() => el.focus())}
     >

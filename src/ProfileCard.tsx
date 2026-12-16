@@ -3,7 +3,7 @@ import { getUserProfile, mediaUrl, setUserRank, userPermissions } from "./lib/ap
 import { avatarColor, initials } from "./lib/format";
 import { describeAgo, presenceOf, watchPresence } from "./lib/presence";
 import { closeProfile, localpart, notes, saveUserNote, type ProfileTarget } from "./lib/people";
-import { useAction } from "./ui";
+import { clickOutside, useAction, useEscape } from "./ui";
 import { userMenuItems } from "./UserActions";
 
 const CARD_WIDTH = 300;
@@ -50,13 +50,10 @@ export default function ProfileCard(props: {
     place();
     const observer = new ResizeObserver(place);
     observer.observe(card);
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && closeProfile();
-    window.addEventListener("keydown", onKey);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("keydown", onKey);
-    };
+    return () => observer.disconnect();
   });
+  useEscape(closeProfile);
+  const outside = clickOutside(closeProfile);
 
   async function saveNotes() {
     if (dirty()) await save.run(() => saveUserNote(userId(), alias(), note()));
@@ -79,7 +76,8 @@ export default function ProfileCard(props: {
   return (
     <div
       class="profile-backdrop"
-      onClick={(e) => e.target === e.currentTarget && closeProfile()}
+      onPointerDown={outside.onPointerDown}
+      onClick={outside.onClick}
     >
       <div class="profile-card" ref={card} role="dialog" aria-label={`Profile of ${userId()}`} style={{ width: `${CARD_WIDTH}px` }}>
         <Loading fallback={<p class="muted small pad">Loading…</p>}>

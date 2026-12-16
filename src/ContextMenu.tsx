@@ -43,7 +43,11 @@ export default function ContextMenu() {
     const onDown = (e: Event) => {
       if (!menu?.contains(e.target as Node)) close();
     };
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || !open()) return;
+      e.preventDefault(); // not for the window behind the menu
+      close();
+    };
     // Capture, so a right-click elsewhere closes this menu first.
     document.addEventListener("pointerdown", onDown, true);
     document.addEventListener("keydown", onKey);

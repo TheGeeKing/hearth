@@ -1,7 +1,7 @@
 // What can be done about a person: message them, tag them, share their
 // profile, and (with the right power level) remove them from the room. The
 // same list shows on the profile card and in the right-click menu on a name.
-import { createSignal, Show } from "solid-js";
+import { createSignal, Show, untrack } from "solid-js";
 import { banUser, kickUser, setUserIgnored, setUserRank, startDm, userPermissions, verifyUser, type UserPermissions } from "./lib/api";
 import { copyText, profileLink } from "./lib/share";
 import { requestMention } from "./lib/mentions";
@@ -200,7 +200,7 @@ function Confirm(props: { moderation: Moderation }) {
   const copy = COPY[m.kind];
   const [reason, setReason] = createSignal("");
   const { busy, error, run } = useAction();
-  const name = nameOf(m.subject);
+  const name = untrack(() => nameOf(m.subject));
   const detail = {
     kick: `${name} will be removed from the room. They can join again.`,
     ban: `${name} will be removed from the room and cannot join again until unbanned.`,
