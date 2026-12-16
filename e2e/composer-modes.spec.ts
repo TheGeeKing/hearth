@@ -298,4 +298,16 @@ test.describe("the pop-ups of the message box", () => {
     await expect(app.getByPlaceholder("Message #photos")).toBeVisible();
     await expect(app.locator(".expression-panel")).toHaveCount(0);
   });
+
+  test("a mention asked from a profile goes into this room's box once", async ({ app }) => {
+    await box(app).fill("hello");
+    await row(app, PHOTO).locator(".sender").click();
+    await app.getByRole("dialog", { name: "Profile of @jules:matrix.org" }).getByRole("button", { name: "Mention" }).click();
+    await expect(app.getByRole("dialog")).toHaveCount(0);
+    await expect(box(app)).toHaveValue("hello @Jules ");
+    await pickRoom(app, "photos");
+    await expect(app.getByPlaceholder("Message #photos")).toHaveValue("");
+    await pickRoom(app, "general");
+    await expect(box(app)).toHaveValue("hello @Jules ");
+  });
 });

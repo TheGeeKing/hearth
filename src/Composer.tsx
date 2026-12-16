@@ -186,7 +186,7 @@ export default function Composer(props: {
   // Someone asked to tag a person: only the room's own composer answers.
   createEffect(
     mentionRequest,
-    (req) => {
+    (req) => untrack(() => {
       if (!req || props.threadId || props.editing) return;
       let label = req.label;
       const clash = chosen.find((m) => m.label === label && m.userId !== req.userId);
@@ -201,7 +201,7 @@ export default function Composer(props: {
         input.focus();
         input.setSelectionRange(text().length, text().length);
       });
-    },
+    }),
     { defer: true },
   );
 
