@@ -1,3 +1,4 @@
+mod account;
 mod auth;
 mod background;
 mod calls;
@@ -133,6 +134,13 @@ pub fn run() {
             live_location::send_live_position,
             live_location::stop_live_share,
             // Own account and privacy
+            account::own_account,
+            account::set_own_name,
+            account::set_own_avatar,
+            account::remove_own_avatar,
+            account::change_password,
+            account::ignored_users,
+            account::stop_ignoring,
             settings::set_private_receipts,
             devices::list_devices,
             devices::rename_device,

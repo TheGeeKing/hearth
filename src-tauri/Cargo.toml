@@ -77,6 +77,8 @@ windows-core = "0.62"
 [dev-dependencies]
 matrix-sdk = { version = "0.20.0", features = ["testing"] }
 matrix-sdk-test = "0.20.0"
+# The server behind it, for endpoints it has no ready-made answer for.
+wiremock = "0.6.5"
 
 # Dev builds: no optimization, and just enough debug info for backtraces,
 # which shrinks what the compiler and linker have to produce.
