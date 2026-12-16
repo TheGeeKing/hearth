@@ -1055,7 +1055,9 @@ export default function Timeline(props: {
         {typingText()}
       </div>
 
-      <Show when={canWrite()} fallback={<Show when={!permissions().can_send}><ReadOnlyNotice /></Show>}>
+      <Show when={permissions().can_send} fallback={<ReadOnlyNotice />}>
+      {/* Only hidden over old messages: it holds the files waiting to be sent. */}
+      <div style={{ display: covered() ? "none" : "contents" }}>
       <Composer
         roomId={roomId}
         placeholder={`Message ${props.room.is_dm ? "@" : "#"}${name()}`}
@@ -1074,6 +1076,7 @@ export default function Timeline(props: {
         onOpenSettings={props.onOpenSettings}
         onOpenStore={props.onOpenStore}
       />
+      </div>
       </Show>
 
       <Show when={dragging()}>

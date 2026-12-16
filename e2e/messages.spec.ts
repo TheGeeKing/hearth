@@ -252,12 +252,23 @@ test.describe("a message from long ago", () => {
     // A few pages of the room were tried first, not all of them.
     const paged = (await fake.calls(app, "paginate_back")).length;
     expect(paged).toBeLessThan(12);
-    await expect(app.getByPlaceholder("Message #general")).toHaveCount(0);
+    await expect(app.getByPlaceholder("Message #general")).toBeHidden();
     await present(app).click();
     await expect(far(app)).toHaveCount(0);
     await expect(roomView(app).locator("a.mention-pill")).toBeInViewport();
     await expect(app.getByPlaceholder("Message #general")).toHaveValue("half a thought");
     expect(await fake.calls(app, "close_focused")).toHaveLength(1);
+  });
+
+  test("keeps the files that wait to be sent", async ({ app }) => {
+    await longRoom(app);
+    await app.locator('input[type="file"]').setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
+    await expect(app.locator(".staged")).toHaveCount(1);
+    await jump(app);
+    await expect(line(app, 100)).toBeInViewport();
+    await expect(app.locator(".staged")).toBeHidden();
+    await present(app).click();
+    await expect(app.locator(".staged")).toBeVisible();
   });
 
   test("can be asked for again from there, and leads on to another one", async ({ app }) => {
