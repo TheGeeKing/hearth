@@ -40,7 +40,8 @@ import { requestJump } from "./lib/jump";
 import { closeDialog, openDialog } from "./lib/dialogs";
 import ProfileCard from "./ProfileCard";
 import { accountUnread, unreadElsewhere } from "./lib/accounts";
-import { loadUserNotes, localpart, openProfile, profileTarget, resetPeople, roomName } from "./lib/people";
+import { loadUserNotes, openProfile, profileTarget, resetPeople, roomName, userName } from "./lib/people";
+import { loadOwnProfile, ownProfile } from "./lib/ownProfile";
 import PackStore from "./PackStore";
 import Timeline from "./Timeline";
 import {
@@ -59,7 +60,6 @@ import {
   type AccountInfo,
   type UserInfo,
   type Verification,
-  getUserProfile,
   listAccounts,
   setTrayUnread,
 } from "./lib/api";
@@ -363,14 +363,12 @@ export default function Chat(props: {
   configureUserActions({ ownUserId: () => props.user.user_id, onOpenRoom: openRoom });
   configureRoomMenu({ rooms: () => rooms, onOpenRoom: openRoom, onGone: closeRoom });
 
-  const [ownAvatar, setOwnAvatar] = createSignal<string | null>(null);
+  const ownName = () => userName(props.user.user_id, ownProfile(props.user.user_id)?.name);
 
   onSettledAsync(async (cleanup) => {
     loadMutes();
     loadMutedUsers();
-    getUserProfile(props.user.user_id, null)
-      .then((p) => setOwnAvatar(p.avatar))
-      .catch(() => {});
+    loadOwnProfile(props.user.user_id).catch(() => {});
     // Listen before starting anything so no early event is missed.
     const unlisteners = await Promise.all([
       listen<ListDiff<RoomSummary>[]>("room-list", (e) => applyDiffs(setRooms, e.payload, "room_id")),
@@ -513,14 +511,19 @@ export default function Chat(props: {
             title="Your profile"
             onClick={(e) => openProfile(props.user.user_id, e.currentTarget)}
           >
-            <UserAvatar userId={props.user.user_id} name={localpart(props.user.user_id)} src={ownAvatar()} size={32} />
+            <UserAvatar
+              userId={props.user.user_id}
+              name={ownName()}
+              src={ownProfile(props.user.user_id)?.avatar ?? null}
+              size={32}
+            />
           </button>
           <button
             class="user-panel-text user-link"
             title="Switch account"
             onClick={(e) => void openAccountMenu(e.currentTarget, e.detail === 0)}
           >
-            <strong>{localpart(props.user.user_id)}</strong>
+            <strong>{ownName()}</strong>
             <span class="muted small">{props.user.user_id}</span>
             <Show when={elsewhere().notifications}>
               <span class={["count-badge panel-badge", { alert: !!elsewhere().mentions }]}>
