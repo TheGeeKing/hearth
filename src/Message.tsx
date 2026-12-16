@@ -24,7 +24,7 @@ import {
   formatStamp,
   formatTime,
 } from "./lib/format";
-import { ensureRoomMembers, notes, userName } from "./lib/people";
+import { aliasOf, ensureRoomMembers, notes, userName } from "./lib/people";
 import { formatPoint, mapUrl } from "./lib/geo";
 import { highlightHtml, splitFences } from "./lib/code";
 import { frequentEmoji } from "./lib/emoji";
@@ -485,11 +485,36 @@ function followLink(href: string, anchor: Element, onOpenProfile: MessageActions
 }
 
 /** What a link shows instead of the text its sender chose, if anything, and where it really goes. */
-function describeLink(href: string, text: string): { title: string; pill: string | null } {
+function describeLink(
+  href: string,
+  text: string,
+  known?: ReadonlyMap<string, KnownPerson>,
+): { title: string; pill: string | null } {
   const link = parseMatrixLink(href);
   if (!link) return { title: href, pill: null };
-  if (link.kind === "user") return { title: link.userId, pill: `@${userName(link.userId, text.replace(/^@/, ""))}` };
+  if (link.kind === "user") {
+    const shown = text.replace(/^@/, "");
+    // With `known`, the names were read where the caller can follow their changes.
+    const person = known?.get(link.userId);
+    const name = person ? (person.alias ?? shown) || person.name : userName(link.userId, shown);
+    return { title: link.userId, pill: `@${name}` };
+  }
   return { title: roomLinkTitle(link), pill: roomLinkLabel(link) };
+}
+
+/** What is known of a person linked in a message: their private alias, and the name that stands in for the link's own text. */
+type KnownPerson = { alias: string | undefined; name: string };
+
+/** The people linked in some HTML, with their names as of now: they change with the aliases and the room's members. */
+function linkedPeople(html: string): Map<string, KnownPerson> {
+  const people = new Map<string, KnownPerson>();
+  for (const href of html.match(/(?:https:\/\/matrix\.to\/#\/|matrix:)[^\s"<>]+/gi) ?? []) {
+    const link = parseMatrixLink(href.replace(/&amp;/g, "&"));
+    if (link?.kind === "user" && !people.has(link.userId)) {
+      people.set(link.userId, { alias: aliasOf(link.userId), name: userName(link.userId) });
+    }
+  }
+  return people;
 }
 
 /** The names of the rooms linked in some HTML: they change with the room list. */
@@ -512,14 +537,15 @@ function FormattedBody(props: { html: string; onOpenProfile: MessageActions["onO
   let el!: HTMLDivElement;
   // A memo: the room list changes all the time, the names in it hardly ever.
   const rooms = createMemo(() => linkedRoomNames(props.html));
-  // Rebuilt when the text changes, and when an alias or a room name does (pills show them).
+  // Rebuilt when the text changes, and when an alias, a name or a room name does (pills show them).
+  // Everything reactive is read here: the part that builds the page only uses what this returns.
   createEffect(
     () => {
       deep(notes);
       rooms();
-      return props.html;
+      return { html: props.html, people: linkedPeople(props.html) };
     },
-    (html) => {
+    ({ html, people }) => {
     el.innerHTML = html;
     // Markdown doesn't link bare URLs: do it in the text outside links, code and maths.
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
@@ -548,7 +574,7 @@ function FormattedBody(props: { html: string; onOpenProfile: MessageActions["onO
     }
     for (const a of el.querySelectorAll<HTMLAnchorElement>("a[href]")) {
       // The sender chose the text: hovering shows where the link really goes.
-      const { title, pill } = untrack(() => describeLink(a.href, a.textContent ?? ""));
+      const { title, pill } = untrack(() => describeLink(a.href, a.textContent ?? "", people));
       a.title = title;
       if (pill === null) continue;
       a.className = "mention-pill user-link";

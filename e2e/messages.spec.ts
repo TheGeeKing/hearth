@@ -500,3 +500,22 @@ test.describe("links to rooms and messages", () => {
     await expect(app.getByRole("dialog")).toHaveCount(0);
   });
 });
+
+test.describe("a formatted message with a mention", () => {
+  const SAM = ["@sam:matrix.org", "Sam"] as const;
+  /** Maya is linked with no name of her own in the text; her name arrives with the people of the room, asked for by who has read the message. */
+  const mention = message("$m1", ...SAM, "hi", {
+    content: { kind: "text", body: "hi", media: null, html: 'hi <a href="https://matrix.to/#/@maya:matrix.org">@</a>' },
+    read_by: ["@maya:matrix.org"],
+  });
+  const pill = (page: Page) => roomView(page).locator("a.mention-pill");
+
+  test("takes the person's name from the room once it is known, with the page quiet", async ({ app }) => {
+    await openApp(app);
+    await fake.setTimeline(app, "!general:x", [mention]);
+    await openRoom(app, "Garden Club", "general");
+    await expect(bodies(roomView(app))).toHaveCount(1);
+    await expect.poll(() => fake.calls(app, "list_room_members")).toEqual([{ roomId: "!general:x" }]);
+    await expect(pill(app)).toHaveText("@Maya");
+  });
+});
