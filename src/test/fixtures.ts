@@ -43,6 +43,8 @@ export const member = (user_id: string, display_name: string | null = null, avat
   user_id,
   display_name,
   avatar,
+  power_level: 0,
+  membership: "joined",
 });
 
 export function roomSummary(over: Partial<RoomSummary> = {}): RoomSummary {

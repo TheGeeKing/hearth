@@ -131,6 +131,7 @@ pub fn run() {
             focused::close_focused,
             rooms::send_message,
             profile::list_room_members,
+            profile::list_room_people,
             rooms::mark_read,
             rooms::typing_notice,
             locations::read_coordinates,

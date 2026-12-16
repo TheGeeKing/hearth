@@ -897,10 +897,19 @@ export const getUserNotes = () => invoke<Record<string, UserNote>>("get_user_not
 export const setUserNote = (userId: string, alias: string, note: string) =>
   invoke<Record<string, UserNote>>("set_user_note", { userId, alias, note });
 
-export type RoomMember = { user_id: string; display_name: string | null; avatar: string | null };
+export type RoomMember = {
+  user_id: string;
+  display_name: string | null;
+  avatar: string | null;
+  /** The room's power level of this person. null is above everyone (the creator of a room of version 12). */
+  power_level: number | null;
+  membership: "joined" | "invited";
+};
 /** Joined members, and whether we may ping the room with `@room`. */
 export const listRoomMembers = (roomId: string) =>
   invoke<{ members: RoomMember[]; can_mention_room: boolean }>("list_room_members", { roomId });
+/** Joined and invited people of a room. */
+export const listRoomPeople = (roomId: string) => invoke<RoomMember[]>("list_room_people", { roomId });
 
 export type LinkPreview = {
   title: string | null;
