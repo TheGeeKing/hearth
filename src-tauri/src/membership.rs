@@ -91,21 +91,6 @@ pub async fn decline_invite(auth: State<'_, AppState>, room_id: String) -> CmdRe
     get_room(&client, &room_id)?.leave().await.map_err(err)
 }
 
-/// Invite someone to a room we're in.
-#[tauri::command]
-pub async fn invite_user(
-    auth: State<'_, AppState>,
-    room_id: String,
-    user_id: String,
-) -> CmdResult<()> {
-    let client = current_client(&auth).await?;
-    let user_id = parse_user_id(&user_id)?;
-    get_room(&client, &room_id)?
-        .invite_user_by_id(user_id)
-        .await
-        .map_err(err)
-}
-
 #[tauri::command]
 pub async fn leave_room(auth: State<'_, AppState>, room_id: String) -> CmdResult<()> {
     let client = current_client(&auth).await?;

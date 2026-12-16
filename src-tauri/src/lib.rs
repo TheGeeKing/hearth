@@ -201,7 +201,6 @@ pub fn run() {
             membership::invite_details,
             membership::accept_invite,
             membership::decline_invite,
-            membership::invite_user,
             // --- People picker ---
             people::search_people,
             people::known_people,

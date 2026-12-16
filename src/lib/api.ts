@@ -541,8 +541,6 @@ export type DirectoryPage = { rooms: PublicRoom[]; next_batch: string | null };
 export const inviteDetails = (roomId: string) => invoke<InviteInfo>("invite_details", { roomId });
 export const acceptInvite = (roomId: string) => invoke<void>("accept_invite", { roomId });
 export const declineInvite = (roomId: string) => invoke<void>("decline_invite", { roomId });
-export const inviteUser = (roomId: string, userId: string) =>
-  invoke<void>("invite_user", { roomId, userId });
 export const leaveRoom = (roomId: string) => invoke<void>("leave_room", { roomId });
 /** matrix.to links to share, with the servers that know the room. */
 export const roomLink = (roomId: string) => invoke<string>("room_link", { roomId });
