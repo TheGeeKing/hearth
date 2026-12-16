@@ -290,3 +290,101 @@ test.describe("the list filter", () => {
     await expect(app.getByRole("searchbox", { name: "Filter the list by name" })).toHaveCount(0);
   });
 });
+
+test.describe("the header and the start of a room", () => {
+  const ALL = { can_redact_others: true, can_pin: true, can_send: true, can_react: true, can_invite: true };
+  const header = (page: Page) => page.locator("section.timeline header.timeline-header");
+  const change = (page: Page, roomId: string, change: Record<string, unknown>) =>
+    page.evaluate(([id, c]) => {
+      const f = (window as any).__fake;
+      const at = f.rooms.findIndex((r: any) => r.room_id === id);
+      f.rooms[at] = { ...f.rooms[at], ...c };
+      f.emit("room-list", [{ op: "reset", values: f.rooms }]);
+    }, [roomId, change] as const);
+  const open = async (page: Page, c: Record<string, unknown> = {}) => {
+    await openApp(page);
+    await change(page, "!general:x", c);
+    await openRoom(page, "Garden Club", "general");
+  };
+
+  test("shows a lock for a room that is surely encrypted, and none when that is not known yet", async ({ app }) => {
+    await open(app, { encrypted: true, encryption_known: true });
+    await expect(header(app).getByRole("img", { name: "End-to-end encrypted" })).toBeVisible();
+    await change(app, "!photos:x", { encrypted: true, encryption_known: false });
+    await pickRoom(app, "photos");
+    await expect(header(app).getByRole("img", { name: "End-to-end encrypted" })).toHaveCount(0);
+  });
+
+  test("shows the member count, which opens the member list", async ({ app }) => {
+    await open(app, { member_count: 12 });
+    await header(app).getByRole("button", { name: "12" }).click();
+    await expect(app.getByRole("complementary", { name: /member/i })).toBeVisible();
+  });
+
+  test("keeps the topic on one line and opens the whole text, with its links and no markup", async ({ app }) => {
+    const topic = `Plants <b>and</b> soil, see https://example.org/guide ${"long ".repeat(400)}`;
+    await open(app, { topic });
+    const before = await header(app).boundingBox();
+    expect(before?.height).toBeLessThanOrEqual(56);
+    const button = header(app).getByRole("button", { name: /Plants/ });
+    await expect(button).toBeVisible();
+    const box = await button.boundingBox();
+    expect(box!.height).toBeLessThan(40);
+    expect(await app.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await button.click();
+    const dialog = app.getByRole("dialog", { name: /About general/ });
+    await expect(dialog).toContainText("Plants <b>and</b> soil");
+    await expect(dialog.locator("b")).toHaveCount(0);
+    await expect(dialog.getByRole("link", { name: "https://example.org/guide" })).toBeVisible();
+    await app.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  });
+
+  test("shows Invite only with the permission, and the settings in a direct message too", async ({ app }) => {
+    await openApp(app);
+    await fake.answer(app, "room_permissions", { ...ALL, can_invite: false });
+    await openRoom(app, "Garden Club", "general");
+    await expect(header(app).getByRole("button", { name: "Room settings" })).toBeVisible();
+    await expect(header(app).getByRole("button", { name: "Invite people" })).toHaveCount(0);
+    await fake.answer(app, "room_permissions", ALL);
+    await app.getByRole("button", { name: "Direct messages" }).click();
+    await pickRoom(app, "Maya");
+    await expect(header(app).getByRole("button", { name: "Conversation settings" })).toBeVisible();
+    await expect(header(app).getByRole("button", { name: "Invite people" })).toBeVisible();
+  });
+
+  test("a direct message shows how present the person is, not a count", async ({ app }) => {
+    await openApp(app);
+    await fake.answer(app, "user_presence", { "@maya:matrix.org": { state: "online", last_active_ago: 0, status: null } });
+    await app.getByRole("button", { name: "Direct messages" }).click();
+    await pickRoom(app, "Maya");
+    await expect(header(app).getByText("Online")).toBeVisible();
+    await expect(header(app).getByTitle("People in this room")).toHaveCount(0);
+  });
+
+  test("the start of a room has its picture, name, topic and what to do next", async ({ app }) => {
+    await openApp(app);
+    await change(app, "!general:x", { topic: "All about plants" });
+    await change(app, "!photos:x", { topic: null });
+    await fake.setTimeline(app, "!general:x", [{ type: "timelineStart", id: "start" }]);
+    await fake.setTimeline(app, "!photos:x", [{ type: "timelineStart", id: "start" }]);
+    await openRoom(app, "Garden Club", "general");
+    const start = app.locator(".timeline-start");
+    await expect(start).toContainText("This is the start of #general.");
+    await expect(start).toContainText("All about plants");
+    await expect(start.getByRole("button", { name: "Invite people" })).toBeVisible();
+    await expect(start.getByRole("button", { name: "Add a topic" })).toHaveCount(0);
+    await pickRoom(app, "photos");
+    await expect(start.getByRole("button", { name: "Add a topic" })).toBeVisible();
+    await start.getByRole("button", { name: "Add a topic" }).click();
+    await expect(app.getByRole("dialog")).toBeVisible();
+  });
+
+  test("the start of a direct message says it is the conversation with the person", async ({ app }) => {
+    await openApp(app);
+    await fake.setTimeline(app, "!dm-maya:x", [{ type: "timelineStart", id: "start" }]);
+    await app.getByRole("button", { name: "Direct messages" }).click();
+    await pickRoom(app, "Maya");
+    await expect(app.locator(".timeline-start")).toContainText("This is the start of your conversation with Maya.");
+  });
+});

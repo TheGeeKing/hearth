@@ -673,7 +673,7 @@ function PlainText(props: {
 }
 
 /** A link written as such in the text. */
-function BareLink(props: { url: string; onOpenProfile: MessageActions["onOpenProfile"] }) {
+export function BareLink(props: { url: string; onOpenProfile: MessageActions["onOpenProfile"] }) {
   const href = () => hrefOf(props.url);
   const look = createMemo(() => describeLink(href(), ""));
   return (

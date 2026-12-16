@@ -243,6 +243,12 @@ export const ShieldAlertIcon = (p: P) => (
     <path d="M12 8v5M12 16v.01" />
   </Icon>
 );
+export const LockIcon = (p: P) => (
+  <Icon size={p.size}>
+    <rect x="5" y="11" width="14" height="10" rx="2" />
+    <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+  </Icon>
+);
 export const ShieldIcon = (p: P) => (
   <Icon size={p.size}>
     <path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z" />

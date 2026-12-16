@@ -40,9 +40,10 @@ import { FloatingEmojiPicker } from "./Pickers";
 import { rememberEmoji } from "./lib/emoji";
 import { hasKnownName, openProfile, rememberNames, roomName } from "./lib/people";
 import { useAction, useEscape } from "./ui";
-import { ArrowDownIcon, AtIcon, HashIcon } from "./icons";
+import { ArrowDownIcon } from "./icons";
 import MembersPanel from "./MembersPanel";
 import RoomHeader from "./RoomHeader";
+import RoomStart from "./RoomStart";
 import PinnedPanel from "./PinnedPanel";
 import SearchPanel from "./SearchPanel";
 import { jumpsAsked, takeJump } from "./lib/jump";
@@ -668,6 +669,11 @@ export default function Timeline(props: {
     }
   }
 
+  /** The count of members opens the list; it does not close it. */
+  function openMembers() {
+    if (!showMembers()) toggleMembers();
+  }
+
   function toggleSearch() {
     const open = !showSearch();
     setShowSearch(open);
@@ -889,6 +895,8 @@ export default function Timeline(props: {
         onToggleSearch={toggleSearch}
         onTogglePins={togglePins}
         onToggleMembers={toggleMembers}
+        onOpenMembers={openMembers}
+        canInvite={permissions().can_invite}
         onInvite={props.onInvite}
         onLeave={props.onLeave}
         onRoomSettings={props.onRoomSettings}
@@ -969,20 +977,12 @@ export default function Timeline(props: {
                   {(d) => <div class="date-divider">{formatDay(d().timestamp)}</div>}
                 </Match>
                 <Match when={item.type === "timelineStart"}>
-                  <div class="timeline-start">
-                    <span class="timeline-start-icon">
-                      <Show when={props.room.is_dm} fallback={<HashIcon size={40} />}>
-                        <AtIcon size={40} />
-                      </Show>
-                    </span>
-                    <h3>
-                      {props.room.is_dm ? name() : `Welcome to #${name()}!`}
-                    </h3>
-                    <p class="muted">
-                      This is the beginning of
-                      {props.room.is_dm ? ` your conversation with ${name()}.` : ` the #${name()} room.`}
-                    </p>
-                  </div>
+                  <RoomStart
+                    room={props.room}
+                    canInvite={permissions().can_invite}
+                    onInvite={props.onInvite}
+                    onRoomSettings={props.onRoomSettings}
+                  />
                 </Match>
               </Switch>
               </div>

@@ -52,3 +52,38 @@
 .list-search input { flex: 1; min-width: 0; }
 .list-empty { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; }
 .list-empty .link-button { background: none; color: var(--accent); padding: 0; min-height: 0; text-decoration: underline; }
+
+/* The header of a room: its name, a lock, who is in it and its topic, on one line. */
+.timeline-header .header-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.timeline-header .header-title h2 { flex: 0 1 auto; min-width: 0; }
+.header-lock { display: grid; place-items: center; flex-shrink: 0; color: var(--text-muted); }
+.header-members, .header-presence {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  min-height: 0;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: none;
+}
+.header-members:hover { background: var(--hover); color: var(--text-strong); }
+.header-topic {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: none;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.header-topic:hover { background: var(--hover); color: var(--text-strong); }
+.topic-full { margin: 0 0 12px; max-height: 50vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* The start of a room. */
+.timeline-start-topic { margin-top: 8px; max-width: 60ch; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+.timeline-start-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.timeline-start-actions button { display: inline-flex; align-items: center; gap: 6px; }

@@ -1,10 +1,59 @@
-import { Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
+import { Portal } from "@solidjs/web";
 import type { RoomSummary } from "./lib/api";
+import { splitLinks } from "./lib/links";
 import { openProfile, roomName } from "./lib/people";
+import { describeAgo, presenceOf, watchPresence } from "./lib/presence";
+import { BareLink } from "./Message";
+import { Modal } from "./ui";
+import PresenceDot from "./PresenceDot";
+import "./styles/finding.css";
 import { callProblem, callRoomId, openCall } from "./CallFrame";
-import { AtIcon, GearIcon, HashIcon, LogOutIcon, PinIcon, SearchIcon, UserPlusIcon, UsersIcon, VideoIcon } from "./icons";
+import { AtIcon, GearIcon, HashIcon, LockIcon, LogOutIcon, PinIcon, SearchIcon, UserPlusIcon, UsersIcon, VideoIcon } from "./icons";
 
 /** The bar above a room: its name, and what can be done with it. */
+/** Who the other person of a DM is for now. */
+function PresenceLine(props: { userId: string }) {
+  watchPresence(() => [props.userId]);
+  const text = () => {
+    const p = presenceOf(props.userId);
+    if (!p) return "";
+    if (p.state === "online") return "Online";
+    if (p.state === "away") return "Away";
+    return p.last_active_ago === null ? "" : `Seen ${describeAgo(p.last_active_ago)}`;
+  };
+  return (
+    <Show when={text()}>
+      <span class="header-presence small muted" role="status">
+        <PresenceDot userId={props.userId} />
+        {text()}
+      </span>
+    </Show>
+  );
+}
+
+/** The whole topic of a room, which the header cuts. Text only, with its links. */
+function TopicDialog(props: { room: RoomSummary; onClose: () => void }) {
+  return (
+    <Modal title={`About ${roomName(props.room)}`} onClose={props.onClose}>
+      <p class="topic-full">
+        <For each={splitLinks(props.room.topic ?? "")}>
+          {(part) =>
+            typeof part === "string" ? (
+              part
+            ) : (
+              <BareLink url={part.url} onOpenProfile={(userId, anchor) => openProfile(userId, anchor, props.room.room_id)} />
+            )
+          }
+        </For>
+      </p>
+      <div class="modal-actions">
+        <button onClick={props.onClose}>Close</button>
+      </div>
+    </Modal>
+  );
+}
+
 export default function RoomHeader(props: {
   room: RoomSummary;
   /** Which side panel is open. */
@@ -14,6 +63,10 @@ export default function RoomHeader(props: {
   onToggleSearch: () => void;
   onTogglePins: () => void;
   onToggleMembers: () => void;
+  /** The member count: opens the list. */
+  onOpenMembers: () => void;
+  /** We may invite people. */
+  canInvite: boolean;
   onInvite: () => void;
   onLeave: () => void;
   onRoomSettings: () => void;
@@ -22,6 +75,9 @@ export default function RoomHeader(props: {
 }) {
   const roomId = () => props.room.room_id;
   const name = () => roomName(props.room);
+  const [topicOpen, setTopicOpen] = createSignal(false);
+  /** Without the word "encrypted" read from a room that may not be known yet. */
+  const locked = () => props.room.encrypted && props.room.encryption_known;
   return (
     <header class="timeline-header">
       <span class="header-icon">
@@ -29,15 +85,43 @@ export default function RoomHeader(props: {
           <AtIcon size={22} />
         </Show>
       </span>
-      <Show when={props.room.dm_user} fallback={<h2>{name()}</h2>}>
-        {(userId) => (
-          <h2>
-            <button class="user-link" title={userId()} onClick={(e) => openProfile(userId(), e.currentTarget, roomId())}>
-              {name()}
+      <div class="header-title">
+        <Show when={props.room.dm_user} fallback={<h2>{name()}</h2>}>
+          {(userId) => (
+            <h2>
+              <button class="user-link" title={userId()} onClick={(e) => openProfile(userId(), e.currentTarget, roomId())}>
+                {name()}
+              </button>
+            </h2>
+          )}
+        </Show>
+        <Show when={locked()}>
+          <span class="header-lock" title="End-to-end encrypted" role="img" aria-label="End-to-end encrypted">
+            <LockIcon size={14} />
+          </span>
+        </Show>
+        <Show when={props.room.dm_user} fallback={
+          <Show when={props.room.member_count > 0}>
+            <button
+              class="header-members small muted"
+              title="People in this room"
+              onClick={() => props.onOpenMembers()}
+            >
+              <UsersIcon size={14} />
+              {props.room.member_count}
             </button>
-          </h2>
-        )}
-      </Show>
+          </Show>
+        }>
+          {(userId) => <PresenceLine userId={userId()} />}
+        </Show>
+        <Show when={props.room.topic}>
+          {(topic) => (
+            <button class="header-topic small muted" title="Show the whole topic" onClick={() => setTopicOpen(true)}>
+              {topic()}
+            </button>
+          )}
+        </Show>
+      </div>
       <div class="header-actions">
         <button
           class={["icon-button", { active: callRoomId() === roomId() }]}
@@ -69,7 +153,7 @@ export default function RoomHeader(props: {
         >
           <GearIcon size={20} />
         </button>
-        <Show when={!props.room.is_dm}>
+        <Show when={props.canInvite}>
           <button class="icon-button" title="Invite people" onClick={() => props.onInvite()}>
             <UserPlusIcon />
           </button>
@@ -82,6 +166,12 @@ export default function RoomHeader(props: {
           <LogOutIcon />
         </button>
       </div>
+      <Show when={topicOpen()}>
+        {/* Out of the header, whose own layer would keep the window under the panels. */}
+        <Portal>
+          <TopicDialog room={props.room} onClose={() => setTopicOpen(false)} />
+        </Portal>
+      </Show>
     </header>
   );
 }
