@@ -65,6 +65,39 @@ impl Focused {
         self.0.lock().await.want(None);
     }
 
+    /// The UI asked for this view: any other one is replaced.
+    async fn begin(&self, view: u64) {
+        self.0.lock().await.want(Some(view));
+    }
+
+    /// The view opened for `view`, once the homeserver has answered. It stays
+    /// only if `view` is still the one wanted (not closed or replaced
+    /// meanwhile); `start` then runs its task. Otherwise nothing runs.
+    async fn attach(
+        &self,
+        view: u64,
+        timeline: Arc<Timeline>,
+        start: impl FnOnce(Arc<Timeline>) -> JoinHandle<()>,
+    ) -> bool {
+        let mut slot = self.0.lock().await;
+        if slot.wanted != Some(view) {
+            return false;
+        }
+        slot.open = Some(Open {
+            task: start(timeline.clone()),
+            timeline,
+        });
+        true
+    }
+
+    /// Close `view`, unless another one has replaced it.
+    async fn close(&self, view: u64) {
+        let mut slot = self.0.lock().await;
+        if slot.wanted == Some(view) {
+            slot.want(None);
+        }
+    }
+
     async fn timeline(&self, view: u64) -> CmdResult<Arc<Timeline>> {
         let slot = self.0.lock().await;
         match &slot.open {
@@ -137,17 +170,15 @@ pub async fn open_focused(
     let room_id = RoomId::parse(&room_id).map_err(|e| e.to_string())?;
     let target = EventId::parse(&event_id).map_err(|e| e.to_string())?;
     let room = client.get_room(&room_id).ok_or("Unknown room")?;
-    chat.focused.0.lock().await.want(Some(view));
+    chat.focused.begin(view).await;
     let timeline = build(&room, target).await.map_err(|e| e.to_string())?;
-    let mut slot = chat.focused.0.lock().await;
-    // Closed, or replaced by another, while the homeserver was answering.
-    if slot.wanted != Some(view) {
-        return Ok(());
-    }
-    slot.open = Some(Open {
-        task: tauri::async_runtime::spawn(watch(app, view, timeline.clone())),
-        timeline,
-    });
+    // Closed, or replaced by another, while the homeserver was answering: then
+    // nothing is shown, and that is no error.
+    chat.focused
+        .attach(view, timeline, |timeline| {
+            tauri::async_runtime::spawn(watch(app, view, timeline))
+        })
+        .await;
     Ok(())
 }
 
@@ -169,10 +200,7 @@ pub async fn paginate_focused(
 
 #[tauri::command]
 pub async fn close_focused(chat: State<'_, ChatState>, view: u64) -> CmdResult<()> {
-    let mut slot = chat.focused.0.lock().await;
-    if slot.wanted == Some(view) {
-        slot.want(None);
-    }
+    chat.focused.close(view).await;
     Ok(())
 }
 
