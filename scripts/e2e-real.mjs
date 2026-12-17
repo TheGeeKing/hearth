@@ -1,0 +1,50 @@
+// Runs the tests of the real app: builds Hearth with the e2e feature, starts a
+// throwaway Synapse (unless E2E_HOMESERVER names one already running), runs
+// Playwright against them. Windows only: the app is driven through WebView2.
+//
+//   pnpm e2e:real [playwright arguments, e.g. smoke]
+//
+// E2E_SKIP_BUILD=1 reuses the last build.
+import { spawnSync } from "node:child_process";
+import { resolve } from "node:path";
+
+if (process.platform !== "win32") {
+  console.error("pnpm e2e:real drives the app through WebView2, which only exists on Windows.");
+  process.exit(1);
+}
+
+const run = (command, args, options = {}) =>
+  spawnSync(command, args, { stdio: "inherit", shell: true, ...options });
+
+const compose = ["compose", "-f", "dev/e2e/docker-compose.yml"];
+let started = false;
+let status = 1;
+
+try {
+  if (!process.env.E2E_HOMESERVER) {
+    const docker = spawnSync("docker", ["info"], { stdio: "ignore", shell: true });
+    if (docker.status !== 0) {
+      console.error("Start Docker Desktop, then run again.");
+      process.exit(1);
+    }
+    started = true;
+    if (run("docker", [...compose, "up", "-d", "--wait"]).status !== 0) throw new Error("the homeserver did not start");
+  }
+
+  if (!process.env.E2E_SKIP_BUILD) {
+    const env = { ...process.env, CARGO_TARGET_DIR: resolve("src-tauri", "target", "e2e") };
+    const build = run(
+      "pnpm",
+      ["tauri", "build", "--debug", "--no-bundle", "--features", "e2e", "--config", "src-tauri/tauri.e2e.conf.json"],
+      { env },
+    );
+    if (build.status !== 0) throw new Error("the build failed");
+  }
+
+  status = run("pnpm", ["exec", "playwright", "test", "-c", "playwright.real.config.ts", ...process.argv.slice(2)]).status ?? 1;
+} catch (e) {
+  console.error(String(e instanceof Error ? e.message : e));
+} finally {
+  if (started) run("docker", [...compose, "down", "-v"]);
+}
+process.exit(status);

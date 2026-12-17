@@ -1,0 +1,131 @@
+import { createHmac } from "node:crypto";
+
+/** The address of the throwaway homeserver (dev/e2e). Not the proxy's. */
+export const HOMESERVER = process.env.E2E_HOMESERVER ?? "http://127.0.0.1:18008";
+
+/** From dev/e2e/homeserver.yaml: for that server only. */
+const REGISTRATION_SECRET = "hearth-e2e-only-registration-secret";
+
+export type User = {
+  /** `@alice-ab12cd:hearth.test` */
+  userId: string;
+  /** What is typed in the login form. */
+  username: string;
+  password: string;
+  accessToken: string;
+};
+
+let counter = 0;
+
+/** A new account on the homeserver, through the shared-secret registration of Synapse. */
+export async function createUser(prefix: string): Promise<User> {
+  const username = `${prefix}-${Date.now().toString(36)}${(counter++).toString(36)}`;
+  const password = `pw-${Math.random().toString(36).slice(2)}`;
+  const { nonce } = (await (await fetch(`${HOMESERVER}/_synapse/admin/v1/register`)).json()) as { nonce: string };
+  const mac = createHmac("sha1", REGISTRATION_SECRET)
+    .update(`${nonce}\0${username}\0${password}\0notadmin`)
+    .digest("hex");
+  const res = await fetch(`${HOMESERVER}/_synapse/admin/v1/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ nonce, username, password, admin: false, mac }),
+  });
+  if (!res.ok) throw new Error(`registering ${username}: ${res.status} ${await res.text()}`);
+  const done = (await res.json()) as { user_id: string; access_token: string };
+  return { userId: done.user_id, username, password, accessToken: done.access_token };
+}
+
+type Json = Record<string, unknown>;
+
+/** One event as `/messages` and `/state` give it. */
+export type Event = {
+  event_id: string;
+  type: string;
+  sender: string;
+  state_key?: string;
+  content: Json;
+  origin_server_ts: number;
+};
+
+/** The Matrix client API as one user, straight to the homeserver. Never through a proxy. */
+export class Matrix {
+  constructor(private user: User) {}
+
+  private async call<T = Json>(method: string, path: string, body?: Json): Promise<T> {
+    const res = await fetch(`${HOMESERVER}/_matrix/client/v3${path}`, {
+      method,
+      headers: { authorization: `Bearer ${this.user.accessToken}`, "content-type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const text = await res.text();
+    if (!res.ok) throw new MatrixError(res.status, `${method} ${path}: ${res.status} ${text}`);
+    return (text ? JSON.parse(text) : {}) as T;
+  }
+
+  /** Returns the room's ID. */
+  async createRoom(options: Json = {}): Promise<string> {
+    return (await this.call<{ room_id: string }>("POST", "/createRoom", options)).room_id;
+  }
+
+  invite(roomId: string, userId: string) {
+    return this.call("POST", `/rooms/${encodeURIComponent(roomId)}/invite`, { user_id: userId });
+  }
+
+  join(roomIdOrAlias: string) {
+    return this.call("POST", `/join/${encodeURIComponent(roomIdOrAlias)}`, {});
+  }
+
+  /** Returns the event's ID. */
+  async send(roomId: string, body: string, txnId = `t${Date.now()}${counter++}`): Promise<string> {
+    const path = `/rooms/${encodeURIComponent(roomId)}/send/m.room.message/${txnId}`;
+    return (await this.call<{ event_id: string }>("PUT", path, { msgtype: "m.text", body })).event_id;
+  }
+
+  /** The content of a state event, or null when the room has none. */
+  async state(roomId: string, type: string, stateKey = ""): Promise<Json | null> {
+    try {
+      return await this.call("GET", `/rooms/${encodeURIComponent(roomId)}/state/${encodeURIComponent(type)}/${encodeURIComponent(stateKey)}`);
+    } catch (e) {
+      if (e instanceof MatrixError && e.status === 404) return null;
+      throw e;
+    }
+  }
+
+  /** `join`, `invite`, `leave`, `ban`, `knock`, or "absent" when the user never had a membership. */
+  async membership(roomId: string, userId = this.user.userId): Promise<string> {
+    const member = await this.state(roomId, "m.room.member", userId);
+    return typeof member?.membership === "string" ? member.membership : "absent";
+  }
+
+  /** Every event of the room, oldest first, from the start of the room. */
+  async messages(roomId: string): Promise<Event[]> {
+    const all: Event[] = [];
+    let from: string | undefined;
+    for (;;) {
+      const query = new URLSearchParams({ dir: "b", limit: "100" });
+      if (from) query.set("from", from);
+      const page = await this.call<{ chunk: Event[]; end?: string }>("GET", `/rooms/${encodeURIComponent(roomId)}/messages?${query}`);
+      all.push(...page.chunk);
+      if (!page.end || page.chunk.length === 0) break;
+      from = page.end;
+    }
+    return all.reverse();
+  }
+
+  /** The rooms a space lists as children: `m.space.child` events that still have a `via`. */
+  async children(spaceId: string): Promise<string[]> {
+    const state = await this.call<Event[]>("GET", `/rooms/${encodeURIComponent(spaceId)}/state`);
+    return state
+      .filter((e) => e.type === "m.space.child" && Array.isArray(e.content.via) && e.content.via.length > 0)
+      .map((e) => e.state_key ?? "");
+  }
+}
+
+export class MatrixError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}

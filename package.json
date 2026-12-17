@@ -11,6 +11,7 @@
     "serve": "vite preview",
     "test": "vitest run",
     "e2e": "playwright test",
+    "e2e:real": "node scripts/e2e-real.mjs",
     "tauri": "tauri",
     "fetch:call": "node scripts/fetch-element-call.mjs",
     "app:dev": "tauri dev -- --config .cargo/dev.toml",

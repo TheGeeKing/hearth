@@ -19,7 +19,7 @@ const CONTRACT = `window.__CONTRACT = ${JSON.stringify(
 )};`;
 
 /** What the page logged that means something is wrong: Solid's diagnostics, errors, crashes. */
-const BAD = /^\s*\[[A-Z][A-Z_]{5,}\]|Uncaught|TypeError|ReferenceError|backend contract broken|unanswered backend command/;
+export const BAD = /^\s*\[[A-Z][A-Z_]{5,}\]|Uncaught|TypeError|ReferenceError|backend contract broken|unanswered backend command/;
 
 export type Fake = {
   answer(cmd: string, value: unknown): void;
