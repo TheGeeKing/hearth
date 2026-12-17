@@ -1301,4 +1301,196 @@ mod tests {
         );
         let _ = RoomMessageEventContent::text_plain("unused");
     }
+
+    /// Bodies of the requests sent to the endpoint whose path ends with `tail`.
+    async fn sent_to(server: &MatrixMockServer, tail: &str) -> Vec<Value> {
+        let requests = server.server().received_requests().await.unwrap();
+        requests
+            .iter()
+            .filter(|r| r.url.path().ends_with(tail))
+            .map(|r| serde_json::from_slice(&r.body).unwrap_or(Value::Null))
+            .collect()
+    }
+
+    /// A room where we are rank 50, `kick` and `ban` are what they ask, and
+    /// `boss`, `peer` and `low` have rank 100, 50 and 0.
+    async fn room_ranked(server: &MatrixMockServer, client: &Client, kick: i64, ban: i64) -> Room {
+        let me = client.user_id().unwrap().to_owned();
+        let id = room_id!("!r:hs.org");
+        let f = EventFactory::new().room(id).sender(&me);
+        let levels: RoomPowerLevelsEventContent = serde_json::from_value(json!({
+            "kick": kick,
+            "ban": ban,
+            "users": {
+                me.as_str(): 50, "@boss:hs.org": 100, "@peer:hs.org": 50, "@low:hs.org": 0,
+            },
+        }))
+        .unwrap();
+        synced(
+            server,
+            client,
+            JoinedRoomBuilder::new(id)
+                .add_state_event(f.create(&me, RoomVersionId::V10))
+                .add_state_event(f.event(levels).state_key("")),
+        )
+        .await
+    }
+
+    /// Nobody equal to us or above us is removed or banned, nor are we: the
+    /// request is not even sent.
+    #[tokio::test]
+    async fn nobody_above_us_is_removed_or_banned() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let room = room_ranked(&server, &client, 50, 50).await;
+        server.mock_kick_user().ok().never().mount().await;
+        server.mock_ban_user().ok().never().mount().await;
+        for who in [user_id!("@boss:hs.org"), user_id!("@peer:hs.org")] {
+            assert_eq!(
+                kick_in(&room, who, None).await.unwrap_err(),
+                "You aren't allowed to remove this person from the room"
+            );
+            assert_eq!(
+                ban_in(&room, who, None).await.unwrap_err(),
+                "You aren't allowed to ban this person"
+            );
+        }
+        assert_eq!(
+            kick_in(&room, room.own_user_id(), None).await.unwrap_err(),
+            "That's you"
+        );
+        assert_eq!(
+            ban_in(&room, room.own_user_id(), None).await.unwrap_err(),
+            "That's you"
+        );
+    }
+
+    /// One request, for that person, with the reason trimmed; none when blank.
+    #[tokio::test]
+    async fn removing_someone_sends_one_request_with_a_clean_reason() {
+        let low = user_id!("@low:hs.org");
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let room = room_ranked(&server, &client, 50, 50).await;
+        server.mock_kick_user().ok().mount().await;
+        server.mock_ban_user().ok().mount().await;
+
+        kick_in(&room, low, Some("  spam  ".into())).await.unwrap();
+        kick_in(&room, low, Some("   ".into())).await.unwrap();
+        ban_in(&room, low, Some(" bye ".into())).await.unwrap();
+        ban_in(&room, low, None).await.unwrap();
+
+        assert_eq!(
+            sent_to(&server, "/kick").await,
+            [
+                json!({ "user_id": "@low:hs.org", "reason": "spam" }),
+                json!({ "user_id": "@low:hs.org" }),
+            ]
+        );
+        assert_eq!(
+            sent_to(&server, "/ban").await,
+            [
+                json!({ "user_id": "@low:hs.org", "reason": "bye" }),
+                json!({ "user_id": "@low:hs.org" }),
+            ]
+        );
+    }
+
+    /// Banning and removing ask for their own rank.
+    #[tokio::test]
+    async fn banning_and_removing_follow_their_own_level() {
+        let low = user_id!("@low:hs.org");
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let room = room_ranked(&server, &client, 0, 100).await;
+        server.mock_kick_user().ok().mock_once().mount().await;
+        server.mock_ban_user().ok().never().mount().await;
+        assert!(ban_in(&room, low, None).await.is_err());
+        kick_in(&room, low, None).await.unwrap();
+    }
+
+    /// A joined room with `members`, and the `m.direct` entries for it.
+    async fn client_with_rooms(
+        server: &MatrixMockServer,
+        client: &Client,
+        rooms: &[(&RoomId, &[&UserId])],
+    ) {
+        let me = client.user_id().unwrap().to_owned();
+        let mut direct = serde_json::Map::new();
+        for &(id, members) in rooms {
+            let f = EventFactory::new().room(id);
+            let mut room = JoinedRoomBuilder::new(id).add_state_event(f.member(&me));
+            for &member in members {
+                room = room.add_state_event(f.member(member));
+                direct
+                    .entry(member.to_string())
+                    .or_insert_with(|| json!([]))
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!(id));
+            }
+            synced(server, client, room).await;
+        }
+        server
+            .mock_sync()
+            .ok_and_run(client, |sync| {
+                sync.add_custom_global_account_data(json!({
+                    "type": "m.direct", "content": direct,
+                }));
+            })
+            .await;
+    }
+
+    #[tokio::test]
+    async fn an_existing_chat_is_opened_not_created_again() {
+        let maya = user_id!("@maya:hs.org");
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        client_with_rooms(&server, &client, &[(room_id!("!dm:hs.org"), &[maya])]).await;
+        server.mock_create_room().ok().never().mount().await;
+        assert_eq!(start_dm_in(&client, maya).await.unwrap(), "!dm:hs.org");
+    }
+
+    /// A room that `m.direct` gives to two people is nobody's one-to-one chat.
+    #[tokio::test]
+    async fn a_chat_with_a_second_person_is_not_the_one_to_one_chat() {
+        let (maya, sam) = (user_id!("@maya:hs.org"), user_id!("@sam:hs.org"));
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        client_with_rooms(&server, &client, &[(room_id!("!duo:hs.org"), &[maya, sam])]).await;
+        server.mock_create_room().ok().mock_once().mount().await;
+        assert_eq!(
+            start_dm_in(&client, maya).await.unwrap(),
+            "!room:example.org"
+        );
+    }
+
+    /// With none, one encrypted direct room is made, inviting only that person.
+    #[tokio::test]
+    async fn a_new_chat_is_one_direct_encrypted_room_for_that_person() {
+        let maya = user_id!("@maya:hs.org");
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        server.mock_create_room().ok().mock_once().mount().await;
+        start_dm_in(&client, maya).await.unwrap();
+        let created = sent_to(&server, "/createRoom").await;
+        assert_eq!(created.len(), 1);
+        assert_eq!(created[0]["is_direct"], true);
+        assert_eq!(created[0]["invite"], json!(["@maya:hs.org"]));
+        let states = created[0]["initial_state"].as_array().unwrap();
+        assert_eq!(states.len(), 1);
+        assert_eq!(states[0]["type"], "m.room.encryption");
+    }
+
+    #[tokio::test]
+    async fn nobody_starts_a_chat_with_themselves() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        server.mock_create_room().ok().never().mount().await;
+        let me = client.user_id().unwrap().to_owned();
+        assert_eq!(
+            start_dm_in(&client, &me).await.unwrap_err(),
+            "That's you! Pick someone else."
+        );
+    }
 }
