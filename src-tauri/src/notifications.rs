@@ -202,8 +202,16 @@ async fn handle(
         return;
     }
 
-    let Some((mut title, text)) =
-        describe(&app, me_id, &notification, &room, &client, &mutes.users).await
+    let alias_of = |user: &UserId| crate::profile::alias_of(&app, &me, user.as_str());
+    let Some((mut title, text)) = describe(
+        &alias_of,
+        me_id,
+        &notification,
+        &room,
+        &client,
+        &mutes.users,
+    )
+    .await
     else {
         return;
     };
@@ -427,15 +435,15 @@ fn invite_text(inviter: &str, room: &str, is_space: bool, direct: bool) -> Strin
 }
 
 /// Toast title and text for a notification, or `None` when it should stay quiet.
+/// `alias_of` is the private alias we gave a person, if any.
 async fn describe(
-    app: &AppHandle,
+    alias_of: &(dyn Fn(&UserId) -> Option<String> + Sync),
     me: &UserId,
     notification: &Notification,
     room: &Room,
     client: &Client,
     muted_users: &BTreeSet<String>,
 ) -> Option<(String, Text)> {
-    let me_text = me.as_str();
     match &notification.event {
         RawAnySyncOrStrippedTimelineEvent::Sync(raw) => {
             let event = raw.deserialize().ok()?;
@@ -450,7 +458,7 @@ async fn describe(
                 reacted_to_own: reacted_to_own(&event, room, me).await,
             };
             let text = event_text(&event, &facts)?;
-            let name = display_name(app, me_text, room, sender).await;
+            let name = display_name(alias_of, room, sender).await;
             let title = if facts.direct {
                 name
             } else {
@@ -471,7 +479,7 @@ async fn describe(
             {
                 return None;
             }
-            let inviter = display_name(app, me_text, room, &event.sender).await;
+            let inviter = display_name(alias_of, room, &event.sender).await;
             let direct =
                 event.content.is_direct == Some(true) || room.is_direct().await.unwrap_or(false);
             let text = invite_text(&inviter, &room_name(room).await, room.is_space(), direct);
@@ -527,8 +535,12 @@ async fn room_name(room: &Room) -> String {
 }
 
 /// The private alias if one is set, else the room display name, else the localpart.
-async fn display_name(app: &AppHandle, me: &str, room: &Room, user_id: &UserId) -> String {
-    if let Some(alias) = crate::profile::alias_of(app, me, user_id.as_str()) {
+async fn display_name(
+    alias_of: &(dyn Fn(&UserId) -> Option<String> + Sync),
+    room: &Room,
+    user_id: &UserId,
+) -> String {
+    if let Some(alias) = alias_of(user_id) {
         return alias;
     }
     if let Ok(Some(member)) = room.get_member_no_sync(user_id).await
