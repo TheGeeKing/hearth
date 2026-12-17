@@ -160,6 +160,12 @@ export const MessageIcon = (p: P) => (
     <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />
   </Icon>
 );
+export const CopyIcon = (p: P) => (
+  <Icon size={p.size}>
+    <rect x="9" y="9" width="12" height="12" rx="2" />
+    <path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" />
+  </Icon>
+);
 export const CopyAtIcon = (p: P) => (
   <Icon size={p.size}>
     <circle cx="12" cy="12" r="4" />

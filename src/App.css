@@ -1874,6 +1874,24 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
   }
   .context-menu.sheet .context-menu-separator { margin: 6px 12px; }
   .context-menu.sheet .context-menu-submenu { margin-left: 16px; }
+  .context-menu-reactions {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 4px 8px 8px;
+  }
+  .context-menu.sheet .context-menu-reactions button {
+    flex: 1;
+    max-width: 56px;
+    min-height: 48px;
+    height: 48px;
+    padding: 0;
+    border-radius: 50%;
+    background: var(--raised);
+    text-align: center;
+    font-size: 1.5rem;
+  }
+  .context-menu.sheet .context-menu-reactions .more-reactions { font-size: 1.4rem; color: var(--text-muted); }
   @keyframes sheet-up { from { transform: translateY(100%); } }
   @keyframes sheet-fade { from { opacity: 0; } }
 

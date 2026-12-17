@@ -168,7 +168,7 @@ export default function ProfileCard(props: {
                   <div class="context-menu-separator" role="separator" />
                 ) : "heading" in item ? (
                   <div class="context-menu-title">{item.heading}</div>
-                ) : (
+                ) : "reactions" in item ? null : (
                   <button class={["context-menu-item", { danger: item.danger }]} onClick={item.onClick}>
                     <span class="context-menu-icon">{item.icon?.()}</span>
                     {item.label}

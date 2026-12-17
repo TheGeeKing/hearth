@@ -39,7 +39,7 @@ import { renderMath } from "./lib/math";
 import { hrefOf, splitLinks } from "./lib/links";
 import { describeAgo } from "./lib/presence";
 import { copyText, messageLink } from "./lib/share";
-import { AlertIcon, CodeIcon, EyeOffIcon, ForwardIcon, PencilIcon, PinIcon, MapPinIcon, ReplyIcon, ShareIcon, ShieldAlertIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
+import { AlertIcon, CodeIcon, CopyIcon, EyeOffIcon, ForwardIcon, PencilIcon, PinIcon, MapPinIcon, ReplyIcon, ShareIcon, ShieldAlertIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
 
 export type MessageActions = {
   /** What we may do in the room. */
@@ -892,6 +892,38 @@ export default function Message(props: {
     // Selected text keeps the webview's own menu (Copy).
     if (window.getSelection()?.toString()) return;
     const items: MenuItem[] = [];
+    // A phone has no action bar to hover: its actions come first in the long-press sheet.
+    if (isNarrow()) {
+      const target = e.currentTarget as HTMLElement;
+      if (canReact()) {
+        items.push({
+          reactions: frequentEmoji(5),
+          onReact: (key) => props.actions.onReact(ev(), key),
+          onMore: () => props.actions.onPickReaction(ev(), target.getBoundingClientRect()),
+        });
+      }
+      if (ev().can_reply && props.actions.onReply) {
+        items.push({ label: "Reply", icon: () => <ReplyIcon size={18} />, onClick: () => props.actions.onReply?.(ev()) });
+      }
+      if (canThread()) {
+        items.push({
+          label: ev().thread ? "Open thread" : "Reply in thread",
+          icon: () => <ThreadIcon size={18} />,
+          onClick: () => props.actions.onOpenThread?.(ev()),
+        });
+      }
+      if (ev().can_edit) {
+        items.push({ label: "Edit", icon: () => <PencilIcon size={18} />, onClick: () => props.actions.onEdit(ev()) });
+      }
+      if (ev().content.body && ["text", "notice", "emote"].includes(kind())) {
+        items.push({
+          label: "Copy text",
+          icon: () => <CopyIcon size={18} />,
+          onClick: () => copyText(ev().content.body).catch(() => {}),
+        });
+      }
+      if (items.length > 0) items.push("separator");
+    }
     if (canPin()) {
       items.push(
         {

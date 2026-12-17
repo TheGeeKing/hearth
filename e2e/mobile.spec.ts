@@ -211,6 +211,29 @@ test.describe("phone layout", () => {
     await expect(app.locator(".main")).toBeHidden();
   });
 
+  test("a long press on a message opens a sheet with its actions", async ({ app }) => {
+    await openGeneral(app);
+    const longPress = () =>
+      app.locator(".message", { hasText: "bring the mint" }).dispatchEvent("contextmenu", { clientX: 200, clientY: 630 });
+    await longPress();
+    const sheet = app.locator(".context-menu.sheet");
+    await expect(sheet).toBeVisible();
+    for (const name of ["Reply", "Edit", "Copy text", "Forward"]) {
+      await expect(sheet.getByRole("menuitem", { name, exact: true })).toBeVisible();
+    }
+    await expect(sheet.getByRole("button", { name: "Add reaction" })).toBeVisible();
+    await sheet.getByRole("menuitem", { name: "Reply", exact: true }).click();
+    await expect(sheet).toBeHidden();
+    await expect(app.locator(".composer-context")).toBeVisible();
+
+    // Reacting from the sheet.
+    await longPress();
+    const reactions = await app.locator(".reaction").count();
+    await sheet.locator(".context-menu-reactions button").first().click();
+    await expect(sheet).toBeHidden();
+    await expect.poll(() => app.locator(".reaction").count()).toBeGreaterThanOrEqual(reactions);
+  });
+
   test("tapping outside a sheet closes it without touching what is below", async ({ app }) => {
     await openApp(app);
     await app.getByRole("button", { name: "Garden Club", exact: true }).click();

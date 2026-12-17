@@ -17,7 +17,9 @@ export type MenuItem =
       /** Red: an action that removes or restricts something. */
       danger?: boolean;
       onClick: () => void;
-    };
+    }
+  /** A row of big emoji to react with, and a button for the full picker. */
+  | { reactions: string[]; onReact: (key: string) => void; onMore?: () => void };
 
 /** On a phone a menu is a sheet along the bottom: the point it opened at does not matter. */
 type Open = { items: MenuItem[]; x: number; y: number; sheet: boolean };
@@ -88,6 +90,38 @@ export default function ContextMenu() {
                   <div class="context-menu-separator" role="separator" />
                 ) : "heading" in item ? (
                   <div class="context-menu-title">{item.heading}</div>
+                ) : "reactions" in item ? (
+                  <div class="context-menu-reactions">
+                    <For each={item.reactions}>
+                      {(key) => (
+                        <button
+                          title={`React with ${key}`}
+                          aria-label={`React with ${key}`}
+                          onClick={() => {
+                            close();
+                            item.onReact(key);
+                          }}
+                        >
+                          {key}
+                        </button>
+                      )}
+                    </For>
+                    <Show when={item.onMore}>
+                      {(more) => (
+                        <button
+                          class="more-reactions"
+                          title="Add reaction"
+                          aria-label="Add reaction"
+                          onClick={() => {
+                            close();
+                            more()();
+                          }}
+                        >
+                          +
+                        </button>
+                      )}
+                    </Show>
+                  </div>
                 ) : (
                   <button
                     role="menuitem"
