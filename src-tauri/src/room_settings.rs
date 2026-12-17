@@ -564,7 +564,7 @@ pub async fn remove_room_avatar(auth: State<'_, AppState>, room_id: String) -> C
 #[cfg(test)]
 mod tests {
     use matrix_sdk::{
-        ruma::{RoomVersionId, event_id, room_id},
+        ruma::{RoomVersionId, UInt, event_id, mxc_uri, room_id},
         test_utils::mocks::MatrixMockServer,
     };
     use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
@@ -841,5 +841,157 @@ mod tests {
         assert!(server_state(&room, event.clone()).await.is_err());
         let local = known_state(&room, event).await.unwrap().unwrap();
         assert_eq!(local["join_rule"], "public");
+    }
+
+    #[tokio::test]
+    async fn encrypting_sends_one_encryption_event() {
+        let server = MatrixMockServer::new().await;
+        let room = room_on(&server, RoomVersionId::V10).await;
+        server.mock_room_state_encryption().plain().mount().await;
+        server
+            .mock_room_send_state()
+            .ok(event_id!("$e"))
+            .mount()
+            .await;
+        // The SDK then waits a few seconds for a sync that never comes.
+        let _ = encrypt_in(&room).await;
+        let events = sent(&server).await;
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].0, "m.room.encryption");
+        assert_eq!(events[0].1["algorithm"], "m.megolm.v1.aes-sha2");
+    }
+
+    #[tokio::test]
+    async fn history_is_sent_as_chosen_and_an_unknown_name_sends_nothing() {
+        let server = MatrixMockServer::new().await;
+        let room = room_on(&server, RoomVersionId::V10).await;
+        server
+            .mock_room_send_state()
+            .ok(event_id!("$e"))
+            .mount()
+            .await;
+        for (name, value) in [
+            ("shared", "shared"),
+            ("invited", "invited"),
+            ("joined", "joined"),
+            ("world_readable", "world_readable"),
+        ] {
+            set_history_in(&room, name).await.unwrap();
+            let events = sent(&server).await;
+            let (event, content) = events.last().unwrap();
+            assert_eq!(event, "m.room.history_visibility");
+            assert_eq!(content["history_visibility"], value);
+        }
+        let sent_before = sent(&server).await.len();
+        assert!(set_history_in(&room, "everyone").await.is_err());
+        assert!(set_history_in(&room, "").await.is_err());
+        assert_eq!(sent(&server).await.len(), sent_before);
+    }
+
+    /// The public list is its own endpoint: who can join stays as it is.
+    #[tokio::test]
+    async fn listing_a_room_changes_the_list_and_nothing_else() {
+        for (listed, visibility) in [(true, "public"), (false, "private")] {
+            let server = MatrixMockServer::new().await;
+            let room = room_on(&server, RoomVersionId::V10).await;
+            server
+                .mock_room_directory_set_room_visibility()
+                .ok()
+                .mock_once()
+                .mount()
+                .await;
+            set_listing_in(&room, listed).await.unwrap();
+            let requests = server.server().received_requests().await.unwrap();
+            let puts: Vec<_> = requests
+                .iter()
+                .filter(|r| r.method.as_str() == "PUT")
+                .collect();
+            assert_eq!(puts.len(), 1);
+            assert!(puts[0].url.path().contains("/directory/list/room/"));
+            let body: Value = serde_json::from_slice(&puts[0].body).unwrap();
+            assert_eq!(body["visibility"], visibility);
+        }
+    }
+
+    /// What the SDK asks before it uploads anything.
+    async fn allow_uploads(server: &MatrixMockServer) {
+        server
+            .mock_authenticated_media_config()
+            .ok(UInt::from(50_000_000u32))
+            .mount()
+            .await;
+    }
+
+    fn png() -> Mime {
+        "image/png".parse().unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_picture_is_uploaded_then_set() {
+        let server = MatrixMockServer::new().await;
+        let room = room_on(&server, RoomVersionId::V10).await;
+        allow_uploads(&server).await;
+        server
+            .mock_upload()
+            .ok(mxc_uri!("mxc://hs.org/pic"))
+            .mock_once()
+            .mount()
+            .await;
+        server
+            .mock_room_send_state()
+            .ok(event_id!("$e"))
+            .mount()
+            .await;
+        let shown = set_avatar_in(&room, &[1, 2, 3], &png()).await.unwrap();
+        let events = sent(&server).await;
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].0, "m.room.avatar");
+        assert_eq!(events[0].1["url"], "mxc://hs.org/pic");
+        assert_eq!(events[0].1["info"]["mimetype"], "image/png");
+        assert!(shown.unwrap().contains("mxc://hs.org/pic"));
+    }
+
+    #[tokio::test]
+    async fn what_is_not_a_picture_or_too_large_is_not_uploaded() {
+        let server = MatrixMockServer::new().await;
+        let room = room_on(&server, RoomVersionId::V10).await;
+        server
+            .mock_upload()
+            .ok(mxc_uri!("mxc://hs.org/pic"))
+            .never()
+            .mount()
+            .await;
+        server
+            .mock_room_send_state()
+            .ok(event_id!("$e"))
+            .never()
+            .mount()
+            .await;
+        let text: Mime = "text/plain".parse().unwrap();
+        assert_eq!(
+            set_avatar_in(&room, b"hello", &text).await.unwrap_err(),
+            "The room picture must be an image"
+        );
+        let huge = vec![0; MAX_AVATAR_BYTES + 1];
+        assert_eq!(
+            set_avatar_in(&room, &huge, &png()).await.unwrap_err(),
+            "That picture is too large (10 MB at most)"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_upload_leaves_the_room_picture_alone() {
+        let server = MatrixMockServer::new().await;
+        let room = room_on(&server, RoomVersionId::V10).await;
+        allow_uploads(&server).await;
+        server.mock_upload().error500().expect(1..).mount().await;
+        server
+            .mock_room_send_state()
+            .ok(event_id!("$e"))
+            .never()
+            .mount()
+            .await;
+        assert!(set_avatar_in(&room, &[1, 2, 3], &png()).await.is_err());
+        assert!(sent(&server).await.is_empty());
     }
 }
