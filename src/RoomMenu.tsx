@@ -40,6 +40,7 @@ export function roomMenuHandler(
   return (e: MouseEvent) => {
     e.preventDefault();
     setMuteOpen(false);
+    if (isNarrow()) navigator.vibrate?.(10);
     setOpen({ roomId, name, room, onSettings, x: e.clientX, y: e.clientY, sheet: isNarrow() });
   };
 }

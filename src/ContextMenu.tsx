@@ -30,6 +30,7 @@ const [open, setOpen] = createSignal<Open | null>(null);
 export function openContextMenu(e: MouseEvent, items: MenuItem[]) {
   if (!items.some((i) => i !== "separator")) return;
   e.preventDefault();
+  if (isNarrow()) navigator.vibrate?.(10);
   setOpen({ items, x: e.clientX, y: e.clientY, sheet: isNarrow() });
 }
 
