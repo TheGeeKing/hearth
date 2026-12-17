@@ -1303,3 +1303,67 @@ mod mention_link_tests {
         assert_eq!(unlink_user_mentions("plain ] text", &[]), "plain ] text");
     }
 }
+
+#[cfg(test)]
+mod read_only_tests {
+    use super::*;
+
+    fn event(item_ref: Option<&str>) -> TimelineItemView {
+        TimelineItemView::Event {
+            id: "$e:hs.org".into(),
+            item_ref: item_ref.map(str::to_owned),
+            event_id: Some("$e:hs.org".into()),
+            sender: "@maya:hs.org".into(),
+            sender_name: None,
+            sender_avatar: None,
+            is_own: true,
+            timestamp: 1,
+            content: ContentView {
+                kind: "text",
+                body: "hello".into(),
+                media: None,
+                link: None,
+                subject: None,
+                html: None,
+                poll: None,
+                location: None,
+                live: None,
+            },
+            edited: false,
+            send_state: None,
+            send_error: None,
+            reactions: Vec::new(),
+            in_reply_to: None,
+            thread: None,
+            can_edit: true,
+            can_reply: true,
+            mentions: Vec::new(),
+            mentions_me: false,
+            read_by: Vec::new(),
+            shield: None,
+        }
+    }
+
+    /// The old messages view has nothing for the commands to act on, but still
+    /// says which event it shows (for jumps, replies and links).
+    #[test]
+    fn a_read_only_message_cannot_be_acted_on_but_keeps_its_event() {
+        let json = serde_json::to_value(event(Some("$e:hs.org")).read_only()).unwrap();
+        assert_eq!(json["item_ref"], serde_json::Value::Null);
+        assert_eq!(json["can_edit"], false);
+        assert_eq!(json["event_id"], "$e:hs.org");
+        assert_eq!(json["content"]["body"], "hello");
+        assert_eq!(json["can_reply"], true);
+    }
+
+    #[test]
+    fn other_items_are_left_as_they_are() {
+        let divider = TimelineItemView::DateDivider {
+            id: "d".into(),
+            timestamp: 5,
+        };
+        let json = serde_json::to_value(divider.read_only()).unwrap();
+        assert_eq!(json["type"], "dateDivider");
+        assert_eq!(json["timestamp"], 5);
+    }
+}
