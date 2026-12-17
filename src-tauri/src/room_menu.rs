@@ -474,4 +474,86 @@ mod tests {
             assert_eq!(is_last_admin(&room).await, last, "case {n}");
         }
     }
+
+    /// A room of ours, and two spaces: one that lists it and one that doesn't.
+    async fn room_and_spaces(server: &MatrixMockServer, client: &Client) -> (Room, Room, Room) {
+        let room_id = room_id!("!r:far.org");
+        let me = client.user_id().unwrap().to_owned();
+        let f = EventFactory::new().room(room_id).sender(&me);
+        let room = server
+            .sync_room(
+                client,
+                JoinedRoomBuilder::new(room_id)
+                    .add_state_event(f.create(&me, RoomVersionId::V11))
+                    .add_state_event(f.member(&me))
+                    .add_state_event(f.power_levels().set_users([(me.clone(), int!(100))])),
+            )
+            .await;
+        let inside = space(
+            server,
+            client,
+            room_id!("!in:hs.org"),
+            100,
+            &[(room_id, true)],
+        )
+        .await;
+        let outside = space(server, client, room_id!("!out:hs.org"), 100, &[]).await;
+        (room, inside, outside)
+    }
+
+    async fn state_puts(server: &MatrixMockServer) -> Vec<(String, serde_json::Value)> {
+        server
+            .server()
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|r| r.method.as_str() == "PUT" && r.url.path().contains("/state/"))
+            .map(|r| {
+                (
+                    r.url.path().to_owned(),
+                    serde_json::from_slice(&r.body).unwrap_or_default(),
+                )
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_room_is_added_with_its_server_and_taken_out_with_an_empty_event() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let (room, inside, outside) = room_and_spaces(&server, &client).await;
+        server
+            .mock_room_send_state()
+            .ok(event_id!("$1"))
+            .mount()
+            .await;
+
+        put_in_space(&client, &outside, &room, true).await.unwrap();
+        let sent = state_puts(&server).await;
+        let child = sent
+            .iter()
+            .find(|(path, _)| path.contains("m.space.child"))
+            .expect("the space lists the room");
+        assert!(child.0.contains("out"), "{child:?}");
+        // A list of servers that is not empty: an empty one means removed.
+        assert!(!child.1["via"].as_array().unwrap().is_empty(), "{child:?}");
+
+        let before = sent.len();
+        put_in_space(&client, &inside, &room, false).await.unwrap();
+        let sent = state_puts(&server).await;
+        let removal = &sent[before];
+        assert!(removal.0.contains("m.space.child") && removal.0.contains("in"));
+        assert_eq!(removal.1, serde_json::json!({}));
+    }
+
+    #[tokio::test]
+    async fn a_change_the_server_refuses_is_an_error() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let (room, inside, outside) = room_and_spaces(&server, &client).await;
+        server.mock_room_send_state().error500().mount().await;
+        assert!(put_in_space(&client, &outside, &room, true).await.is_err());
+        assert!(put_in_space(&client, &inside, &room, false).await.is_err());
+    }
 }
