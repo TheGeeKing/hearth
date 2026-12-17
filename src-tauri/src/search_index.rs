@@ -414,6 +414,23 @@ pub struct SearchHitView {
     highlights: Vec<(usize, usize)>,
 }
 
+/// How a result names its room: the name to show, and who the conversation is
+/// with when it is with one person (still, after they left). A room nothing
+/// can name is called `UNNAMED_ROOM`, never by its ID.
+async fn hit_room(room: &Room) -> (String, Option<String>) {
+    let label = room_label(room).await;
+    let dm_user = match crate::rooms::dm_user(room).await {
+        Some(id) => Some(id),
+        None => label
+            .as_ref()
+            .and_then(|l| Some(l.former.as_ref()?.user_id.clone())),
+    };
+    (
+        label.map_or_else(|| UNNAMED_ROOM.to_owned(), |l| l.name),
+        dm_user.map(|id| id.to_string()),
+    )
+}
+
 /// Search the messages of one room, or of all of them, best matches first.
 #[tauri::command]
 pub async fn search_messages(
@@ -462,16 +479,10 @@ pub async fn search_messages(
             };
             names.insert(key.clone(), name);
         }
-        let label = room_label(&room).await;
-        let dm_user = match crate::rooms::dm_user(&room).await {
-            Some(id) => Some(id),
-            None => label
-                .as_ref()
-                .and_then(|l| Some(l.former.as_ref()?.user_id.clone())),
-        };
+        let (room_name, dm_user) = hit_room(&room).await;
         out.push(SearchHitView {
-            room_name: label.map_or_else(|| UNNAMED_ROOM.to_owned(), |l| l.name),
-            dm_user: dm_user.map(|id| id.to_string()),
+            room_name,
+            dm_user,
             sender_name: names.get(&key).cloned().flatten(),
             event_id: hit.event_id,
             room_id: hit.room_id,
