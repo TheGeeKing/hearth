@@ -95,6 +95,8 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             tray::init(app.handle())?;
+            #[cfg(feature = "e2e")]
+            tauri::Manager::manage(app, e2e::Shown::default());
             notifications::on_click(app.handle());
             media::clear_opened_files(app.handle());
             #[cfg(windows)]
@@ -128,6 +130,12 @@ pub fn run() {
             calls::start_call,
             calls::call_from_widget,
             calls::stop_call,
+            #[cfg(feature = "e2e")]
+            e2e::e2e_popups,
+            #[cfg(feature = "e2e")]
+            e2e::e2e_click_popup,
+            #[cfg(feature = "e2e")]
+            e2e::e2e_quit,
             auth::check_homeserver,
             auth::login_password,
             auth::login_oauth,

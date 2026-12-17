@@ -105,25 +105,31 @@ fn request_from(extra: &HashMap<String, Value>) -> Option<OpenRequest> {
 pub fn on_click(app: &AppHandle) {
     let handle = app.clone();
     let listening = app.notification().on_action(move |performed| {
-        if performed.action_id() != "tap" {
-            return;
-        }
-        let Some(request) = performed
-            .notification()
-            .and_then(|n| request_from(n.extra()))
-        else {
+        let Some(notification) = performed.notification() else {
             return;
         };
-        let app = handle.clone();
-        tauri::async_runtime::spawn(async move {
-            app.state::<PendingOpen>().put(request, Instant::now());
-            tray::show_main_window(&app);
-            let _ = app.emit("open-request", ());
-        });
+        clicked(&handle, performed.action_id(), notification.extra());
     });
     if let Err(e) = listening {
         tracing::warn!("clicks on notifications will do nothing: {e}");
     }
+}
+
+/// A click on a pop-up that carried `extra`: remember where it leads and tell
+/// the frontend. Only the plain click ("tap") does anything.
+pub(crate) fn clicked(app: &AppHandle, action: &str, extra: &HashMap<String, Value>) {
+    if action != "tap" {
+        return;
+    }
+    let Some(request) = request_from(extra) else {
+        return;
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        app.state::<PendingOpen>().put(request, Instant::now());
+        tray::show_main_window(&app);
+        let _ = app.emit("open-request", ());
+    });
 }
 
 /// The click on a pop-up that has not been taken yet, if it is still fresh.
@@ -206,19 +212,52 @@ async fn handle(
     if session::load_index().is_ok_and(|i| i.accounts.len() > 1) {
         title = format!("{title} ({me})");
     }
-    let shown = app
+    let mut extra = HashMap::new();
+    extra.insert("account".to_owned(), Value::from(account_id));
+    extra.insert("room".to_owned(), Value::from(room.room_id().as_str()));
+    extra.insert("event".to_owned(), Value::from(event_id_of(&notification)));
+    show(
+        &app,
+        Popup {
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            title,
+            body,
+            extra,
+        },
+    );
+}
+
+/// A pop-up on its way to the screen.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct Popup {
+    pub id: i32,
+    pub title: String,
+    pub body: String,
+    /// What a click brings back (see [`request_from`]).
+    pub extra: HashMap<String, Value>,
+}
+
+/// Show a pop-up through the system.
+#[cfg(not(feature = "e2e"))]
+fn show(app: &AppHandle, popup: Popup) {
+    let mut builder = app
         .notification()
         .builder()
-        .id(NEXT_ID.fetch_add(1, Ordering::Relaxed))
-        .title(title)
-        .body(body)
-        .extra("account", &account_id)
-        .extra("room", room.room_id().as_str())
-        .extra("event", event_id_of(&notification))
-        .show();
-    if let Err(e) = shown {
+        .id(popup.id)
+        .title(popup.title)
+        .body(popup.body);
+    for (key, value) in &popup.extra {
+        builder = builder.extra(key, value);
+    }
+    if let Err(e) = builder.show() {
         tracing::warn!("could not show a notification: {e}");
     }
+}
+
+/// A test run has no one to read a toast: keep the pop-up for the test to look at.
+#[cfg(feature = "e2e")]
+fn show(app: &AppHandle, popup: Popup) {
+    app.state::<crate::e2e::Shown>().push(popup);
 }
 
 /// Can the room of a clicked pop-up be shown in the active account? Not once we

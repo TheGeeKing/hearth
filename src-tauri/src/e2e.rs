@@ -11,7 +11,11 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use keyring::credential::{Credential, CredentialApi, CredentialBuilderApi, CredentialPersistence};
-use tauri::utils::config::AppDirectoriesOverride;
+use std::sync::{Mutex, PoisonError};
+
+use tauri::{AppHandle, State, utils::config::AppDirectoriesOverride};
+
+use crate::notifications::{self, Popup};
 
 /// Marker file the test run puts in the root. Stops a mistyped path (a home
 /// folder, say) from being taken for a test root.
@@ -96,6 +100,50 @@ pub fn isolate(context: &mut tauri::Context) {
     let store = FileStore::new(isolation.root.join("credentials"))
         .unwrap_or_else(|e| panic!("e2e isolation: credential folder: {e}"));
     keyring::set_default_credential_builder(Box::new(store));
+}
+
+/// The pop-ups the app would have shown through the system, oldest first.
+#[derive(Default)]
+pub struct Shown(Mutex<Vec<Popup>>);
+
+impl Shown {
+    pub fn push(&self, popup: Popup) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(popup);
+    }
+
+    fn all(&self) -> Vec<Popup> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn find(&self, id: i32) -> Option<Popup> {
+        self.all().into_iter().find(|p| p.id == id)
+    }
+}
+
+/// The pop-ups shown so far.
+#[tauri::command]
+pub fn e2e_popups(shown: State<'_, Shown>) -> Vec<Popup> {
+    shown.all()
+}
+
+/// Click a pop-up as the system would when the user taps its toast.
+#[tauri::command]
+pub fn e2e_click_popup(app: AppHandle, shown: State<'_, Shown>, id: i32) -> Result<(), String> {
+    let popup = shown.find(id).ok_or_else(|| format!("no pop-up {id}"))?;
+    notifications::clicked(&app, "tap", &popup.extra);
+    Ok(())
+}
+
+/// Quit the way the tray's "Quit" does. Closing the window only hides it.
+#[tauri::command]
+pub fn e2e_quit(app: AppHandle) {
+    app.exit(0);
 }
 
 /// Credential builder that keeps each secret in its own file.
@@ -189,6 +237,25 @@ mod tests {
 
     fn os(s: &str) -> Option<OsString> {
         Some(s.into())
+    }
+
+    fn popup(id: i32) -> Popup {
+        Popup {
+            id,
+            title: "t".into(),
+            body: "b".into(),
+            extra: Default::default(),
+        }
+    }
+
+    #[test]
+    fn shown_keeps_popups_in_order_and_finds_them() {
+        let shown = Shown::default();
+        shown.push(popup(3));
+        shown.push(popup(7));
+        assert_eq!(shown.all(), vec![popup(3), popup(7)]);
+        assert_eq!(shown.find(7), Some(popup(7)));
+        assert_eq!(shown.find(1), None);
     }
 
     #[test]
