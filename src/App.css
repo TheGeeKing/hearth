@@ -1692,6 +1692,7 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 .more-backdrop { display: none; }
 .attach-group,
 .attach-items { display: contents; }
+.send-button.always { display: grid; place-items: center; flex-shrink: 0; width: 40px; height: 40px; min-height: 0; margin: 4px 0; padding: 0; border-radius: 50%; background: var(--accent); color: #fff; }
 
 @media (max-width: 700px) {
   html, body, #root { overscroll-behavior: none; }

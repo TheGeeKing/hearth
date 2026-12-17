@@ -683,7 +683,8 @@ export default function Composer(props: {
         <Show when={text().trim() !== "" || staged().length > 0}>
           <button
             type="submit"
-            class="send-button"
+            // Where Enter makes a new line, this is the only way to send, at any width.
+            class={["send-button", { always: isMobile }]}
             title="Send"
             aria-label="Send"
             disabled={!!progress()}

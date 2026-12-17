@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, deep, For, Loading, Match, onCleanup, Show, Switch } from "solid-js";
-import { isNarrow } from "./lib/platform";
+import { isNarrow, isTouch } from "./lib/platform";
 import { swipe } from "./lib/swipe";
 import { Portal } from "@solidjs/web";
 import { prefs } from "./lib/prefs";
@@ -896,8 +896,10 @@ export default function Message(props: {
     if (!link && window.getSelection()?.toString()) return;
     const items: MenuItem[] = [];
     // A phone has no action bar to hover: its actions come first in the long-press sheet.
-    if (isNarrow()) {
+    if (isNarrow() || isTouch()) {
       const target = e.currentTarget as HTMLElement;
+      // The time under the pointer elsewhere: a follow-up message shows none.
+      items.push({ heading: formatDay(ev().timestamp) });
       if (canReact()) {
         items.push({
           reactions: frequentEmoji(5),
