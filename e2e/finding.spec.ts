@@ -298,6 +298,22 @@ test.describe("the list filter", () => {
     await app.reload();
     await expect(app.getByRole("searchbox", { name: "Filter the list by name" })).toHaveCount(0);
   });
+
+  for (const textSize of ["default", "larger"]) {
+    test(`chips and the search button share one row (${textSize} text)`, async ({ app }) => {
+      await app.addInitScript((s) => localStorage.setItem("prefs", JSON.stringify({ textSize: s })), textSize);
+      await openApp(app);
+      const row = (await app.locator(".list-filter-row").boundingBox())!;
+      const search = (await app.getByRole("button", { name: "Filter by name" }).boundingBox())!;
+      const side = (await app.locator(".sidebar").boundingBox())!;
+      expect(search.y).toBeGreaterThanOrEqual(row.y - 0.5);
+      expect(search.y + search.height).toBeLessThanOrEqual(row.y + row.height + 0.5);
+      expect(row.height).toBeLessThan(40);
+      expect(search.x + search.width).toBeLessThanOrEqual(side.x + side.width);
+      await chip(app, "People").click(); // Playwright scrolls the strip
+      await expect(chip(app, "People")).toHaveAttribute("aria-pressed", "true");
+    });
+  }
 });
 
 test.describe("the header and the start of a room", () => {

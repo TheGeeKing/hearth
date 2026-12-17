@@ -47,19 +47,30 @@ export default function ListFilter(props: {
 
   return (
     <div class="list-filter">
-      <div class="list-chips" role="group" aria-label="Filter the list">
-        <For each={chips()}>
-          {(c) => (
-            <button
-              type="button"
-              class={["list-chip", { active: chip() === c.chip }]}
-              aria-pressed={chip() === c.chip ? "true" : "false"}
-              onClick={() => setPref("listFilter", c.chip)}
-            >
-              {c.label}
-            </button>
-          )}
-        </For>
+      <div class="list-filter-row">
+        <div
+          class="list-chips"
+          role="group"
+          aria-label="Filter the list"
+          onWheel={(e) => {
+            const el = e.currentTarget;
+            // A mouse wheel scrolls up and down: move the chips sideways instead.
+            if (el.scrollWidth > el.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY;
+          }}
+        >
+          <For each={chips()}>
+            {(c) => (
+              <button
+                type="button"
+                class={["list-chip", { active: chip() === c.chip }]}
+                aria-pressed={chip() === c.chip ? "true" : "false"}
+                onClick={() => setPref("listFilter", c.chip)}
+              >
+                {c.label}
+              </button>
+            )}
+          </For>
+        </div>
         <button
           type="button"
           class={["icon-button list-search-button", { active: searching() }]}
@@ -74,7 +85,7 @@ export default function ListFilter(props: {
             }
           }}
         >
-          <SearchIcon size={16} />
+          <SearchIcon size={14} />
         </button>
       </div>
       <Show when={searching()}>

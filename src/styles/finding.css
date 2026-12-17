@@ -36,10 +36,18 @@
 
 /* The row of chips above the room list. */
 .list-filter { padding: 0 8px 6px; display: flex; flex-direction: column; gap: 6px; }
-.list-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 3px; }
+.list-filter-row { display: flex; align-items: center; gap: 4px; }
+/* The chips scroll sideways rather than wrap: wrapping left the search button
+   alone on an empty row. */
+.list-chips { flex: 1; min-width: 0; display: flex; flex-wrap: nowrap; align-items: center; gap: 3px; overflow-x: auto; scrollbar-width: none;
+  /* Room for the focus ring, which a scrolling box would cut. */
+  padding: 2px; margin: -2px; }
+.list-chips::-webkit-scrollbar { display: none; }
 .list-chip {
+  flex: none;
+  white-space: nowrap;
   min-height: 0;
-  padding: 3px 7px;
+  padding: 3px 4px;
   border-radius: 12px;
   background: var(--rail);
   color: var(--text-muted);
@@ -47,10 +55,10 @@
 }
 .list-chip:hover { color: var(--text-strong); }
 .list-chip.active { background: var(--accent-soft); color: var(--text-strong); }
-.list-search-button { margin-left: auto; }
+.list-filter-row .list-search-button { flex: none; width: 24px; height: 24px; min-height: 0; padding: 0; border-radius: 12px; }
 .list-search { display: flex; align-items: center; gap: 4px; }
 .list-search input { flex: 1; min-width: 0; }
-.list-empty { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; }
+.list-empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0; }
 .list-empty .link-button { background: none; color: var(--accent); padding: 0; min-height: 0; text-decoration: underline; }
 
 /* The header of a room: its name, a lock, who is in it and its topic, on one line. */
