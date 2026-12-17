@@ -211,6 +211,18 @@ test.describe("phone layout", () => {
     await expect(app.locator(".main")).toBeHidden();
   });
 
+  test("tapping outside a sheet closes it without touching what is below", async ({ app }) => {
+    await openApp(app);
+    await app.getByRole("button", { name: "Garden Club", exact: true }).click();
+    await app.locator(".room-item", { hasText: "photos" }).dispatchEvent("contextmenu", { clientX: 100, clientY: 240 });
+    await expect(app.locator(".context-menu.sheet")).toBeVisible();
+    // Right over the "general" row.
+    const general = (await app.locator(".room-item", { hasText: "general" }).boundingBox())!;
+    await app.mouse.click(general.x + 60, general.y + general.height / 2);
+    await expect(app.locator(".context-menu")).toBeHidden();
+    await expect(app.locator(".main")).toBeHidden();
+  });
+
   test("settings are usable and show the phone wording", async ({ app }) => {
     await openApp(app);
     await app.getByRole("button", { name: "Garden Club", exact: true }).click();

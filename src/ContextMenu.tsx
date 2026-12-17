@@ -2,6 +2,7 @@
 import { createSignal, For, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Portal } from "@solidjs/web";
+import { isNarrow } from "./lib/platform";
 
 export type MenuItem =
   | "separator"
@@ -18,7 +19,8 @@ export type MenuItem =
       onClick: () => void;
     };
 
-type Open = { items: MenuItem[]; x: number; y: number };
+/** On a phone a menu is a sheet along the bottom: the point it opened at does not matter. */
+type Open = { items: MenuItem[]; x: number; y: number; sheet: boolean };
 
 const [open, setOpen] = createSignal<Open | null>(null);
 
@@ -26,12 +28,12 @@ const [open, setOpen] = createSignal<Open | null>(null);
 export function openContextMenu(e: MouseEvent, items: MenuItem[]) {
   if (!items.some((i) => i !== "separator")) return;
   e.preventDefault();
-  setOpen({ items, x: e.clientX, y: e.clientY });
+  setOpen({ items, x: e.clientX, y: e.clientY, sheet: isNarrow() });
 }
 
 /** Same, at a position: for menus whose items were not known at the click. */
 export function openContextMenuAt(x: number, y: number, items: MenuItem[]) {
-  if (items.some((i) => i !== "separator")) setOpen({ items, x, y });
+  if (items.some((i) => i !== "separator")) setOpen({ items, x, y, sheet: isNarrow() });
 }
 
 /** Mount once: draws the menu opened by `openContextMenu`. */
@@ -41,7 +43,8 @@ export default function ContextMenu() {
 
   onSettled(() => {
     const onDown = (e: Event) => {
-      if (!menu?.contains(e.target as Node)) close();
+      // The sheet's backdrop closes it on its own click, which then reaches nothing below.
+      if (!menu?.contains(e.target as Node) && !(e.target as Element).closest?.(".sheet-backdrop")) close();
     };
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
     // Capture, so a right-click elsewhere closes this menu first.
@@ -61,7 +64,7 @@ export default function ContextMenu() {
   const place = (el: HTMLDivElement) => {
     menu = el;
     const o = open();
-    if (!o) return;
+    if (!o || o.sheet) return;
     // `ref` runs before the items are inserted: measure once they are in.
     const fit = () => {
       el.style.left = `${Math.max(4, Math.min(o.x, window.innerWidth - el.offsetWidth - 4))}px`;
@@ -75,7 +78,10 @@ export default function ContextMenu() {
     <Show when={open()}>
       {(o) => (
         <Portal>
-          <div class="context-menu" role="menu" ref={place}>
+          <Show when={o().sheet}>
+            <div class="sheet-backdrop" onClick={close} />
+          </Show>
+          <div class={["context-menu", { sheet: o().sheet }]} role="menu" ref={place}>
             <For each={o().items}>
               {(item) =>
                 item === "separator" ? (

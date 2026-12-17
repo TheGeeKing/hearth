@@ -1,6 +1,7 @@
 // Right-click menu of a room or space: mute its notifications.
 import { createSignal, Errored, For, Loading, onSettled, Show } from "solid-js";
 import { Portal } from "@solidjs/web";
+import { isNarrow } from "./lib/platform";
 import {
   roomPushMode,
   setRoomPushMode,
@@ -18,6 +19,8 @@ type Open = {
   onSettings?: () => void;
   x: number;
   y: number;
+  /** On a phone: a sheet along the bottom. */
+  sheet: boolean;
 };
 
 const [open, setOpen] = createSignal<Open | null>(null);
@@ -37,7 +40,7 @@ export function roomMenuHandler(
   return (e: MouseEvent) => {
     e.preventDefault();
     setMuteOpen(false);
-    setOpen({ roomId, name, room, onSettings, x: e.clientX, y: e.clientY });
+    setOpen({ roomId, name, room, onSettings, x: e.clientX, y: e.clientY, sheet: isNarrow() });
   };
 }
 
@@ -91,7 +94,8 @@ export default function RoomMenu() {
 
   onSettled(() => {
     const onDown = (e: Event) => {
-      if (!menu?.contains(e.target as Node)) close();
+      // The sheet's backdrop closes it on its own click, which then reaches nothing below.
+      if (!menu?.contains(e.target as Node) && !(e.target as Element).closest?.(".sheet-backdrop")) close();
     };
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
     // Capture, so a right-click on another room closes this menu first.
@@ -111,7 +115,7 @@ export default function RoomMenu() {
   const place = (el: HTMLDivElement) => {
     menu = el;
     const o = open();
-    if (!o) return;
+    if (!o || o.sheet) return;
     // `ref` runs before the items are inserted: measure once they are in.
     const fit = () => {
       el.style.left = `${Math.max(4, Math.min(o.x, window.innerWidth - el.offsetWidth - 4))}px`;
@@ -125,7 +129,13 @@ export default function RoomMenu() {
     <Show when={open()}>
       {(o) => (
         <Portal>
-          <div class="context-menu" role="menu" ref={place}>
+          <Show when={o().sheet}>
+            <div class="sheet-backdrop" onClick={close} />
+          </Show>
+          <div class={["context-menu", { sheet: o().sheet }]} role="menu" ref={place}>
+            <Show when={o().sheet}>
+              <div class="context-menu-title sheet-title">{o().name}</div>
+            </Show>
             <Show when={o().room?.marked_unread || (o().room?.unread_notifications ?? 0) > 0}>
               <button
                 role="menuitem"
