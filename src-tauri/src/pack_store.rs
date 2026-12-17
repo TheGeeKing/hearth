@@ -476,7 +476,6 @@ pub async fn search_pack_directory(
 /// Replace the list of spaces the store browses.
 #[tauri::command]
 pub fn set_pack_spaces(app: AppHandle, spaces: Vec<String>) -> CmdResult<Vec<String>> {
-    let mut settings = settings::load(&app);
     let mut cleaned: Vec<String> = Vec::new();
     for space in spaces.iter().map(|s| s.trim()).filter(|s| !s.is_empty()) {
         if !space.starts_with('#') && !space.starts_with('!') {
@@ -486,8 +485,8 @@ pub fn set_pack_spaces(app: AppHandle, spaces: Vec<String>) -> CmdResult<Vec<Str
             cleaned.push(space.to_owned());
         }
     }
-    settings.pack_spaces = cleaned;
-    settings::save(&app, &settings).map_err(|e| format!("{e:#}"))?;
+    let settings = settings::change(&app, |settings| settings.pack_spaces = cleaned)
+        .map_err(|e| format!("{e:#}"))?;
     Ok(settings.pack_spaces)
 }
 

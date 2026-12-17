@@ -184,47 +184,127 @@ fn settings_path(app: &AppHandle) -> Result<PathBuf> {
     Ok(app.path().app_config_dir()?.join("settings.json"))
 }
 
+/// Held from reading the file to writing it back, so two changes at once
+/// can't both start from the same text and lose one of them. Never held
+/// across an await.
+static CHANGES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn accounts_signed_in() -> Vec<String> {
+    crate::session::load_index()
+        .map(|i| i.accounts.into_iter().map(|a| a.user_id).collect())
+        .unwrap_or_default()
+}
+
+/// The settings, for whoever only reads them. If the file can't be read they
+/// are the defaults, except that read receipts stay private (nobody asked for
+/// them to go to the room), and nothing is written over the file.
 pub fn load(app: &AppHandle) -> Settings {
-    let read = || -> Result<Settings> {
-        let json = std::fs::read_to_string(settings_path(app)?)?;
-        Ok(serde_json::from_str(&json)?)
+    let Ok(path) = settings_path(app) else {
+        return unreadable_defaults();
     };
-    match read() {
-        Ok(mut settings) => {
-            // The first default source is invite-only: swap it for the new one.
-            if settings.pack_spaces == crate::pack_store::OLD_DEFAULT_SPACES {
-                settings.pack_spaces = crate::pack_store::DEFAULT_SPACES
-                    .iter()
-                    .map(|s| s.to_string())
-                    .collect();
-                let _ = save(app, &settings);
-            }
-            let accounts: Vec<String> = crate::session::load_index()
-                .map(|i| i.accounts.into_iter().map(|a| a.user_id).collect())
-                .unwrap_or_default();
-            if settings.migrate_mutes(&accounts) {
-                let _ = save(app, &settings);
-            }
-            settings
-        }
-        Err(_) => {
-            // First run (or unreadable file): start from the defaults, and keep
-            // them so the KLIPY customer ID stays the same next time.
-            let settings = Settings::default();
-            if let Err(e) = save(app, &settings) {
-                tracing::warn!("could not save settings: {e:#}");
-            }
-            settings
-        }
+    load_in(&path, &accounts_signed_in())
+}
+
+fn load_in(path: &std::path::Path, accounts: &[String]) -> Settings {
+    let _guard = CHANGES.lock().unwrap_or_else(|e| e.into_inner());
+    read_in(path, accounts).unwrap_or_else(|e| {
+        tracing::warn!("could not read settings: {e:#}");
+        unreadable_defaults()
+    })
+}
+
+/// Change the settings and save them. Fails, writing nothing, when the file
+/// can't be read: saving the defaults plus this change would erase the rest.
+pub fn change(app: &AppHandle, apply: impl FnOnce(&mut Settings)) -> Result<Settings> {
+    change_in(&settings_path(app)?, &accounts_signed_in(), apply)
+}
+
+fn unreadable_defaults() -> Settings {
+    Settings {
+        private_receipts: true,
+        ..Settings::default()
     }
 }
 
-pub fn save(app: &AppHandle, settings: &Settings) -> Result<()> {
-    let path = settings_path(app)?;
+fn change_in(
+    path: &std::path::Path,
+    accounts: &[String],
+    apply: impl FnOnce(&mut Settings),
+) -> Result<Settings> {
+    let _guard = CHANGES.lock().unwrap_or_else(|e| e.into_inner());
+    let mut settings = read_in(path, accounts).context("could not read the settings file")?;
+    apply(&mut settings);
+    save_in(path, &settings)?;
+    Ok(settings)
+}
+
+/// Read the file at `path`, tidying it when needed. Only an error when the file
+/// exists but can't be read. The caller holds `CHANGES`: this may save.
+fn read_in(path: &std::path::Path, accounts: &[String]) -> Result<Settings> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            // First run: start from the defaults, and keep them so the KLIPY
+            // customer ID stays the same next time.
+            let settings = Settings::default();
+            if let Err(e) = save_in(path, &settings) {
+                tracing::warn!("could not save settings: {e:#}");
+            }
+            return Ok(settings);
+        }
+        Err(e) => return Err(e).context("read settings"),
+    };
+    let mut dirty = false;
+    let mut settings = match serde_json::from_slice::<Settings>(&bytes) {
+        Ok(settings) => settings,
+        Err(_) => {
+            // Keep what still makes sense, and a copy of the file as it was.
+            let settings = recover(&bytes);
+            let copy = path.with_extension(format!("json.broken-{}", now_ms()));
+            std::fs::write(&copy, &bytes).context("keep a copy of the settings file")?;
+            tracing::warn!("settings file is not valid, kept a copy at {copy:?}");
+            dirty = true;
+            settings
+        }
+    };
+    // The first default source is invite-only: swap it for the new one.
+    if settings.pack_spaces == crate::pack_store::OLD_DEFAULT_SPACES {
+        settings.pack_spaces = crate::pack_store::DEFAULT_SPACES
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        dirty = true;
+    }
+    dirty |= settings.migrate_mutes(accounts);
+    if dirty && let Err(e) = save_in(path, &settings) {
+        tracing::warn!("could not save settings: {e:#}");
+    }
+    Ok(settings)
+}
+
+/// The defaults, with each field of the file that still parses on its own.
+fn recover(bytes: &[u8]) -> Settings {
+    let mut settings = Settings::default();
+    let Ok(serde_json::Value::Object(file)) = serde_json::from_slice(bytes) else {
+        return settings;
+    };
+    for (key, value) in file {
+        let mut candidate = serde_json::to_value(&settings).unwrap_or_default();
+        if let Some(fields) = candidate.as_object_mut() {
+            fields.insert(key, value);
+        }
+        if let Ok(next) = serde_json::from_value(candidate) {
+            settings = next;
+        }
+    }
+    settings
+}
+
+fn save_in(path: &std::path::Path, settings: &Settings) -> Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    write_whole(&path, &serde_json::to_string_pretty(settings)?).context("write settings")
+    write_whole(path, &serde_json::to_string_pretty(settings)?).context("write settings")
 }
 
 /// Write beside the file, then rename: whoever reads it meanwhile sees the old
@@ -287,11 +367,12 @@ pub fn update_settings(
     gif_send_mode: GifSendMode,
     gif_rating: GifRating,
 ) -> CmdResult<SettingsView> {
-    let mut settings = load(&app);
-    settings.gif_provider = gif_provider;
-    settings.gif_send_mode = gif_send_mode;
-    settings.gif_rating = gif_rating;
-    save(&app, &settings).map_err(|e| format!("{e:#}"))?;
+    let settings = change(&app, |settings| {
+        settings.gif_provider = gif_provider;
+        settings.gif_send_mode = gif_send_mode;
+        settings.gif_rating = gif_rating;
+    })
+    .map_err(|e| format!("{e:#}"))?;
     Ok(view(&settings))
 }
 
@@ -302,11 +383,12 @@ pub fn update_desktop_settings(
     close_to_tray: bool,
     notification_text: NotificationText,
 ) -> CmdResult<SettingsView> {
-    let mut settings = load(&app);
-    settings.notifications = notifications;
-    settings.notification_text = notification_text;
-    settings.close_to_tray = close_to_tray;
-    save(&app, &settings).map_err(|e| format!("{e:#}"))?;
+    let settings = change(&app, |settings| {
+        settings.notifications = notifications;
+        settings.notification_text = notification_text;
+        settings.close_to_tray = close_to_tray;
+    })
+    .map_err(|e| format!("{e:#}"))?;
     Ok(view(&settings))
 }
 
@@ -333,9 +415,8 @@ pub async fn set_private_receipts(
             return Err("Your homeserver doesn't support private read receipts".into());
         }
     }
-    let mut settings = load(&app);
-    settings.private_receipts = private;
-    save(&app, &settings).map_err(|e| format!("{e:#}"))?;
+    let settings = change(&app, |settings| settings.private_receipts = private)
+        .map_err(|e| format!("{e:#}"))?;
     Ok(view(&settings))
 }
 
@@ -374,18 +455,18 @@ pub async fn set_room_mute(
     until: Option<u64>,
 ) -> CmdResult<HashMap<String, u64>> {
     let user = active_user(&auth).await?;
-    let mut settings = load(&app);
-    let mutes = settings.mutes_mut(&user);
-    match until {
-        Some(until) => mutes.rooms.insert(room_id, until),
-        None => mutes.rooms.remove(&room_id),
-    };
-    // Forget the mutes that have run out.
-    let now = now_ms();
-    mutes.rooms.retain(|_, until| *until > now);
-    let rooms = mutes.rooms.clone();
-    save(&app, &settings).map_err(|e| format!("{e:#}"))?;
-    Ok(rooms)
+    let settings = change(&app, |settings| {
+        let mutes = settings.mutes_mut(&user);
+        match until {
+            Some(until) => mutes.rooms.insert(room_id, until),
+            None => mutes.rooms.remove(&room_id),
+        };
+        // Forget the mutes that have run out.
+        let now = now_ms();
+        mutes.rooms.retain(|_, until| *until > now);
+    })
+    .map_err(|e| format!("{e:#}"))?;
+    Ok(settings.mutes_of(&user).rooms)
 }
 
 /// People this account muted from notifications.
@@ -408,16 +489,16 @@ pub async fn set_user_muted(
     muted: bool,
 ) -> CmdResult<BTreeSet<String>> {
     let user = active_user(&auth).await?;
-    let mut settings = load(&app);
-    let mutes = settings.mutes_mut(&user);
-    if muted {
-        mutes.users.insert(user_id);
-    } else {
-        mutes.users.remove(&user_id);
-    }
-    let users = mutes.users.clone();
-    save(&app, &settings).map_err(|e| format!("{e:#}"))?;
-    Ok(users)
+    let settings = change(&app, |settings| {
+        let mutes = settings.mutes_mut(&user);
+        if muted {
+            mutes.users.insert(user_id);
+        } else {
+            mutes.users.remove(&user_id);
+        }
+    })
+    .map_err(|e| format!("{e:#}"))?;
+    Ok(settings.mutes_of(&user).users)
 }
 
 /// Save a provider's API key after checking it works, or remove it (`None`).
@@ -525,5 +606,171 @@ mod tests {
         // Muting on one account leaves the other alone.
         settings.mutes_mut("@a:x").rooms.remove("!room:x");
         assert!(settings.mutes_of("@b:x").rooms.contains_key("!room:x"));
+    }
+
+    /// A folder of its own, so no test touches the real settings.
+    struct TempDir(std::path::PathBuf);
+
+    impl TempDir {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!(
+                "hearth-settings-{name}-{}-{}",
+                std::process::id(),
+                now_ms()
+            ));
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+
+        fn file(&self) -> std::path::PathBuf {
+            self.0.join("settings.json")
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn copies_of_the_file(dir: &TempDir) -> Vec<std::path::PathBuf> {
+        std::fs::read_dir(&dir.0)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| {
+                p.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("settings.json.broken")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_missing_file_gets_the_defaults_and_keeps_them() {
+        let dir = TempDir::new("absent");
+        let first = load_in(&dir.file(), &[]);
+        assert!(dir.file().exists());
+        assert!(!first.private_receipts);
+        // The same KLIPY customer ID next time.
+        assert_eq!(
+            load_in(&dir.file(), &[]).klipy_customer_id,
+            first.klipy_customer_id
+        );
+    }
+
+    /// A file that can't be read (a folder stands in for a locked one) is never
+    /// written over, and a change fails instead of saving the defaults.
+    #[test]
+    fn an_unreadable_file_is_left_alone_and_a_change_fails() {
+        let dir = TempDir::new("unreadable");
+        std::fs::create_dir(dir.file()).unwrap();
+        let mut ran = false;
+        let result = change_in(&dir.file(), &[], |s| {
+            ran = true;
+            s.notifications = false;
+        });
+        let message = format!("{:#}", result.unwrap_err());
+        assert!(
+            message.contains("could not read the settings file"),
+            "{message}"
+        );
+        assert!(!ran);
+        assert!(dir.file().is_dir(), "nothing was written over it");
+        assert!(!dir.0.join("settings.json.tmp").exists());
+    }
+
+    /// While the file can't be read, receipts are not sent to the room.
+    #[test]
+    fn receipts_stay_private_while_the_file_is_unreadable() {
+        let dir = TempDir::new("unreadable-receipts");
+        std::fs::create_dir(dir.file()).unwrap();
+        assert!(load_in(&dir.file(), &[]).private_receipts);
+        assert!(dir.file().is_dir());
+    }
+
+    #[test]
+    fn a_file_that_does_not_fit_keeps_the_fields_that_do() {
+        let dir = TempDir::new("partly-valid");
+        let text = r##"{
+            "private_receipts": true,
+            "account_mutes": { "@a:x": { "rooms": { "!r:x": 5 }, "users": ["@spam:x"] } },
+            "gif_rating": "not-a-rating",
+            "notifications": "yes",
+            "close_to_tray": false
+        }"##;
+        std::fs::write(dir.file(), text).unwrap();
+
+        let settings = load_in(&dir.file(), &[]);
+        assert!(settings.private_receipts);
+        assert_eq!(settings.mutes_of("@a:x").rooms.get("!r:x"), Some(&5));
+        assert!(settings.mutes_of("@a:x").users.contains("@spam:x"));
+        assert!(!settings.close_to_tray);
+        // The rest is the defaults.
+        assert_eq!(settings.gif_rating, GifRating::default());
+        assert!(settings.notifications);
+
+        let copies = copies_of_the_file(&dir);
+        assert_eq!(copies.len(), 1);
+        assert_eq!(std::fs::read_to_string(&copies[0]).unwrap(), text);
+        // What is saved now reads back as it is, and no new copy is made.
+        let again = load_in(&dir.file(), &[]);
+        assert!(again.private_receipts && !again.close_to_tray);
+        assert_eq!(copies_of_the_file(&dir).len(), 1);
+    }
+
+    #[test]
+    fn a_file_that_is_not_json_is_kept_and_replaced_by_the_defaults() {
+        let dir = TempDir::new("garbage");
+        std::fs::write(dir.file(), "{ \"private_rec").unwrap();
+        let settings = load_in(&dir.file(), &[]);
+        assert_eq!(settings.gif_rating, GifRating::default());
+        let copies = copies_of_the_file(&dir);
+        assert_eq!(copies.len(), 1);
+        assert_eq!(
+            std::fs::read_to_string(&copies[0]).unwrap(),
+            "{ \"private_rec"
+        );
+        assert!(
+            serde_json::from_str::<Settings>(&std::fs::read_to_string(dir.file()).unwrap()).is_ok()
+        );
+    }
+
+    #[test]
+    fn a_change_is_saved_and_kept_with_the_rest() {
+        let dir = TempDir::new("change");
+        std::fs::write(
+            dir.file(),
+            r#"{ "gif_rating": "r", "private_receipts": true }"#,
+        )
+        .unwrap();
+        let changed = change_in(&dir.file(), &[], |s| s.close_to_tray = false).unwrap();
+        assert!(!changed.close_to_tray);
+        let saved = load_in(&dir.file(), &[]);
+        assert!(!saved.close_to_tray && saved.private_receipts);
+        assert_eq!(saved.gif_rating, GifRating::R);
+    }
+
+    /// Two changes at once: both are in the file at the end.
+    #[test]
+    fn changes_at_the_same_time_are_both_kept() {
+        let dir = TempDir::new("concurrent");
+        load_in(&dir.file(), &[]);
+        let path = dir.file();
+        let threads: Vec<_> = (0..16)
+            .map(|n| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    change_in(&path, &[], |s| {
+                        s.mutes_mut("@a:x").users.insert(format!("@user{n}:x"));
+                    })
+                    .unwrap();
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        assert_eq!(load_in(&path, &[]).mutes_of("@a:x").users.len(), 16);
     }
 }
