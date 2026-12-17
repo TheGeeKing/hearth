@@ -1,4 +1,5 @@
 import { createEffect, createSignal, flush, For, onCleanup, onSettled, Show } from "solid-js";
+import { isMobile } from "./lib/platform";
 import {
   editMessage,
   listRoomMembers,
@@ -616,7 +617,8 @@ export default function Composer(props: {
                 return;
               }
             }
-            if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+            // A phone keyboard's Enter makes a new line: the send button sends.
+            if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !isMobile) {
               e.preventDefault();
               send();
             } else if (e.key === "Escape" && staged().length > 0 && !progress()) {
@@ -642,7 +644,15 @@ export default function Composer(props: {
           <SmileIcon size={22} />
         </button>
         <Show when={text().trim() !== "" || staged().length > 0}>
-          <button type="submit" class="send-button" title="Send" aria-label="Send" disabled={!!progress()}>
+          <button
+            type="submit"
+            class="send-button"
+            title="Send"
+            aria-label="Send"
+            disabled={!!progress()}
+            // Keep the focus (and the phone's keyboard) in the message box.
+            onPointerDown={(e) => e.preventDefault()}
+          >
             <SendIcon size={20} />
           </button>
         </Show>

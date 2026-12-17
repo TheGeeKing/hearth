@@ -1,4 +1,4 @@
-import { test, expect, openApp, type Page } from "./fixtures";
+import { test, expect, openApp, fake, type Page } from "./fixtures";
 
 // A phone: narrow screen, touch, and the Android user agent the app keys off.
 test.use({
@@ -261,6 +261,21 @@ test.describe("phone layout", () => {
     await app.mouse.click(general.x + 60, general.y + general.height / 2);
     await expect(app.locator(".context-menu")).toBeHidden();
     await expect(app.locator(".main")).toBeHidden();
+  });
+
+  test("Enter starts a new line; the send button sends and keeps the keyboard up", async ({ app }) => {
+    await openGeneral(app);
+    const box = app.getByPlaceholder("Message #general");
+    await box.click();
+    await box.pressSequentially("first line");
+    await box.press("Enter");
+    await box.pressSequentially("second line");
+    expect(await fake.calls(app, "send_message")).toHaveLength(0);
+    await expect(box).toHaveValue("first line\nsecond line");
+    await app.getByRole("button", { name: "Send", exact: true }).click();
+    await expect.poll(() => fake.calls(app, "send_message").then((c) => c.length)).toBe(1);
+    await expect(box).toHaveValue("");
+    await expect(box).toBeFocused();
   });
 
   test("settings are usable and show the phone wording", async ({ app }) => {
