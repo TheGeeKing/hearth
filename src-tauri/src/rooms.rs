@@ -1771,4 +1771,142 @@ mod tests {
         let edit = source.edit.expect("the edit is shown");
         assert!(edit.contains("\"after\""), "{edit}");
     }
+
+    /// Joined rooms with these people, and `m.direct` telling which of them are
+    /// chats with whom. A person who `left` is in the room as a former member.
+    async fn rooms_with(
+        server: &MatrixMockServer,
+        client: &matrix_sdk::Client,
+        rooms: &[(&RoomId, &[(&UserId, bool)])],
+        direct: serde_json::Value,
+    ) -> Vec<Room> {
+        let me = client.user_id().unwrap().to_owned();
+        let mut made = Vec::new();
+        for (id, people) in rooms {
+            let f = EventFactory::new().room(*id);
+            let mut builder = JoinedRoomBuilder::new(*id)
+                .add_state_event(f.member(&me))
+                .add_state_event(f.room_encryption().sender(&me));
+            let mut joined = 1;
+            for (person, left) in *people {
+                let member = f
+                    .member(*person)
+                    .sender(*person)
+                    .display_name("Maya")
+                    .avatar_url(matrix_sdk::ruma::mxc_uri!("mxc://hs.org/maya").to_owned());
+                if *left {
+                    builder = builder.add_state_event(member.leave());
+                } else {
+                    joined += 1;
+                    builder = builder.add_state_event(member);
+                }
+            }
+            made.push(
+                server
+                    .sync_room(client, builder.set_joined_members_count(joined))
+                    .await,
+            );
+        }
+        server
+            .mock_sync()
+            .ok_and_run(client, |sync| {
+                sync.add_custom_global_account_data(serde_json::json!({
+                    "type": "m.direct", "content": direct,
+                }));
+            })
+            .await;
+        made
+    }
+
+    #[tokio::test]
+    async fn a_chat_is_with_one_person_and_a_room_given_to_several_is_with_nobody() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let maya = user_id!("@maya:hs.org");
+        let sam = user_id!("@sam:hs.org");
+        let (one, two) = (room_id!("!one:hs.org"), room_id!("!two:hs.org"));
+        let rooms = rooms_with(
+            &server,
+            &client,
+            &[
+                (one, &[(maya, false)]),
+                (two, &[(maya, false), (sam, false)]),
+            ],
+            serde_json::json!({ maya.as_str(): [one, two], sam.as_str(): [two] }),
+        )
+        .await;
+        assert_eq!(dm_user(&rooms[0]).await, Some(maya.to_owned()));
+        assert_eq!(dm_user(&rooms[1]).await, None);
+        let summary = RoomSummary::from_room(&rooms[1]).await;
+        assert!(summary.is_dm, "still marked as a chat");
+        assert_eq!(summary.dm_user, None);
+    }
+
+    /// When the other person leaves, the chat keeps who it was with and their picture.
+    #[tokio::test]
+    async fn a_chat_keeps_its_person_and_picture_after_they_leave() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let maya = user_id!("@maya:hs.org");
+        let dm = room_id!("!dm:hs.org");
+        let rooms = rooms_with(
+            &server,
+            &client,
+            &[(dm, &[(maya, true)])],
+            serde_json::json!({ maya.as_str(): [dm] }),
+        )
+        .await;
+        let summary = RoomSummary::from_room(&rooms[0]).await;
+        assert!(summary.is_dm && summary.is_empty);
+        assert_eq!(summary.dm_user.as_deref(), Some(maya.as_str()));
+        assert_eq!(summary.former_user, None, "the chat knows its person");
+        let avatar = summary.avatar.expect("their picture stays");
+        assert!(avatar.contains("mxc://hs.org/maya"), "{avatar}");
+    }
+
+    /// An ordinary room left with one person who has gone says who it was with.
+    #[tokio::test]
+    async fn an_emptied_room_that_is_no_chat_names_who_it_was_with() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let maya = user_id!("@maya:hs.org");
+        let room = room_id!("!gone:hs.org");
+        let rooms = rooms_with(
+            &server,
+            &client,
+            &[(room, &[(maya, true)])],
+            serde_json::json!({}),
+        )
+        .await;
+        let summary = RoomSummary::from_room(&rooms[0]).await;
+        assert!(!summary.is_dm && summary.is_empty);
+        assert_eq!(summary.dm_user, None);
+        assert_eq!(summary.former_user.as_deref(), Some(maya.as_str()));
+        assert_eq!(summary.name, "Maya");
+    }
+
+    #[tokio::test]
+    async fn the_main_address_comes_first() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let me = client.user_id().unwrap().to_owned();
+        let id = room_id!("!addr:hs.org");
+        let f = EventFactory::new().room(id).sender(&me);
+        let alias = |a: &str| matrix_sdk::ruma::RoomAliasId::parse(a).unwrap();
+        let room = server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(id)
+                    .add_state_event(f.member(&me))
+                    .add_state_event(f.canonical_alias(
+                        Some(alias("#main:hs.org")),
+                        vec![alias("#zed:hs.org"), alias("#alt:hs.org")],
+                    )),
+            )
+            .await;
+        assert_eq!(
+            RoomSummary::from_room(&room).await.aliases,
+            ["#main:hs.org", "#zed:hs.org", "#alt:hs.org"]
+        );
+    }
 }
