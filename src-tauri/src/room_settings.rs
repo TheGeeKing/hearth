@@ -417,29 +417,33 @@ pub async fn room_access(auth: State<'_, AppState>, room_id: String) -> CmdResul
     })
 }
 
+async fn set_history_in(room: &Room, history: &str) -> CmdResult<()> {
+    let history = parse_history(history)?;
+    room.privacy_settings()
+        .update_room_history_visibility(history)
+        .await
+        .map_err(err)
+}
+
 #[tauri::command]
 pub async fn set_room_history(
     auth: State<'_, AppState>,
     room_id: String,
     history: String,
 ) -> CmdResult<()> {
-    let history = parse_history(&history)?;
     let client = current_client(&auth).await?;
-    get_room(&client, &room_id)?
-        .privacy_settings()
-        .update_room_history_visibility(history)
-        .await
-        .map_err(err)
+    set_history_in(&get_room(&client, &room_id)?, &history).await
 }
 
 /// Turn on encryption. There is no way back.
+async fn encrypt_in(room: &Room) -> CmdResult<()> {
+    room.enable_encryption().await.map_err(err)
+}
+
 #[tauri::command]
 pub async fn encrypt_room(auth: State<'_, AppState>, room_id: String) -> CmdResult<()> {
     let client = current_client(&auth).await?;
-    get_room(&client, &room_id)?
-        .enable_encryption()
-        .await
-        .map_err(err)
+    encrypt_in(&get_room(&client, &room_id)?).await
 }
 
 // --- The homeserver's public list of rooms ---
@@ -473,6 +477,18 @@ pub async fn room_listing(
 
 /// Show the room in the server's public list, or take it out. This doesn't
 /// change who can join.
+async fn set_listing_in(room: &Room, listed: bool) -> CmdResult<()> {
+    let visibility = if listed {
+        Visibility::Public
+    } else {
+        Visibility::Private
+    };
+    room.privacy_settings()
+        .update_room_visibility(visibility)
+        .await
+        .map_err(err)
+}
+
 #[tauri::command]
 pub async fn set_room_listing(
     auth: State<'_, AppState>,
@@ -480,16 +496,32 @@ pub async fn set_room_listing(
     listed: bool,
 ) -> CmdResult<()> {
     let client = current_client(&auth).await?;
-    let visibility = if listed {
-        Visibility::Public
-    } else {
-        Visibility::Private
-    };
-    get_room(&client, &room_id)?
-        .privacy_settings()
-        .update_room_visibility(visibility)
+    set_listing_in(&get_room(&client, &room_id)?, listed).await
+}
+
+/// Upload a picture and make it the room's. Nothing is uploaded for a file
+/// that is not an image or is too large, and the room only changes once the
+/// upload went through.
+async fn set_avatar_in(room: &Room, bytes: &[u8], mime: &Mime) -> CmdResult<Option<String>> {
+    if bytes.len() > MAX_AVATAR_BYTES {
+        return Err("That picture is too large (10 MB at most)".into());
+    }
+    if mime.type_() != mime::IMAGE {
+        return Err("The room picture must be an image".into());
+    }
+    let uploaded = room
+        .client()
+        .media()
+        .upload(mime, bytes.to_vec(), None)
         .await
-        .map_err(err)
+        .map_err(err)?;
+    let mut info = ImageInfo::new();
+    info.mimetype = Some(mime.to_string());
+    info.blurhash = uploaded.blurhash;
+    room.set_avatar_url(&uploaded.content_uri, Some(info))
+        .await
+        .map_err(err)?;
+    Ok(serde_json::to_string(&MediaSource::Plain(uploaded.content_uri)).ok())
 }
 
 /// Set the room picture. The body is the image; headers carry the
@@ -503,9 +535,6 @@ pub async fn set_room_avatar(
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("Expected the picture's bytes".into());
     };
-    if bytes.len() > MAX_AVATAR_BYTES {
-        return Err("That picture is too large (10 MB at most)".into());
-    }
     let header = |name: &str| {
         request
             .headers()
@@ -517,23 +546,9 @@ pub async fn set_room_avatar(
     let mime: Mime = header("x-mime")
         .and_then(|m| m.parse().ok())
         .ok_or("Missing picture type")?;
-    if mime.type_() != mime::IMAGE {
-        return Err("The room picture must be an image".into());
-    }
     let client = current_client(&auth).await?;
     let room = get_room(&client, &room_id)?;
-    let uploaded = client
-        .media()
-        .upload(&mime, bytes.clone(), None)
-        .await
-        .map_err(err)?;
-    let mut info = ImageInfo::new();
-    info.mimetype = Some(mime.to_string());
-    info.blurhash = uploaded.blurhash;
-    room.set_avatar_url(&uploaded.content_uri, Some(info))
-        .await
-        .map_err(err)?;
-    Ok(serde_json::to_string(&MediaSource::Plain(uploaded.content_uri)).ok())
+    set_avatar_in(&room, bytes, &mime).await
 }
 
 #[tauri::command]
