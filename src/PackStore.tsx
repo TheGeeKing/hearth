@@ -18,7 +18,7 @@ import {
   type StoreSection,
 } from "./lib/api";
 import { avatarColor, initials } from "./lib/format";
-import { Async, useAction } from "./ui";
+import { Async, BackCloses, useAction } from "./ui";
 
 function PackCard(props: {
   pack: StorePack;
@@ -328,6 +328,7 @@ export default function PackStore(props: { onClose: () => void }) {
       onClick={(e) => e.target === e.currentTarget && props.onClose()}
       onKeyDown={(e) => e.key === "Escape" && props.onClose()}
     >
+      <BackCloses onClose={() => props.onClose()} />
       <div class="modal store" role="dialog" aria-modal="true" aria-label="Sticker packs">
         <header class="store-header">
           <h2>Sticker &amp; emoji packs</h2>

@@ -1,6 +1,13 @@
 // Small shared UI building blocks.
-import { createSignal, Errored, Loading } from "solid-js";
+import { createSignal, Errored, Loading, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
+import { closeOnBack } from "./lib/backClose";
+
+/** Mount inside something that opens over the screen: the phone's back button closes it. */
+export function BackCloses(props: { onClose: () => void }) {
+  onSettled(() => closeOnBack(() => props.onClose()));
+  return null;
+}
 
 /** Run an async action, tracking busy state and keeping its error message. */
 export function useAction() {
@@ -46,6 +53,7 @@ export function Modal(props: { title: string; onClose?: () => void; children: JS
       onClick={(e) => e.target === e.currentTarget && props.onClose?.()}
       onKeyDown={(e) => e.key === "Escape" && props.onClose?.()}
     >
+      <Show when={props.onClose}>{(close) => <BackCloses onClose={close()} />}</Show>
       <div class="modal" role="dialog" aria-modal="true" aria-label={props.title}>
         <h2>{props.title}</h2>
         {props.children}

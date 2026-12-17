@@ -11,4 +11,5 @@ export const isMobile = isAndroid;
 export const NARROW_QUERY = "(max-width: 700px)";
 
 /** The window is narrow enough for the single-pane layout. */
-export const isNarrow = () => typeof window !== "undefined" && window.matchMedia(NARROW_QUERY).matches;
+export const isNarrow = () =>
+  typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia(NARROW_QUERY).matches;

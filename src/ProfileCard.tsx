@@ -3,7 +3,7 @@ import { getUserProfile, mediaUrl, setUserRank, userPermissions } from "./lib/ap
 import { avatarColor, initials } from "./lib/format";
 import { describeAgo, presenceOf, watchPresence } from "./lib/presence";
 import { closeProfile, localpart, notes, saveUserNote, type ProfileTarget } from "./lib/people";
-import { useAction } from "./ui";
+import { BackCloses, useAction } from "./ui";
 import { userMenuItems } from "./UserActions";
 
 const CARD_WIDTH = 300;
@@ -81,6 +81,7 @@ export default function ProfileCard(props: {
       class="profile-backdrop"
       onClick={(e) => e.target === e.currentTarget && closeProfile()}
     >
+      <BackCloses onClose={closeProfile} />
       <div class="profile-card" ref={card} role="dialog" aria-label={`Profile of ${userId()}`} style={{ width: `${CARD_WIDTH}px` }}>
         <Loading fallback={<p class="muted small pad">Loading…</p>}>
         <div class="profile-banner" style={{ background: avatarColor(userId()) }} />

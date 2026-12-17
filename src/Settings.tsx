@@ -1,5 +1,5 @@
 // Settings: a full-screen, Discord-style menu with a category list on the left.
-import { createMemo, createSignal, For, Loading, onSettled, Show } from "solid-js";
+import { createMemo, createSignal, For, Loading, onCleanup, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
@@ -26,6 +26,7 @@ import SessionsSettings from "./SessionsSettings";
 import EncryptionSettings from "./EncryptionSettings";
 import { checkForUpdate, installUpdate, RELEASES_URL, updateState } from "./lib/updater";
 import { isMobile, isNarrow } from "./lib/platform";
+import { closeOnBack } from "./lib/backClose";
 import { getVersion } from "@tauri-apps/api/app";
 
 const PROVIDERS: { id: GifProvider; name: string; signup: string; note: string }[] = [
@@ -396,35 +397,33 @@ export default function SettingsDialog(props: {
   const narrow = isNarrow();
   const [pageOpen, setPageOpen] = createSignal(false);
   const pageLabel = () => NAV.flatMap((g) => g.pages).find((p) => p.id === page())?.label ?? "";
-  /** History steps this screen added (phones): the system back button walks them back. */
-  let steps = 0;
+  /** Lets the system back button close the open section first (phones). */
+  let releasePage: (() => void) | undefined;
+  onCleanup(() => releasePage?.());
 
   function openPage(id: PageId) {
     setPage(id);
     if (!narrow) return;
-    history.pushState({ ...history.state, settings: "page" }, "");
-    steps++;
     setPageOpen(true);
+    releasePage = closeOnBack(() => {
+      releasePage = undefined;
+      setPageOpen(false);
+    });
+  }
+
+  function closePage() {
+    releasePage?.();
+    releasePage = undefined;
+    setPageOpen(false);
   }
 
   onSettled(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && props.onClose();
     window.addEventListener("keydown", onKey);
-    if (!narrow) return () => window.removeEventListener("keydown", onKey);
-    // Keep what the step below says (an open room), so going back here does not leave it.
-    history.pushState({ ...history.state, settings: "list" }, "");
-    steps = 1;
-    const onPop = () => {
-      steps = Math.max(0, steps - 1);
-      if (pageOpen()) setPageOpen(false);
-      else props.onClose();
-    };
-    window.addEventListener("popstate", onPop);
+    const release = closeOnBack(() => props.onClose());
     return () => {
       window.removeEventListener("keydown", onKey);
-      window.removeEventListener("popstate", onPop);
-      // Closed another way (the close button, Escape): take our steps back out.
-      if (steps > 0) history.go(-steps);
+      release();
     };
   });
 
@@ -472,7 +471,7 @@ export default function SettingsDialog(props: {
       <main class="settings-content">
         <Show when={narrow}>
           <header class="settings-phone-header">
-            <button class="icon-button" title="Back to settings" aria-label="Back to settings" onClick={() => history.back()}>
+            <button class="icon-button" title="Back to settings" aria-label="Back to settings" onClick={closePage}>
               <ArrowLeftIcon size={22} />
             </button>
             <h1>{pageLabel()}</h1>

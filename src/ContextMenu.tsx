@@ -3,6 +3,7 @@ import { createSignal, For, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Portal } from "@solidjs/web";
 import { isNarrow } from "./lib/platform";
+import { BackCloses } from "./ui";
 
 export type MenuItem =
   | "separator"
@@ -83,6 +84,7 @@ export default function ContextMenu() {
         <Portal>
           <Show when={o().sheet}>
             <div class="sheet-backdrop" onClick={close} />
+            <BackCloses onClose={close} />
           </Show>
           <div class={["context-menu", { sheet: o().sheet }]} role="menu" ref={place}>
             <For each={o().items}>

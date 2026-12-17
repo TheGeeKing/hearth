@@ -323,6 +323,72 @@ test.describe("phone settings", () => {
   });
 });
 
+test.describe("the phone's back button", () => {
+  test.use({
+    viewport: { width: 390, height: 780 },
+    hasTouch: true,
+    userAgent:
+      "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36",
+  });
+
+  test("closes a sheet over a room, then leaves the room", async ({ app }) => {
+    await openGeneral(app);
+    await app.locator(".message", { hasText: "bring the mint" }).dispatchEvent("contextmenu", { clientX: 200, clientY: 630 });
+    await expect(app.locator(".context-menu.sheet")).toBeVisible();
+    await app.goBack();
+    await expect(app.locator(".context-menu")).toBeHidden();
+    await expect(app.getByText("I'll bring the mint.")).toBeVisible();
+    await app.goBack();
+    await expect(app.locator(".main")).toBeHidden();
+  });
+
+  test("closes a dialog, and one closed by its button leaves no step behind", async ({ app }) => {
+    await openGeneral(app);
+    await app.getByRole("button", { name: "More" }).click();
+    await app.locator(".header-actions").getByRole("button", { name: "Invite people" }).click();
+    const dialog = app.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await app.goBack();
+    await expect(dialog).toBeHidden();
+    await expect(app.getByText("I'll bring the mint.")).toBeVisible();
+
+    await app.getByRole("button", { name: "More" }).click();
+    await app.locator(".header-actions").getByRole("button", { name: "Invite people" }).click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await expect(dialog).toBeHidden();
+    // One back leaves the room: nothing was left over from the dialog.
+    await app.goBack();
+    await expect(app.locator(".main")).toBeHidden();
+  });
+
+  test("a menu action that opens a dialog: back closes the dialog only", async ({ app }) => {
+    await openApp(app);
+    await app.getByRole("button", { name: "Garden Club", exact: true }).click();
+    await app.locator(".room-item", { hasText: "general" }).first().click();
+    await expect(app.getByText("I'll bring the mint.")).toBeVisible();
+    await app.getByRole("button", { name: "More" }).click();
+    await app.locator(".header-actions").getByRole("button", { name: "Room settings" }).click();
+    const dialog = app.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await app.goBack();
+    await expect(dialog).toBeHidden();
+    await expect(app.getByText("I'll bring the mint.")).toBeVisible();
+  });
+
+  test("the pack store opened from the settings closes on back, back in the list", async ({ app }) => {
+    await openApp(app);
+    await app.locator(".tabbar").getByRole("button", { name: "Settings" }).click();
+    await app.getByRole("button", { name: "Stickers & emoji" }).click();
+    await app.getByRole("button", { name: "Open the pack store" }).click();
+    await expect(app.getByRole("dialog", { name: "Sticker packs" })).toBeVisible();
+    await app.goBack();
+    await expect(app.getByRole("dialog", { name: "Sticker packs" })).toBeHidden();
+    await expect(app.locator(".sidebar")).toBeVisible();
+    await expect(app.getByRole("dialog", { name: "Settings" })).toBeHidden();
+  });
+});
+
 for (const scheme of ["light", "dark"] as const) {
   test.describe(`${scheme} theme`, () => {
     test.use({ colorScheme: scheme });

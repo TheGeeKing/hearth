@@ -2,6 +2,7 @@
 import { createSignal, Errored, For, Loading, onSettled, Show } from "solid-js";
 import { Portal } from "@solidjs/web";
 import { isNarrow } from "./lib/platform";
+import { BackCloses } from "./ui";
 import {
   roomPushMode,
   setRoomPushMode,
@@ -132,6 +133,7 @@ export default function RoomMenu() {
         <Portal>
           <Show when={o().sheet}>
             <div class="sheet-backdrop" onClick={close} />
+            <BackCloses onClose={close} />
           </Show>
           <div class={["context-menu", { sheet: o().sheet }]} role="menu" ref={place}>
             <Show when={o().sheet}>
