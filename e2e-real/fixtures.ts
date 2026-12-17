@@ -22,17 +22,21 @@ export type Person = {
 /** A folder of the system's temporary folder of the test run (not the app's `TEMP`). */
 export const freshRoot = (name: string) => mkdtempSync(path.join(os.tmpdir(), `hearth-e2e-${name}-`));
 
-/** Remove a root, trying again while Windows still holds a file of a process that is ending. */
+/**
+ * Remove a root, trying again while Windows still holds a file of a process that is ending
+ * (WebView2's download service keeps a temporary file for a while). A folder that stays
+ * is only a leftover in the system's temporary folder: it never fails a test.
+ */
 export async function removeRoot(root: string): Promise<void> {
-  for (let i = 0; ; i++) {
+  for (let i = 0; i < 40; i++) {
     try {
       rmSync(root, { recursive: true, force: true });
       return;
-    } catch (e) {
-      if (i >= 10) throw e;
+    } catch {
       await new Promise((done) => setTimeout(done, 500));
     }
   }
+  console.warn(`could not remove ${root}`);
 }
 
 /**

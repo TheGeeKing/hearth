@@ -67,6 +67,11 @@ export class Matrix {
     return (await this.call<{ room_id: string }>("POST", "/createRoom", options)).room_id;
   }
 
+  /** The rooms this user is in, as the homeserver knows them. */
+  async joinedRooms(): Promise<string[]> {
+    return (await this.call<{ joined_rooms: string[] }>("GET", "/joined_rooms")).joined_rooms;
+  }
+
   invite(roomId: string, userId: string) {
     return this.call("POST", `/rooms/${encodeURIComponent(roomId)}/invite`, { user_id: userId });
   }
