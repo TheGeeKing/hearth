@@ -129,7 +129,7 @@ test.describe("keyboard shortcuts", () => {
     const help = app.getByRole("dialog", { name: "Keyboard shortcuts" });
     await expect(help).toBeVisible();
     for (const keys of ["Ctrl+K", "Ctrl+,", "Ctrl+/", "Alt+↑", "Alt+↓", "Alt+Shift+↑", "Alt+Shift+↓", "Ctrl+Shift+N", "Ctrl+F", "Esc"]) {
-      await expect(help.locator("kbd", { hasText: new RegExp(`^${keys.replace(/[+/,]/g, "\\$&")}$`) })).toHaveCount(1);
+      await expect(help.locator("kbd", { hasText: new RegExp(`^${keys.replace(/[\\^$.*+?()[\]{}|/,]/g, "\\$&")}$`) })).toHaveCount(1);
     }
     // Ctrl+K is not for the help window.
     await app.keyboard.press("Control+k");
