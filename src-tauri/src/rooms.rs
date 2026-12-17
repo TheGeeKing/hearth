@@ -968,16 +968,16 @@ pub async fn forward_message(
     let client = current_client(&auth).await?;
     let timeline = timeline_in(&chat, &room_id, thread_id.as_deref()).await?;
     let event_id = EventId::parse(&event_id).map_err(err)?;
-    let item = timeline
-        .item_by_event_id(&event_id)
-        .await
-        .ok_or("That message is not loaded any more")?;
-    let msgtype = match item.content() {
-        TimelineItemContent::MsgLike(msg_like) => match &msg_like.kind {
-            MsgLikeKind::Message(msg) => msg.msgtype().clone(),
+    let msgtype = match timeline.item_by_event_id(&event_id).await {
+        Some(item) => match item.content() {
+            TimelineItemContent::MsgLike(msg_like) => match &msg_like.kind {
+                MsgLikeKind::Message(msg) => msg.msgtype().clone(),
+                _ => return Err("This kind of message can't be forwarded".into()),
+            },
             _ => return Err("This kind of message can't be forwarded".into()),
         },
-        _ => return Err("This kind of message can't be forwarded".into()),
+        // Scrolled out of the live timeline (the older-messages view).
+        None => older_msgtype(timeline.room(), &event_id).await?,
     };
     let target_id = RoomId::parse(&target_room_id).map_err(err)?;
     let target = client.get_room(&target_id).ok_or("Unknown room")?;
@@ -1018,16 +1018,101 @@ pub async fn event_source(
 ) -> CmdResult<EventSource> {
     let timeline = timeline_in(&chat, &room_id, thread_id.as_deref()).await?;
     let event_id = EventId::parse(&event_id).map_err(err)?;
-    let item = timeline
-        .item_by_event_id(&event_id)
-        .await
-        .ok_or("That message is not loaded any more")?;
+    let Some(item) = timeline.item_by_event_id(&event_id).await else {
+        // Scrolled out of the live timeline (the older-messages view).
+        return older_source(timeline.room(), &event_id).await;
+    };
     let original = item
         .original_json()
         .ok_or("The server hasn't confirmed this message yet")?;
     Ok(EventSource {
         original: pretty(original),
         edit: item.latest_edit_json().map(pretty),
+    })
+}
+
+/// An event that is not in the live timeline, as the event cache or the
+/// server has it (decrypted, for an encrypted room), with its latest edit.
+async fn older_event(
+    room: &Room,
+    event_id: &EventId,
+) -> CmdResult<(
+    matrix_sdk::deserialized_responses::TimelineEvent,
+    Option<matrix_sdk::ruma::serde::Raw<matrix_sdk::ruma::events::AnySyncTimelineEvent>>,
+)> {
+    use matrix_sdk::ruma::events::{
+        AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent, relation::RelationType,
+    };
+
+    let (event, relations) = room
+        .load_or_fetch_event_with_relations(event_id, Some(vec![RelationType::Replacement]), None)
+        .await
+        .map_err(|e| format!("Could not load that message: {e}"))?;
+    let author = event
+        .raw()
+        .deserialize()
+        .ok()
+        .map(|e| e.sender().to_owned());
+    // Only the author may edit; the newest edit wins.
+    let edit = relations
+        .into_iter()
+        .filter_map(|relation| {
+            let AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
+                SyncMessageLikeEvent::Original(edit),
+            )) = relation.raw().deserialize().ok()?
+            else {
+                return None;
+            };
+            let is_edit = matches!(
+                edit.content.relates_to,
+                Some(matrix_sdk::ruma::events::room::message::Relation::Replacement(_))
+            );
+            (is_edit && Some(&edit.sender) == author.as_ref())
+                .then(|| (edit.origin_server_ts, relation.into_raw()))
+        })
+        .max_by_key(|(sent, _)| *sent)
+        .map(|(_, raw)| raw);
+    Ok((event, edit))
+}
+
+/// What to forward of a message that is not in the live timeline: its content
+/// as it is now (the latest edit, when there is one).
+async fn older_msgtype(room: &Room, event_id: &EventId) -> CmdResult<MessageType> {
+    use matrix_sdk::ruma::events::{
+        AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent,
+        room::message::Relation,
+    };
+
+    let (event, edit) = older_event(room, event_id).await?;
+    let message = match event.raw().deserialize() {
+        Ok(AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
+            SyncMessageLikeEvent::Original(message),
+        ))) => message,
+        Ok(AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
+            SyncMessageLikeEvent::Redacted(_),
+        ))) => return Err("This message was deleted".into()),
+        Ok(AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomEncrypted(_))) => {
+            return Err("This message can't be decrypted, so it can't be forwarded".into());
+        }
+        _ => return Err("This kind of message can't be forwarded".into()),
+    };
+    if let Some(edit) = edit
+        && let Ok(AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
+            SyncMessageLikeEvent::Original(edit),
+        ))) = edit.deserialize()
+        && let Some(Relation::Replacement(replacement)) = edit.content.relates_to
+    {
+        return Ok(replacement.new_content.msgtype);
+    }
+    Ok(message.content.msgtype)
+}
+
+/// "View source" for a message that is not in the live timeline.
+async fn older_source(room: &Room, event_id: &EventId) -> CmdResult<EventSource> {
+    let (event, edit) = older_event(room, event_id).await?;
+    Ok(EventSource {
+        original: pretty(event.raw()),
+        edit: edit.as_ref().map(pretty),
     })
 }
 
@@ -1506,5 +1591,184 @@ mod tests {
         assert!(permissions_in(&levels, mod_, true).can_send);
         assert!(!permissions_in(&levels, me, true).can_send);
         assert!(permissions_in(&levels, admin, false).can_send);
+    }
+
+    /// A message the live timeline no longer holds is read by ID: the same
+    /// content goes out as for a loaded one (latest edit, no relation).
+    async fn older_room(
+        server: &MatrixMockServer,
+    ) -> (matrix_sdk::Client, Room, OwnedEventId, OwnedEventId) {
+        let client = server.client_builder().build().await;
+        let room_id = room_id!("!old:hs.org");
+        let room = server
+            .sync_room(&client, JoinedRoomBuilder::new(room_id))
+            .await;
+        (
+            client,
+            room,
+            matrix_sdk::ruma::event_id!("$old:hs.org").to_owned(),
+            matrix_sdk::ruma::event_id!("$other:hs.org").to_owned(),
+        )
+    }
+
+    fn body_of(msgtype: &MessageType) -> &str {
+        match msgtype {
+            MessageType::Text(text) => &text.body,
+            other => panic!("not text: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn an_older_message_is_forwarded_as_its_latest_edit_without_relations() {
+        use matrix_sdk::test_utils::mocks::RoomRelationsResponseTemplate;
+
+        let server = MatrixMockServer::new().await;
+        let (_client, room, id, reply_id) = older_room(&server).await;
+        let maya = user_id!("@maya:hs.org");
+        let f = EventFactory::new().room(room.room_id());
+        server
+            .mock_room_event()
+            .match_event_id()
+            .ok(f
+                .text_msg("first draft")
+                .event_id(&id)
+                .sender(maya)
+                .reply_to(&reply_id)
+                .into_event())
+            .mount()
+            .await;
+        let edit = |text: &str, who: &matrix_sdk::ruma::UserId, ts: u64, edit_id: &str| {
+            f.text_msg(format!("* {text}"))
+                .edit(
+                    id.clone(),
+                    RoomMessageEventContentWithoutRelation::text_plain(text),
+                )
+                .sender(who)
+                .server_ts(ts)
+                .event_id(&EventId::parse(edit_id).unwrap())
+        };
+        server
+            .mock_room_relations()
+            .ok(RoomRelationsResponseTemplate::default().events(vec![
+                edit("second", maya, 20, "$e2:hs.org"),
+                // Someone else's "edit" counts for nothing, and an older one is replaced.
+                edit("hijacked", user_id!("@eve:hs.org"), 30, "$e3:hs.org"),
+                edit("first edit", maya, 10, "$e1:hs.org"),
+            ]))
+            .mount()
+            .await;
+
+        let msgtype = older_msgtype(&room, &id).await.unwrap();
+        assert_eq!(body_of(&msgtype), "second");
+        // Only the content goes: nothing of the reply comes along.
+        let sent = RoomMessageEventContent::new(msgtype);
+        assert!(sent.relates_to.is_none());
+    }
+
+    #[tokio::test]
+    async fn an_older_message_without_edits_forwards_as_sent() {
+        let server = MatrixMockServer::new().await;
+        let (_client, room, id, _) = older_room(&server).await;
+        let f = EventFactory::new().room(room.room_id());
+        server
+            .mock_room_event()
+            .match_event_id()
+            .ok(f
+                .text_msg("plain")
+                .event_id(&id)
+                .sender(user_id!("@maya:hs.org"))
+                .into_event())
+            .mount()
+            .await;
+        let msgtype = older_msgtype(&room, &id).await.unwrap();
+        assert_eq!(body_of(&msgtype), "plain");
+    }
+
+    #[tokio::test]
+    async fn a_deleted_or_unreadable_older_message_is_not_forwarded() {
+        use matrix_sdk::ruma::events::room::message::RedactedRoomMessageEventContent;
+
+        let server = MatrixMockServer::new().await;
+        let (_client, room, id, other) = older_room(&server).await;
+        let maya = user_id!("@maya:hs.org");
+        let f = EventFactory::new().room(room.room_id());
+        server
+            .mock_room_event()
+            .match_event_id()
+            .ok(f
+                .redacted(maya, RedactedRoomMessageEventContent::new())
+                .event_id(&id)
+                .sender(maya)
+                .into_event())
+            .mount()
+            .await;
+        server
+            .mock_room_event()
+            .match_event_id()
+            .ok(f
+                .encrypted(
+                    "nonsense",
+                    "key",
+                    matrix_sdk::ruma::device_id!("DEV").to_owned(),
+                    "session",
+                )
+                .event_id(&other)
+                .sender(maya)
+                .into_event())
+            .mount()
+            .await;
+
+        let deleted = older_msgtype(&room, &id).await.unwrap_err();
+        assert!(deleted.contains("deleted"), "{deleted}");
+        let locked = older_msgtype(&room, &other).await.unwrap_err();
+        assert!(locked.contains("decrypted"), "{locked}");
+    }
+
+    #[tokio::test]
+    async fn an_older_message_that_the_server_does_not_have_is_an_error() {
+        let server = MatrixMockServer::new().await;
+        let (_client, room, id, _) = older_room(&server).await;
+        let error = older_msgtype(&room, &id).await.unwrap_err();
+        assert!(error.contains("Could not load"), "{error}");
+        assert!(older_source(&room, &id).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn the_source_of_an_older_message_has_the_event_and_its_edit() {
+        use matrix_sdk::test_utils::mocks::RoomRelationsResponseTemplate;
+
+        let server = MatrixMockServer::new().await;
+        let (_client, room, id, _) = older_room(&server).await;
+        let maya = user_id!("@maya:hs.org");
+        let f = EventFactory::new().room(room.room_id());
+        server
+            .mock_room_event()
+            .match_event_id()
+            .ok(f.text_msg("before").event_id(&id).sender(maya).into_event())
+            .mount()
+            .await;
+        server
+            .mock_room_relations()
+            .ok(RoomRelationsResponseTemplate::default().events(vec![
+                f.text_msg("* after")
+                    .edit(
+                        id.clone(),
+                        RoomMessageEventContentWithoutRelation::text_plain("after"),
+                    )
+                    .sender(maya)
+                    .event_id(matrix_sdk::ruma::event_id!("$edit:hs.org")),
+            ]))
+            .mount()
+            .await;
+
+        let source = older_source(&room, &id).await.unwrap();
+        assert!(
+            source.original.contains("\"before\""),
+            "{}",
+            source.original
+        );
+        assert!(source.original.contains("$old:hs.org"));
+        let edit = source.edit.expect("the edit is shown");
+        assert!(edit.contains("\"after\""), "{edit}");
     }
 }
