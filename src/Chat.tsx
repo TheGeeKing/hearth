@@ -338,7 +338,8 @@ export default function Chat(props: {
   // The system back button (and swipe) leaves the open room on a narrow screen.
   onSettledAsync((cleanup) => {
     const onPop = () => {
-      if (isNarrow()) setSelectedIdRaw(null);
+      // Back from a screen opened over the room (settings) lands in the room again.
+      if (isNarrow() && !history.state?.room) setSelectedIdRaw(null);
     };
     window.addEventListener("popstate", onPop);
     cleanup(() => window.removeEventListener("popstate", onPop));

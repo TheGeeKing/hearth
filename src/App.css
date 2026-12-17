@@ -2015,14 +2015,50 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
   .modal { max-height: calc(100dvh - 1rem); }
   .modal.store { height: calc(100dvh - 1rem); }
 
-  /* Settings: the section list on top, the page below. */
+  /* Settings: the list of sections, then one section over the whole screen. */
   .settings-screen { flex-direction: column; }
-  .settings-nav { flex: 0 0 auto; max-height: 38%; justify-content: flex-start; }
-  .settings-nav-inner { width: 100%; padding: 12px 12px 8px; }
+  .settings-nav { flex: 1 1 auto; flex-direction: column; justify-content: flex-start; }
+  .settings-nav-inner { width: 100%; padding: 4px 8px 24px; }
+  .settings-nav-heading { margin: 16px 12px 6px; }
+  .settings-nav-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 52px;
+    padding: 0 12px;
+    border-radius: 12px;
+    color: var(--text);
+    font-size: 1rem;
+  }
+  /* Nothing is "selected" in a list that opens pages. */
+  .settings-nav-item.active { background: none; color: var(--text); }
+  .settings-nav-item:not(.danger)::after { content: "›"; font-size: 1.4rem; color: var(--text-muted); }
   .settings-content { flex: 1 1 auto; padding-right: 0; }
-  .settings-content-inner { padding: 16px 16px 48px; }
-  .settings-close { top: 8px; right: 12px; }
-  .settings-close-label { display: none; }
+  .settings-content-inner { padding: 8px 16px 48px; }
+  .settings-screen.narrow .settings-content { display: none; }
+  .settings-screen.narrow.page-open .settings-nav { display: none; }
+  .settings-screen.narrow.page-open .settings-content { display: block; animation: page-in 0.22s cubic-bezier(0.22, 0.8, 0.24, 1); }
+  .settings-screen.narrow .settings-page > h2 { display: none; }
+  .settings-close { display: none; }
+  .settings-phone-header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 56px;
+    padding: 0 4px 0 8px;
+    background: inherit;
+  }
+  .settings-nav .settings-phone-header { padding-left: 20px; background: var(--sidebar); }
+  .settings-content .settings-phone-header { background: var(--surface); box-shadow: 0 1px 0 var(--border); }
+  .settings-phone-header h1 { flex: 1; min-width: 0; margin: 0; font-size: 1.25rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .settings-phone-header .icon-button { width: 44px; height: 44px; }
+  /* A label beside a menu runs out of room: the menu goes under it, full width. */
+  .settings-field:has(> select) { flex-direction: column; align-items: stretch; gap: 6px; }
+  .settings-field > select { min-height: 44px; }
+  @keyframes page-in { from { transform: translateX(24%); opacity: 0.4; } }
 }
 
 /* --- Touch ------------------------------------------------------------ */

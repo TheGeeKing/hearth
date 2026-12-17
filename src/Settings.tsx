@@ -18,14 +18,14 @@ import {
   type UserInfo,
 } from "./lib/api";
 import { avatarColor, initials } from "./lib/format";
-import { CloseIcon } from "./icons";
+import { ArrowLeftIcon, CloseIcon } from "./icons";
 import { prefs, setPref, type AnimatedImages, type SpaceSort } from "./lib/prefs";
 import { Async, Toggle, useAction } from "./ui";
 import PushSettingsPanel from "./PushSettings";
 import SessionsSettings from "./SessionsSettings";
 import EncryptionSettings from "./EncryptionSettings";
 import { checkForUpdate, installUpdate, RELEASES_URL, updateState } from "./lib/updater";
-import { isMobile } from "./lib/platform";
+import { isMobile, isNarrow } from "./lib/platform";
 import { getVersion } from "@tauri-apps/api/app";
 
 const PROVIDERS: { id: GifProvider; name: string; signup: string; note: string }[] = [
@@ -392,16 +392,58 @@ export default function SettingsDialog(props: {
   onClose: () => void;
 }) {
   const [page, setPage] = createSignal<PageId>("account");
+  // A phone shows the list of sections first, then one section over it.
+  const narrow = isNarrow();
+  const [pageOpen, setPageOpen] = createSignal(false);
+  const pageLabel = () => NAV.flatMap((g) => g.pages).find((p) => p.id === page())?.label ?? "";
+  /** History steps this screen added (phones): the system back button walks them back. */
+  let steps = 0;
+
+  function openPage(id: PageId) {
+    setPage(id);
+    if (!narrow) return;
+    history.pushState({ ...history.state, settings: "page" }, "");
+    steps++;
+    setPageOpen(true);
+  }
 
   onSettled(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && props.onClose();
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    if (!narrow) return () => window.removeEventListener("keydown", onKey);
+    // Keep what the step below says (an open room), so going back here does not leave it.
+    history.pushState({ ...history.state, settings: "list" }, "");
+    steps = 1;
+    const onPop = () => {
+      steps = Math.max(0, steps - 1);
+      if (pageOpen()) setPageOpen(false);
+      else props.onClose();
+    };
+    window.addEventListener("popstate", onPop);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("popstate", onPop);
+      // Closed another way (the close button, Escape): take our steps back out.
+      if (steps > 0) history.go(-steps);
+    };
   });
 
   return (
-    <div class="settings-screen" role="dialog" aria-modal="true" aria-label="Settings">
+    <div
+      class={["settings-screen", { narrow, "page-open": pageOpen() }]}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Settings"
+    >
       <nav class="settings-nav">
+        <Show when={narrow}>
+          <header class="settings-phone-header">
+            <h1>Settings</h1>
+            <button class="icon-button" title="Close settings" aria-label="Close settings" onClick={() => props.onClose()}>
+              <CloseIcon size={22} />
+            </button>
+          </header>
+        </Show>
         <div class="settings-nav-inner">
           <For each={NAV}>
             {(group) => (
@@ -411,7 +453,7 @@ export default function SettingsDialog(props: {
                   {(p) => (
                     <button
                       class={["settings-nav-item", { active: page() === p.id }]}
-                      onClick={() => setPage(p.id)}
+                      onClick={() => openPage(p.id)}
                     >
                       {p.label}
                     </button>
@@ -428,6 +470,14 @@ export default function SettingsDialog(props: {
       </nav>
 
       <main class="settings-content">
+        <Show when={narrow}>
+          <header class="settings-phone-header">
+            <button class="icon-button" title="Back to settings" aria-label="Back to settings" onClick={() => history.back()}>
+              <ArrowLeftIcon size={22} />
+            </button>
+            <h1>{pageLabel()}</h1>
+          </header>
+        </Show>
         <div class="settings-content-inner">
           <Show when={page() === "account"}>
             <SettingsPage title="My account">

@@ -271,8 +271,55 @@ test.describe("phone layout", () => {
     await expect(app.getByText("Stay connected in the background")).toBeVisible();
     await expect(app.getByText("Get messages while Hearth is closed", { exact: true })).toBeVisible();
     await expect(app.getByText("system tray")).toHaveCount(0);
+    await app.getByRole("button", { name: "Back to settings" }).click();
     await app.getByRole("button", { name: /About/ }).click();
     await expect(app.getByRole("button", { name: "Check for updates" })).toHaveCount(0);
+  });
+});
+
+test.describe("phone settings", () => {
+  test.use({
+    viewport: { width: 390, height: 780 },
+    hasTouch: true,
+    userAgent:
+      "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36",
+  });
+
+  test("open as a list of sections, one section at a time, and the back button walks out", async ({ app }) => {
+    await openApp(app);
+    await app.locator(".tabbar").getByRole("button", { name: "Settings" }).click();
+    const screen = app.getByRole("dialog", { name: "Settings" });
+    await expect(screen.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+    await expect(screen.getByRole("button", { name: "Sessions" })).toBeVisible();
+    await screen.getByRole("button", { name: "Sessions" }).click();
+    await expect(screen.getByRole("heading", { name: "Sessions", exact: true })).toBeVisible();
+    await expect(screen.getByRole("button", { name: "Key backup" })).toBeHidden();
+    await app.screenshot({ path: "test-results/mobile-settings-page.png" });
+
+    // The system back button: first the section, then the settings.
+    await app.goBack();
+    await expect(screen.getByRole("button", { name: "Key backup" })).toBeVisible();
+    await app.goBack();
+    await expect(screen).toBeHidden();
+    await expect(app.locator(".sidebar")).toBeVisible();
+  });
+
+  test("closing with the button leaves no step behind for the back button", async ({ app }) => {
+    await openApp(app);
+    await app.getByRole("button", { name: "Garden Club", exact: true }).click();
+    await app.locator(".room-item", { hasText: "general" }).first().click();
+    await expect(app.getByText("I'll bring the mint.")).toBeVisible();
+    // Settings opened over the room.
+    await app.evaluate(() => (document.querySelector('.tabbar button:nth-child(3)') as HTMLElement).click());
+    const screen = app.getByRole("dialog", { name: "Settings" });
+    await screen.getByRole("button", { name: "Sessions" }).click();
+    await screen.getByRole("button", { name: "Back to settings" }).click();
+    await screen.locator(".settings-phone-header").getByRole("button", { name: "Close settings" }).click();
+    await expect(screen).toBeHidden();
+    // Still in the room; one back leaves it.
+    await expect(app.getByText("I'll bring the mint.")).toBeVisible();
+    await app.goBack();
+    await expect(app.locator(".main")).toBeHidden();
   });
 });
 
