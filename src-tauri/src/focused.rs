@@ -301,4 +301,119 @@ mod tests {
             .await;
         assert!(build(&room, event_id!("$gone").to_owned()).await.is_err());
     }
+
+    /// A focused timeline around `$old`, from a server that has it.
+    async fn focused_timeline() -> (MatrixMockServer, Arc<Timeline>) {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let room_id = room_id!("!a:hs.org");
+        let f = EventFactory::new()
+            .room(room_id)
+            .sender(user_id!("@maya:hs.org"));
+        server.mock_room_state_encryption().plain().mount().await;
+        let room = server.sync_joined_room(&client, room_id).await;
+        server
+            .mock_room_event_context()
+            .ok(RoomContextResponseTemplate::new(
+                f.text_msg("old").event_id(event_id!("$old")).into_event(),
+            )
+            .start("s")
+            .end("e"))
+            .mount()
+            .await;
+        let timeline = build(&room, event_id!("$old").to_owned()).await.unwrap();
+        (server, timeline)
+    }
+
+    /// A task that never ends by itself; the flag says whether it was dropped.
+    fn watcher(
+        dropped: &Arc<std::sync::atomic::AtomicBool>,
+    ) -> impl FnOnce(Arc<Timeline>) -> JoinHandle<()> {
+        struct Flag(Arc<std::sync::atomic::AtomicBool>);
+        impl Drop for Flag {
+            fn drop(&mut self) {
+                self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+        let flag = Flag(dropped.clone());
+        move |_| {
+            tauri::async_runtime::spawn(async move {
+                let _flag = flag;
+                std::future::pending::<()>().await;
+            })
+        }
+    }
+
+    async fn settle() {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+
+    fn is_dropped(flag: &Arc<std::sync::atomic::AtomicBool>) -> bool {
+        flag.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    #[tokio::test]
+    async fn a_view_that_was_replaced_or_closed_meanwhile_is_not_shown() {
+        let (_server, timeline) = focused_timeline().await;
+        let focused = Focused::default();
+        let flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+
+        // Replaced while the server was answering.
+        focused.begin(1).await;
+        focused.begin(2).await;
+        assert!(!focused.attach(1, timeline.clone(), watcher(&flag)).await);
+        settle().await;
+        assert!(is_dropped(&flag), "its task never ran, or was stopped");
+        assert!(focused.timeline(1).await.is_err());
+        assert!(focused.timeline(2).await.is_err(), "2 is not open yet");
+
+        // Closed while the server was answering.
+        focused.close(2).await;
+        assert!(!focused.attach(2, timeline.clone(), watcher(&flag)).await);
+        assert!(focused.timeline(2).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_view_replaces_the_one_before_and_stops_its_task() {
+        let (_server, timeline) = focused_timeline().await;
+        let focused = Focused::default();
+        let (first, second) = (
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        );
+        focused.begin(1).await;
+        assert!(focused.attach(1, timeline.clone(), watcher(&first)).await);
+        settle().await;
+        assert!(!is_dropped(&first));
+        assert!(focused.timeline(1).await.is_ok());
+
+        focused.begin(2).await;
+        settle().await;
+        assert!(is_dropped(&first), "the old view's task was stopped");
+        assert!(focused.timeline(1).await.is_err());
+
+        assert!(focused.attach(2, timeline.clone(), watcher(&second)).await);
+        // Closing the old one, late, leaves the newer one alone.
+        focused.close(1).await;
+        settle().await;
+        assert!(!is_dropped(&second));
+        assert!(focused.timeline(2).await.is_ok());
+
+        focused.close(2).await;
+        settle().await;
+        assert!(is_dropped(&second));
+    }
+
+    /// Another view's pagination (or one after closing) reaches nothing.
+    #[tokio::test]
+    async fn only_the_open_view_can_be_used() {
+        let (_server, timeline) = focused_timeline().await;
+        let focused = Focused::default();
+        let flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        focused.begin(7).await;
+        assert!(focused.attach(7, timeline, watcher(&flag)).await);
+        assert!(focused.timeline(7).await.is_ok());
+        let other = focused.timeline(8).await.err().unwrap();
+        assert_eq!(other, "These messages are not open");
+    }
 }
