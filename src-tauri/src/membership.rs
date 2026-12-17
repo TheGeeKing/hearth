@@ -702,16 +702,34 @@ pub async fn set_user_ignored(
 // Creating
 // ---------------------------------------------------------------------------
 
+/// The chat we have with this person: one we are in, else one they invited us
+/// to. The SDK looks at joined rooms only, so an invitation to a chat we have
+/// not accepted would be missed and a second room made.
+async fn existing_dm(client: &Client, user_id: &UserId) -> Option<Room> {
+    if let Some(room) = client.get_dm_rooms(user_id).next() {
+        return Some(room);
+    }
+    for room in client.invited_rooms() {
+        let is_direct = room.is_direct().await.unwrap_or(false);
+        if is_direct
+            && room
+                .invite_details()
+                .await
+                .is_ok_and(|invite| invite.inviter_id == user_id)
+        {
+            return Some(room);
+        }
+    }
+    None
+}
+
 /// Open the existing DM with this user, or create an encrypted one.
 /// Returns the room ID.
 async fn start_dm_in(client: &Client, user_id: &UserId) -> CmdResult<String> {
     if client.user_id() == Some(user_id) {
         return Err("That's you! Pick someone else.".into());
     }
-    let existing = client
-        .get_dm_rooms(user_id)
-        .find(|room| matches!(room.state(), RoomState::Joined | RoomState::Invited));
-    if let Some(room) = existing {
+    if let Some(room) = existing_dm(client, user_id).await {
         return Ok(room.room_id().to_string());
     }
     let room = client
@@ -762,6 +780,7 @@ mod tests {
     use matrix_sdk::{
         ruma::{
             RoomVersionId, event_id,
+            events::AnyStrippedStateEvent,
             events::{
                 room::message::RedactedRoomMessageEventContent,
                 room::{
@@ -770,11 +789,12 @@ mod tests {
             },
             int, room_id,
             room_version_rules::AuthorizationRules,
+            serde::Raw,
             user_id,
         },
         test_utils::mocks::MatrixMockServer,
     };
-    use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
+    use matrix_sdk_test::{InvitedRoomBuilder, JoinedRoomBuilder, event_factory::EventFactory};
     use matrix_sdk_ui::timeline::RoomExt;
     use wiremock::{
         Mock, Request, Respond, ResponseTemplate,
@@ -1492,5 +1512,38 @@ mod tests {
             start_dm_in(&client, &me).await.unwrap_err(),
             "That's you! Pick someone else."
         );
+    }
+
+    /// A chat someone started with us and we have not accepted yet is the
+    /// chat with them: no second room is made.
+    #[tokio::test]
+    async fn a_chat_we_are_invited_to_is_opened_not_created_again() {
+        let (maya, sam) = (user_id!("@maya:hs.org"), user_id!("@sam:hs.org"));
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let me = client.user_id().unwrap().to_owned();
+        let invited = |id: &RoomId, direct: bool, by: &UserId| {
+            InvitedRoomBuilder::new(id).add_state_event(
+                serde_json::from_value::<Raw<AnyStrippedStateEvent>>(json!({
+                    "type": "m.room.member",
+                    "state_key": me,
+                    "sender": by,
+                    "content": { "membership": "invite", "is_direct": direct },
+                }))
+                .unwrap(),
+            )
+        };
+        // Another invitation from maya, to a room that is no chat, and one from sam.
+        server
+            .sync_room(&client, invited(room_id!("!club:hs.org"), false, maya))
+            .await;
+        server
+            .sync_room(&client, invited(room_id!("!hi:hs.org"), true, sam))
+            .await;
+        server
+            .sync_room(&client, invited(room_id!("!dm:hs.org"), true, maya))
+            .await;
+        server.mock_create_room().ok().never().mount().await;
+        assert_eq!(start_dm_in(&client, maya).await.unwrap(), "!dm:hs.org");
     }
 }
