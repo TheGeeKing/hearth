@@ -223,11 +223,11 @@ mod tests {
     use super::*;
 
     use matrix_sdk::{
-        ruma::{Int, RoomVersionId, room_id},
+        ruma::{Int, RoomVersionId, event_id, room_id},
         test_utils::mocks::MatrixMockServer,
     };
     use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
-    use serde_json::json;
+    use serde_json::{Value, json};
     use wiremock::{
         Mock, ResponseTemplate,
         matchers::{method, path_regex},
@@ -304,5 +304,207 @@ mod tests {
         assert!(a("").is_err());
         assert!(a("two words").is_err());
         assert!(a("a/b").is_err());
+    }
+
+    fn alias(s: &str) -> OwnedRoomAliasId {
+        RoomAliasId::parse(s).unwrap()
+    }
+
+    /// A room whose own copy of the addresses is out of date: `#stale`.
+    async fn room_with_old_copy(server: &MatrixMockServer, client: &Client) -> Room {
+        let id = room_id!("!r:hs.org");
+        let me = client.user_id().unwrap().to_owned();
+        let f = EventFactory::new().room(id).sender(&me);
+        server
+            .sync_room(
+                client,
+                JoinedRoomBuilder::new(id)
+                    .add_state_event(f.create(&me, RoomVersionId::V11))
+                    .add_state_event(f.member(&me))
+                    .add_state_event(f.power_levels().set_users([(me.clone(), Int::from(100))]))
+                    .add_state_event(f.canonical_alias(
+                        Some(alias("#stale:hs.org")),
+                        vec![alias("#stale-alt:hs.org")],
+                    )),
+            )
+            .await
+    }
+
+    /// What the server has for the room's addresses: `listed` is the answer
+    /// for the room's own list, and `directory` for the delete.
+    async fn serve_addresses(
+        server: &MatrixMockServer,
+        listed: ResponseTemplate,
+        directory: ResponseTemplate,
+    ) {
+        Mock::given(method("GET"))
+            .and(path_regex(r"/rooms/[^/]+/aliases$"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({ "aliases": ["#main:hs.org", "#a:hs.org"] })),
+            )
+            .mount(server.server())
+            .await;
+        Mock::given(method("GET"))
+            .and(path_regex(r"/rooms/[^/]+/state/m\.room\.canonical_alias/$"))
+            .respond_with(listed)
+            .mount(server.server())
+            .await;
+        Mock::given(method("DELETE"))
+            .and(path_regex(r"/directory/room/"))
+            .respond_with(directory)
+            .mount(server.server())
+            .await;
+        server
+            .mock_room_send_state()
+            .ok(event_id!("$e"))
+            .mount()
+            .await;
+    }
+
+    fn the_list(main: Option<&str>, alt: &[&str]) -> ResponseTemplate {
+        let mut content = json!({ "alt_aliases": alt });
+        if let Some(main) = main {
+            content["alias"] = json!(main);
+        }
+        ResponseTemplate::new(200).set_body_json(content)
+    }
+
+    fn not_there() -> ResponseTemplate {
+        ResponseTemplate::new(404).set_body_json(json!({
+            "errcode": "M_NOT_FOUND", "error": "no such state"
+        }))
+    }
+
+    fn broken() -> ResponseTemplate {
+        ResponseTemplate::new(500).set_body_json(json!({
+            "errcode": "M_UNKNOWN", "error": "try later"
+        }))
+    }
+
+    fn deleted() -> ResponseTemplate {
+        ResponseTemplate::new(200).set_body_json(json!({}))
+    }
+
+    async fn written(server: &MatrixMockServer) -> Vec<Value> {
+        let requests = server.server().received_requests().await.unwrap();
+        requests
+            .iter()
+            .filter(|r| {
+                r.method.as_str() == "PUT" && r.url.path().contains("m.room.canonical_alias")
+            })
+            .map(|r| serde_json::from_slice(&r.body).unwrap())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_new_main_address_keeps_the_others_and_is_not_listed_twice() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let room = room_with_old_copy(&server, &client).await;
+        serve_addresses(
+            &server,
+            the_list(Some("#old:hs.org"), &["#a:hs.org", "#new:hs.org"]),
+            deleted(),
+        )
+        .await;
+        set_main_in(&client, &room, Some(alias("#new:hs.org")))
+            .await
+            .unwrap();
+        assert_eq!(
+            written(&server).await,
+            [json!({ "alias": "#new:hs.org", "alt_aliases": ["#a:hs.org"] })]
+        );
+    }
+
+    #[tokio::test]
+    async fn clearing_the_main_address_keeps_the_others() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let room = room_with_old_copy(&server, &client).await;
+        serve_addresses(
+            &server,
+            the_list(Some("#main:hs.org"), &["#a:hs.org"]),
+            deleted(),
+        )
+        .await;
+        set_main_in(&client, &room, None).await.unwrap();
+        assert_eq!(
+            written(&server).await,
+            [json!({ "alt_aliases": ["#a:hs.org"] })]
+        );
+    }
+
+    #[tokio::test]
+    async fn removing_an_address_takes_out_only_that_one() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let room = room_with_old_copy(&server, &client).await;
+        serve_addresses(
+            &server,
+            the_list(Some("#main:hs.org"), &["#a:hs.org", "#b:hs.org"]),
+            deleted(),
+        )
+        .await;
+        remove_alias_in(&client, &room, alias("#a:hs.org"))
+            .await
+            .unwrap();
+        assert_eq!(
+            written(&server).await,
+            [json!({ "alias": "#main:hs.org", "alt_aliases": ["#b:hs.org"] })]
+        );
+    }
+
+    #[tokio::test]
+    async fn removing_the_main_address_clears_it_and_keeps_the_others() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let room = room_with_old_copy(&server, &client).await;
+        serve_addresses(
+            &server,
+            the_list(Some("#main:hs.org"), &["#a:hs.org", "#b:hs.org"]),
+            deleted(),
+        )
+        .await;
+        remove_alias_in(&client, &room, alias("#main:hs.org"))
+            .await
+            .unwrap();
+        assert_eq!(
+            written(&server).await,
+            [json!({ "alt_aliases": ["#a:hs.org", "#b:hs.org"] })]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_address_the_server_keeps_is_not_taken_off_the_room() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let room = room_with_old_copy(&server, &client).await;
+        let refused = ResponseTemplate::new(403).set_body_json(json!({
+            "errcode": "M_FORBIDDEN", "error": "not yours"
+        }));
+        serve_addresses(&server, the_list(Some("#main:hs.org"), &[]), refused).await;
+        let error = remove_alias_in(&client, &room, alias("#main:hs.org"))
+            .await
+            .err()
+            .unwrap();
+        assert!(
+            error.starts_with("Could not remove #main:hs.org"),
+            "{error}"
+        );
+        assert!(written(&server).await.is_empty());
+    }
+
+    /// A room that never had the event starts from an empty list.
+    #[tokio::test]
+    async fn a_room_that_never_had_addresses_listed_starts_from_none() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let room = room_with_old_copy(&server, &client).await;
+        serve_addresses(&server, not_there(), deleted()).await;
+        set_main_in(&client, &room, Some(alias("#new:hs.org")))
+            .await
+            .unwrap();
+        assert_eq!(written(&server).await, [json!({ "alias": "#new:hs.org" })]);
     }
 }
