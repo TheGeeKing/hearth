@@ -1566,7 +1566,12 @@ mod tests {
                     .add_state_event(f.create(&me, RoomVersionId::V10).with_space_type())
                     .add_state_event(f.member(&me))
                     .add_state_event(f.power_levels().set_users([(me.clone(), Int::from(100))]))
-                    .add_state_event(f.event(listed).state_key(kid)),
+                    .add_state_event(f.event(listed).state_key(kid))
+                    // Removed before: the event stays, with no `via`.
+                    .add_state_event(
+                        f.event(SpaceChildEventContent::new(Vec::new()))
+                            .state_key(room_id!("!gone:hs.org")),
+                    ),
             )
             .await;
         if child_joined {
@@ -1630,9 +1635,11 @@ mod tests {
         let server = MatrixMockServer::new().await;
         let client = server.client_builder().build().await;
         let (space, _) = space_with_child(&server, &client, false).await;
-        remove_child_in(&client, &space, room_id!("!stranger:hs.org").to_owned())
-            .await
-            .unwrap();
+        for id in [room_id!("!stranger:hs.org"), room_id!("!gone:hs.org")] {
+            remove_child_in(&client, &space, id.to_owned())
+                .await
+                .unwrap();
+        }
         assert!(requests_to(&server, "/state/").await.is_empty());
     }
 
