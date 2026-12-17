@@ -283,11 +283,15 @@ fn read_in(path: &std::path::Path, accounts: &[String]) -> Result<Settings> {
 }
 
 /// The defaults, with each field of the file that still parses on its own.
+/// When the file's receipts value can't be known, receipts stay private.
 fn recover(bytes: &[u8]) -> Settings {
     let mut settings = Settings::default();
     let Ok(serde_json::Value::Object(file)) = serde_json::from_slice(bytes) else {
-        return settings;
+        return unreadable_defaults();
     };
+    let receipts_unknown = file
+        .get("private_receipts")
+        .is_some_and(|v| !v.is_boolean());
     for (key, value) in file {
         let mut candidate = serde_json::to_value(&settings).unwrap_or_default();
         if let Some(fields) = candidate.as_object_mut() {
@@ -296,6 +300,9 @@ fn recover(bytes: &[u8]) -> Settings {
         if let Ok(next) = serde_json::from_value(candidate) {
             settings = next;
         }
+    }
+    if receipts_unknown {
+        settings.private_receipts = true;
     }
     settings
 }
@@ -727,6 +734,23 @@ mod tests {
         let again = load_in(&dir.file(), &[]);
         assert!(again.private_receipts && !again.close_to_tray);
         assert_eq!(copies_of_the_file(&dir).len(), 1);
+    }
+
+    /// When the receipts value can't be known, receipts stay private.
+    #[test]
+    fn receipts_stay_private_when_their_value_cannot_be_known() {
+        for text in [
+            "",
+            "{ \"private_rec",
+            "[1, 2]",
+            r#"{ "private_receipts": "yes" }"#,
+        ] {
+            assert!(recover(text.as_bytes()).private_receipts, "{text}");
+        }
+        // A file of an older version, with another broken field, stays public.
+        assert!(!recover(br#"{ "gif_rating": "not-a-rating" }"#).private_receipts);
+        assert!(!recover(br#"{ "private_receipts": false }"#).private_receipts);
+        assert!(recover(br#"{ "private_receipts": true }"#).private_receipts);
     }
 
     #[test]
