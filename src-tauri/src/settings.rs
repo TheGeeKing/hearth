@@ -260,9 +260,13 @@ fn read_in(path: &std::path::Path, accounts: &[String]) -> Result<Settings> {
         Err(_) => {
             // Keep what still makes sense, and a copy of the file as it was.
             let settings = recover(&bytes);
-            let copy = path.with_extension(format!("json.broken-{}", now_ms()));
-            std::fs::write(&copy, &bytes).context("keep a copy of the settings file")?;
-            tracing::warn!("settings file is not valid, kept a copy at {copy:?}");
+            if copy_exists(path, &bytes) {
+                tracing::warn!("settings file is not valid, a copy of it is already kept");
+            } else {
+                let copy = path.with_extension(format!("json.broken-{}", now_ms()));
+                std::fs::write(&copy, &bytes).context("keep a copy of the settings file")?;
+                tracing::warn!("settings file is not valid, kept a copy at {copy:?}");
+            }
             dirty = true;
             settings
         }
@@ -280,6 +284,21 @@ fn read_in(path: &std::path::Path, accounts: &[String]) -> Result<Settings> {
         tracing::warn!("could not save settings: {e:#}");
     }
     Ok(settings)
+}
+
+/// Whether a broken copy with exactly these bytes already sits beside the file.
+fn copy_exists(path: &std::path::Path, bytes: &[u8]) -> bool {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+        return false;
+    };
+    let prefix = format!("{}.broken", name.to_string_lossy());
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.flatten().any(|e| {
+        e.file_name().to_string_lossy().starts_with(&prefix)
+            && std::fs::read(e.path()).is_ok_and(|b| b == bytes)
+    })
 }
 
 /// The defaults, with each field of the file that still parses on its own.
@@ -751,6 +770,20 @@ mod tests {
         assert!(!recover(br#"{ "gif_rating": "not-a-rating" }"#).private_receipts);
         assert!(!recover(br#"{ "private_receipts": false }"#).private_receipts);
         assert!(recover(br#"{ "private_receipts": true }"#).private_receipts);
+    }
+
+    /// If saving the repaired file keeps failing, one copy is kept, not one per load.
+    #[test]
+    fn a_failing_save_does_not_pile_up_copies() {
+        let dir = TempDir::new("failing-save");
+        std::fs::write(dir.file(), "{ \"private_rec").unwrap();
+        // A folder where the temporary file goes makes every save fail.
+        std::fs::create_dir(dir.0.join("settings.json.tmp")).unwrap();
+        for _ in 0..3 {
+            load_in(&dir.file(), &[]);
+            std::thread::sleep(std::time::Duration::from_millis(3));
+        }
+        assert_eq!(copies_of_the_file(&dir).len(), 1);
     }
 
     #[test]
