@@ -77,7 +77,13 @@ mod imp {
 
 #[cfg(target_os = "android")]
 mod imp {
-    use std::{path::PathBuf, sync::OnceLock};
+    use std::{
+        path::PathBuf,
+        sync::{
+            OnceLock,
+            atomic::{AtomicU64, Ordering},
+        },
+    };
 
     use super::*;
     use crate::android_bridge;
@@ -115,9 +121,15 @@ mod imp {
         }
         let data = android_bridge::seal(value.as_bytes()).context("encrypt credential")?;
         // Write beside the target and rename, so a crash can't leave half a token.
-        let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, data).context("write credential")?;
-        std::fs::rename(&tmp, &path).context("write credential")
+        // A file of its own: two writes of one secret must not share it.
+        static WRITES: AtomicU64 = AtomicU64::new(0);
+        let n = WRITES.fetch_add(1, Ordering::Relaxed);
+        let tmp = path.with_extension(format!("{}-{n}.tmp", std::process::id()));
+        let written = std::fs::write(&tmp, data).and_then(|()| std::fs::rename(&tmp, &path));
+        if written.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        written.context("write credential")
     }
 
     pub fn delete(user: &str) -> Result<()> {
