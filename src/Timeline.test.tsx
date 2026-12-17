@@ -16,7 +16,6 @@ async function open(room = roomSummary({ room_id: ROOM, name: "Lounge" })) {
     <Timeline
       room={room}
       onInvite={() => {}}
-      onLeave={() => {}}
       onRoomSettings={() => {}}
       onOpenMessage={() => {}}
       onOpenSettings={() => {}}

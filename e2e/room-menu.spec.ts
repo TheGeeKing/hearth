@@ -209,6 +209,23 @@ test.describe("leaving", () => {
   });
 });
 
+test("the header has no leave button, and every kind can still be left from a menu", async ({ app }) => {
+  const header = app.locator("section.timeline header.timeline-header");
+  await expect(header.getByRole("heading", { name: "general" })).toBeVisible();
+  await expect(header.getByTitle(/^Leave/)).toHaveCount(0);
+  await header.locator(".header-title").click({ button: "right" });
+  await expect(entry(app, "Leave room")).toBeVisible();
+  await app.keyboard.press("Escape");
+  await dms(app);
+  await row(app, "Maya").focus();
+  await app.keyboard.press("Shift+F10");
+  await expect(entry(app, "Leave conversation")).toBeVisible();
+  await app.keyboard.press("Escape");
+  await space(app).focus();
+  await app.keyboard.press("Shift+F10");
+  await expect(entry(app, "Leave space")).toBeVisible();
+});
+
 test("the empty part of the list offers new conversations and the order", async ({ app }) => {
   await app.locator(".room-list").click({ button: "right", position: { x: 100, y: 500 } });
   expect(await labels(app)).toEqual(["New chat", "New room", "Explore public rooms", "Sort"]);

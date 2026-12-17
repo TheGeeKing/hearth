@@ -32,7 +32,14 @@ test.beforeEach(async ({ app }) => {
 /** Every dialog window: how it opens, and the button that closes it. */
 const DIALOGS: { name: string; close: string; open: (page: Page) => Promise<void> }[] = [
   { name: "Invite to general", close: "Done", open: (p) => headerButton(p, "Invite people") },
-  { name: "Leave general?", close: "Cancel", open: (p) => headerButton(p, "Leave room") },
+  {
+    name: "Leave general?",
+    close: "Cancel",
+    open: async (p) => {
+      await p.locator(".room-item", { hasText: "general" }).first().click({ button: "right" });
+      await p.getByRole("menuitem", { name: "Leave room" }).click();
+    },
+  },
   { name: "New room", close: "Cancel", open: (p) => p.locator(".sidebar").getByTitle("Create a room").click() },
   { name: "Join or explore rooms", close: "Close", open: (p) => p.getByRole("button", { name: "Explore public rooms" }).click() },
   { name: "Sticker packs", close: "Close", open: (p) => p.getByRole("button", { name: "Sticker & emoji packs" }).click() },

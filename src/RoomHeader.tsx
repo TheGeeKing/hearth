@@ -9,7 +9,8 @@ import { Modal } from "./ui";
 import PresenceDot from "./PresenceDot";
 import "./styles/finding.css";
 import { callProblem, callRoomId, openCall } from "./CallFrame";
-import { AtIcon, GearIcon, HashIcon, LockIcon, LogOutIcon, PinIcon, SearchIcon, UserPlusIcon, UsersIcon, VideoIcon } from "./icons";
+import { openRoomMenu } from "./RoomMenu";
+import { AtIcon, GearIcon, HashIcon, LockIcon, PinIcon, SearchIcon, UserPlusIcon, UsersIcon, VideoIcon } from "./icons";
 
 /** Who the other person of a DM is for now. */
 function PresenceLine(props: { userId: string }) {
@@ -66,7 +67,6 @@ export default function RoomHeader(props: {
   /** We may invite people. */
   canInvite: boolean;
   onInvite: () => void;
-  onLeave: () => void;
   onRoomSettings: () => void;
   /** Something went wrong that the room should say. */
   onError: (message: string) => void;
@@ -85,7 +85,8 @@ export default function RoomHeader(props: {
           <AtIcon size={22} />
         </Show>
       </span>
-      <div class="header-title">
+      {/* The room's menu (leave, notifications, settings) is here too, as in the list. */}
+      <div class="header-title" onContextMenu={(e) => void openRoomMenu(e, props.room)}>
         <Show when={props.room.dm_user} fallback={<h2>{name()}</h2>}>
           {(userId) => (
             <h2>
@@ -168,13 +169,6 @@ export default function RoomHeader(props: {
             <UserPlusIcon />
           </button>
         </Show>
-        <button
-          class="icon-button"
-          title={props.room.is_dm ? "Leave conversation" : "Leave room"}
-          onClick={() => props.onLeave()}
-        >
-          <LogOutIcon />
-        </button>
       </div>
       <Show when={topicOpen()}>
         {/* Out of the header, whose own layer would keep the window under the panels. */}

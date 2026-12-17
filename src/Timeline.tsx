@@ -92,7 +92,6 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export default function Timeline(props: {
   room: RoomSummary;
   onInvite: () => void;
-  onLeave: () => void;
   onRoomSettings: () => void;
   /** Open a room and scroll to a message in it. */
   onOpenMessage: (roomId: string, eventId: string) => void;
@@ -899,7 +898,6 @@ export default function Timeline(props: {
         onToggleMembers={toggleMembers}
         canInvite={permissions().can_invite}
         onInvite={props.onInvite}
-        onLeave={props.onLeave}
         onRoomSettings={props.onRoomSettings}
         onError={setError}
       />

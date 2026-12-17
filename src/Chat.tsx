@@ -670,7 +670,6 @@ export default function Chat(props: {
                   <Timeline
                     room={room()}
                     onInvite={() => openDialog({ kind: "invite", roomId: room().room_id })}
-                    onLeave={() => openDialog({ kind: "leave", roomId: room().room_id })}
                     onRoomSettings={() => openDialog({ kind: "settings", roomId: room().room_id })}
                     onOpenMessage={(roomId, eventId) => {
                       requestJump(roomId, eventId);

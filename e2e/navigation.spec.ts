@@ -278,7 +278,8 @@ test.describe("switching rooms", () => {
   test("leaving a room moves to the next one, and its space does not reopen it", async ({ app }) => {
     await openApp(app);
     await openRoom(app, "Garden Club", "general");
-    await headerButton(app, "Leave room").click();
+    await app.locator(".room-item", { hasText: "general" }).first().click({ button: "right" });
+    await app.getByRole("menuitem", { name: "Leave room" }).click();
     await app.getByRole("dialog").getByRole("button", { name: "Leave" }).click();
     await expect(bodies(roomView(app))).toHaveText(PHOTOS);
     await updateRooms(app, null, "!general:x");
