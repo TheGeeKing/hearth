@@ -111,12 +111,8 @@ pub struct KnockList {
 }
 
 /// Who is asking to join a room we are in.
-#[tauri::command]
-pub async fn knock_requests(auth: State<'_, AppState>, room_id: String) -> CmdResult<KnockList> {
-    let client = current_client(&auth).await?;
-    let room_id = RoomId::parse(&room_id).map_err(err)?;
-    let room = client.get_room(&room_id).ok_or("Unknown room")?;
-    let me = client.user_id().ok_or("Not signed in")?;
+async fn knock_list_in(room: &Room) -> CmdResult<KnockList> {
+    let me = room.own_user_id();
     let levels = room.power_levels().await.map_err(err)?;
     let can_answer = levels.user_can_invite(me);
     if !can_answer {
@@ -143,8 +139,26 @@ pub async fn knock_requests(auth: State<'_, AppState>, room_id: String) -> CmdRe
     })
 }
 
+#[tauri::command]
+pub async fn knock_requests(auth: State<'_, AppState>, room_id: String) -> CmdResult<KnockList> {
+    let client = current_client(&auth).await?;
+    let room_id = RoomId::parse(&room_id).map_err(err)?;
+    let room = client.get_room(&room_id).ok_or("Unknown room")?;
+    knock_list_in(&room).await
+}
+
 /// Let someone in (invite them), or turn the request down, optionally banning
 /// them so they can't ask again.
+async fn answer_knock_in(room: &Room, user: &UserId, accept: bool, ban: bool) -> CmdResult<()> {
+    if accept {
+        room.invite_user_by_id(user).await.map_err(err)
+    } else if ban {
+        room.ban_user(user, None).await.map_err(err)
+    } else {
+        room.kick_user(user, None).await.map_err(err)
+    }
+}
+
 #[tauri::command]
 pub async fn answer_knock(
     auth: State<'_, AppState>,
@@ -157,22 +171,20 @@ pub async fn answer_knock(
     let room_id = RoomId::parse(&room_id).map_err(err)?;
     let room = client.get_room(&room_id).ok_or("Unknown room")?;
     let user = <&UserId>::try_from(user_id.as_str()).map_err(err)?;
-    if accept {
-        room.invite_user_by_id(user).await.map_err(err)
-    } else if ban {
-        room.ban_user(user, None).await.map_err(err)
-    } else {
-        room.kick_user(user, None).await.map_err(err)
-    }
+    answer_knock_in(&room, user, accept, ban).await
 }
 
 /// Withdraw a request we made (or leave a room we are knocking on).
+async fn cancel_knock_in(room: &Room) -> CmdResult<()> {
+    room.leave().await.map_err(err)
+}
+
 #[tauri::command]
 pub async fn cancel_knock(auth: State<'_, AppState>, room_id: String) -> CmdResult<()> {
     let client = current_client(&auth).await?;
     let room_id = RoomId::parse(&room_id).map_err(err)?;
     let room = client.get_room(&room_id).ok_or("Unknown room")?;
-    room.leave().await.map_err(err)
+    cancel_knock_in(&room).await
 }
 
 #[cfg(test)]
