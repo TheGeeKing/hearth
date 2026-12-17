@@ -1645,7 +1645,7 @@ mod tests {
                 )
                 .sender(who)
                 .server_ts(ts)
-                .event_id(&EventId::parse(edit_id).unwrap())
+                .event_id(EventId::parse(edit_id).unwrap())
         };
         server
             .mock_room_relations()
