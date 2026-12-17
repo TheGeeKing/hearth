@@ -234,7 +234,6 @@ pub async fn update_room_permissions(
     room_id: String,
     change: Requirements,
 ) -> CmdResult<RoomPermissions> {
-    check(&change)?;
     let client = current_client(&auth).await?;
     let room = get_room(&client, &room_id)?;
     update_permissions_in(&room, change).await
@@ -538,5 +537,164 @@ mod tests {
             ..Default::default()
         };
         assert!(check(&low).is_err());
+    }
+
+    async fn all_sent(server: &MatrixMockServer) -> Vec<Value> {
+        let requests = server.server().received_requests().await.unwrap();
+        requests
+            .iter()
+            .filter(|r| r.method.as_str() == "PUT")
+            .map(|r| serde_json::from_slice(&r.body).unwrap())
+            .collect()
+    }
+
+    /// A room whose server answers the read of its permissions with `status`.
+    async fn room_where_server_says(server: &MatrixMockServer, status: u16) -> Room {
+        use wiremock::{
+            Mock, ResponseTemplate,
+            matchers::{method, path_regex},
+        };
+        let errcode = if status == 404 {
+            "M_NOT_FOUND"
+        } else {
+            "M_UNKNOWN"
+        };
+        let client = server.client_builder().build().await;
+        let me = client.user_id().unwrap().to_owned();
+        let id = room_id!("!r:hs.org");
+        let f = EventFactory::new().room(id).sender(&me);
+        let room = server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(id)
+                    .add_state_event(f.create(&me, RoomVersionId::V10))
+                    .add_state_event(f.power_levels()),
+            )
+            .await;
+        Mock::given(method("GET"))
+            .and(path_regex(r"/state/m\.room\.power_levels"))
+            .respond_with(
+                ResponseTemplate::new(status)
+                    .set_body_json(json!({ "errcode": errcode, "error": "no" })),
+            )
+            .mount(server.server())
+            .await;
+        server
+            .mock_room_send_state()
+            .ok(event_id!("$e"))
+            .never()
+            .mount()
+            .await;
+        room
+    }
+
+    /// Writing the levels from our own copy, or from nothing, could take
+    /// everybody's rank away: with no answer from the server, nothing is sent.
+    #[tokio::test]
+    async fn without_the_servers_levels_nothing_is_written() {
+        for status in [404, 500] {
+            let server = MatrixMockServer::new().await;
+            let room = room_where_server_says(&server, status).await;
+            let change = Requirements {
+                kick: Some(0),
+                ..Default::default()
+            };
+            assert!(
+                update_permissions_in(&room, change).await.is_err(),
+                "{status}"
+            );
+            assert!(all_sent(&server).await.is_empty(), "{status}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_change_keeps_what_the_app_does_not_know_about() {
+        let server = MatrixMockServer::new().await;
+        let before = |me: &UserId| {
+            json!({
+                "ban": 100, "kick": 50, "users": { me.as_str(): 100, "@a:x": 50 },
+                "events": { "m.room.encryption": 100, "m.room.name": 50 },
+                "notifications": { "room": 20 }, "org.example": { "keep": true },
+            })
+        };
+        let room = room_with(&server, RoomVersionId::V10, before).await;
+        let after = update_permissions_in(
+            &room,
+            Requirements {
+                kick: Some(0),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let mut expected = before(room.own_user_id());
+        expected["kick"] = json!(0);
+        assert_eq!(all_sent(&server).await, [expected]);
+        assert_eq!(after.requirements.kick, Some(0));
+        assert_eq!(after.requirements.ban, Some(100));
+    }
+
+    #[tokio::test]
+    async fn asking_for_what_is_already_there_sends_nothing() {
+        let server = MatrixMockServer::new().await;
+        let room = room_with(&server, RoomVersionId::V10, |me| {
+            json!({ "kick": 50, "users": { me.as_str(): 100 }, "events": { "m.room.topic": 50 } })
+        })
+        .await;
+        update_permissions_in(
+            &room,
+            Requirements {
+                kick: Some(50),
+                room_topic: Some(50),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        update_permissions_in(&room, Requirements::default())
+            .await
+            .unwrap();
+        assert!(all_sent(&server).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_rank_for_a_space_changes_only_its_own_event() {
+        let server = MatrixMockServer::new().await;
+        let before = |me: &UserId| {
+            json!({
+                "users": { me.as_str(): 100 },
+                "events": { "m.room.name": 50, "m.space.child": 100 },
+            })
+        };
+        let room = room_with(&server, RoomVersionId::V10, before).await;
+        update_permissions_in(
+            &room,
+            Requirements {
+                space_rooms: Some(50),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let mut expected = before(room.own_user_id());
+        expected["events"]["m.space.child"] = json!(50);
+        assert_eq!(all_sent(&server).await, [expected]);
+    }
+
+    #[tokio::test]
+    async fn a_rank_out_of_bounds_is_refused_before_anything_is_asked() {
+        let server = MatrixMockServer::new().await;
+        let room = room_with(
+            &server,
+            RoomVersionId::V10,
+            |me| json!({ "users": { me.as_str(): 100 } }),
+        )
+        .await;
+        let high = Requirements {
+            ban: Some(101),
+            ..Default::default()
+        };
+        assert!(update_permissions_in(&room, high).await.is_err());
+        assert!(all_sent(&server).await.is_empty());
     }
 }
