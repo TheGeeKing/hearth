@@ -40,6 +40,17 @@ test.describe("messages for the keyboard", () => {
     expect(await focusedText(app)).toBe("Sam answers");
   });
 
+  test("the stop follows new messages until one has been focused", async ({ app }) => {
+    await garden(app);
+    const stop = roomView(app).locator('article.message[tabindex="0"]');
+    await fake.arrive(app, "!general:x", message("$m1", ...MAYA, "Maya joins in"));
+    await expect(stop).toContainText("Maya joins in");
+    await message_(app, "Second of a group").focus();
+    await fake.arrive(app, "!general:x", message("$m2", ...MAYA, "And again"));
+    await expect(messages(app)).toHaveCount(6);
+    await expect(stop).toContainText("Second of a group");
+  });
+
   test("up and down move between messages, follow-ups included", async ({ app }) => {
     await garden(app);
     await message_(app, "Sam answers").focus();

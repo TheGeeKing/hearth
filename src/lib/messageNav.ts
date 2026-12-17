@@ -40,11 +40,14 @@ function selectionIn(message: HTMLElement): boolean {
  */
 export function messageNav(list: HTMLElement): () => void {
   let current: HTMLElement | null = null;
+  /** The keyboard or a click has been on a message: the stop stays there while it is listed. */
+  let chosen = false;
   const messages = () => [...list.querySelectorAll<HTMLElement>(MESSAGE)];
 
   function sync() {
     const all = messages();
-    if (!current || !list.contains(current)) current = all[all.length - 1] ?? null;
+    if (!current || !list.contains(current)) chosen = false;
+    if (!chosen) current = all[all.length - 1] ?? null;
     for (const message of all) {
       message.tabIndex = message === current ? 0 : -1;
       for (const inner of message.querySelectorAll<HTMLElement>(INNER)) {
@@ -56,7 +59,9 @@ export function messageNav(list: HTMLElement): () => void {
 
   const onFocusIn = (e: FocusEvent) => {
     const message = (e.target as Element | null)?.closest<HTMLElement>(MESSAGE);
-    if (!message || !list.contains(message) || message === current) return;
+    if (!message || !list.contains(message)) return;
+    chosen = true;
+    if (message === current) return;
     current = message;
     sync();
   };
