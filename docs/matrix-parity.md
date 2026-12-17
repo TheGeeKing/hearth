@@ -110,8 +110,7 @@ room setting", as do call and widget state events.
 
 ## Where Hearth still differs from Element
 
-Seen by walking the screens against the lists in the plan, and by reading the
-code above.
+Seen by walking the screens and by reading the code above.
 
 - **Missing altogether:** voice messages, an image gallery, a list of a room's
   threads, search by phrase, sender or date, widgets, video rooms, custom
