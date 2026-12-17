@@ -2,7 +2,7 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import type { RoomSummary } from "./lib/api";
 import { prefs, setPref } from "./lib/prefs";
 import { RoomAvatar } from "./Avatar";
-import { ChevronRightIcon, HashIcon } from "./icons";
+import { ChevronRightIcon, HashIcon, VideoIcon } from "./icons";
 import { roomName } from "./lib/people";
 import { roomsInSpaces, spaceTree, type SpaceNode } from "./lib/spaces";
 import { openRoomMenu } from "./RoomMenu";
@@ -288,8 +288,10 @@ function Section(props: Props & { id: string; section: ListSection; shown: RoomS
               <Show
                 when={usesAvatar()}
                 fallback={
-                  <span class="channel-icon">
-                    <HashIcon size={20} />
+                  <span class="channel-icon" {...(room.is_video_room ? { role: "img", "aria-label": "Video room" } : {})}>
+                    <Show when={room.is_video_room} fallback={<HashIcon size={20} />}>
+                      <VideoIcon size={20} />
+                    </Show>
                   </span>
                 }
               >

@@ -9,6 +9,8 @@ import "../styles/room-settings.css";
 /** A room, in a space if one is picked. `space` is where it starts. */
 export function NewRoomDialog(props: {
   space?: RoomSummary;
+  /** Make a video room. */
+  video?: boolean;
   rooms: readonly RoomSummary[];
   onClose: () => void;
   onOpened: (roomId: string) => void;
@@ -75,6 +77,7 @@ export function NewRoomDialog(props: {
           address: access() === "public" ? address().trim() || null : null,
           ask_to_join: access() !== "public" && askToJoin(),
         },
+        ...(props.video ? { video: true } : {}),
       }),
     );
     if (!created) return;
@@ -84,7 +87,7 @@ export function NewRoomDialog(props: {
   }
 
   return (
-    <Modal title="New room" onClose={props.onClose}>
+    <Modal title={props.video ? "New video room" : "New room"} onClose={props.onClose}>
       <form
         class="stack"
         onSubmit={(e) => {
@@ -100,6 +103,9 @@ export function NewRoomDialog(props: {
           autofocus
           disabled={busy()}
         />
+        <Show when={props.video}>
+          <p class="muted small">People join its call from the room. Its messages are the call's chat.</p>
+        </Show>
         <input
           aria-label="Topic"
           value={topic()}
@@ -168,7 +174,7 @@ export function NewRoomDialog(props: {
             Cancel
           </button>
           <button type="submit" disabled={busy() || !name().trim()}>
-            {busy() ? "Creating…" : "Create room"}
+            {busy() ? "Creating…" : props.video ? "Create video room" : "Create room"}
           </button>
         </div>
       </form>

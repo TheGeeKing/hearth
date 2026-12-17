@@ -50,6 +50,7 @@ import {
   UnreadIcon,
   UserIcon,
   UserPlusIcon,
+  VideoIcon,
 } from "./icons";
 
 type Config = {
@@ -358,6 +359,11 @@ function spaceMenu(space: RoomSummary, { info }: RoomMenuContext): MenuItem[] {
           label: "New room",
           icon: () => <HashIcon size={18} />,
           onClick: () => openDialog({ kind: "new-room", roomId: id }),
+        },
+        {
+          label: "New video room",
+          icon: () => <VideoIcon size={18} />,
+          onClick: () => openDialog({ kind: "new-room", roomId: id, video: true }),
         },
         {
           label: "New space",

@@ -15,6 +15,8 @@ export type RoomDialog =
     }
   | {
       kind: "new-room" | "new-space";
+      /** For "new-room": a video room. */
+      video?: boolean;
       /** The space to start in: the new room or space is listed in it. */
       roomId?: string;
     };

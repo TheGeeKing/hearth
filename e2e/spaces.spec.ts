@@ -181,6 +181,16 @@ test.describe("creating", () => {
     ]);
   });
 
+  test("a video room is asked for as one", async ({ app }) => {
+    await openApp(app);
+    await app.getByRole("button", { name: "Create a room or a space" }).click();
+    await app.getByRole("menuitem", { name: "New video room" }).click();
+    const dialog = app.getByRole("dialog");
+    await dialog.getByLabel("Room name").fill("Hangout");
+    await dialog.getByRole("button", { name: "Create video room" }).click();
+    expect(await fake.calls(app, "create_room")).toEqual([expect.objectContaining({ name: "Hangout", video: true })]);
+  });
+
   test("a space asks for rooms, then opens its home", async ({ app }) => {
     await openApp(app);
     await app.getByRole("button", { name: "Create a room or a space" }).click();

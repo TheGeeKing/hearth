@@ -729,6 +729,7 @@ pub async fn create_room(
     public: bool,
     encrypted: bool,
     placement: Option<crate::spaces::Placement>,
+    video: Option<bool>,
 ) -> CmdResult<crate::spaces::CreatedRoom> {
     let client = current_client(&auth).await?;
     crate::spaces::create_in(
@@ -739,6 +740,7 @@ pub async fn create_room(
             public,
             encrypted,
             placement: placement.unwrap_or_default(),
+            video: video.unwrap_or(false),
         },
     )
     .await

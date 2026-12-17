@@ -604,6 +604,36 @@ fn room_request(
     Ok(request)
 }
 
+/// Element's power levels for events, which an override of `events` replaces
+/// whole.
+const DEFAULT_EVENT_LEVELS: [(&str, i64); 8] = [
+    ("m.room.avatar", 50),
+    ("m.room.canonical_alias", 50),
+    ("m.room.encryption", 100),
+    ("m.room.history_visibility", 100),
+    ("m.room.name", 50),
+    ("m.room.power_levels", 100),
+    ("m.room.server_acl", 100),
+    ("m.room.tombstone", 100),
+];
+
+/// Make the request a video room as Element makes them: the MSC3417 type,
+/// everyone may join the call (send their call membership), only admins change
+/// widgets.
+fn make_video_room(request: &mut create_room::v3::Request) -> CmdResult<()> {
+    let mut creation = CreationContent::new();
+    creation.room_type = Some(RoomType::Call);
+    request.creation_content = Some(Raw::new(&creation).map_err(err)?);
+    let mut events: serde_json::Map<String, serde_json::Value> = DEFAULT_EVENT_LEVELS
+        .iter()
+        .map(|(kind, level)| ((*kind).to_owned(), json!(level)))
+        .collect();
+    events.insert("org.matrix.msc3401.call.member".into(), json!(0));
+    events.insert("im.vector.modular.widgets".into(), json!(100));
+    request.power_level_content_override = Some(raw(&json!({ "events": events }))?);
+    Ok(())
+}
+
 /// Where a new room goes and who may join it. Missing fields keep what a room
 /// was before spaces: not public means for invited people, and in no space.
 #[derive(Deserialize, Default, Debug)]
@@ -625,6 +655,8 @@ pub struct NewRoom {
     pub public: bool,
     pub encrypted: bool,
     pub placement: Placement,
+    /// A video room: see [`make_video_room`].
+    pub video: bool,
 }
 
 /// List a room we just created in its space. The room's own state may not have
@@ -673,7 +705,7 @@ pub async fn create_in(client: &Client, new: NewRoom) -> CmdResult<CreatedRoom> 
         Some(id) => Some(space_to_change(client, id).await?),
         None => None,
     };
-    let request = room_request(
+    let mut request = room_request(
         &new.name,
         new.topic,
         who,
@@ -682,6 +714,9 @@ pub async fn create_in(client: &Client, new: NewRoom) -> CmdResult<CreatedRoom> 
         ask_to_join,
         new.encrypted,
     )?;
+    if new.video {
+        make_video_room(&mut request)?;
+    }
     let room = client
         .create_room(request)
         .await
@@ -1149,7 +1184,44 @@ mod tests {
             public: false,
             encrypted: false,
             placement,
+            video: false,
         }
+    }
+
+    #[tokio::test]
+    async fn a_video_room_has_the_call_type_and_everyone_may_join_its_call() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        server.mock_create_room().ok().mount().await;
+        server.mock_room_state_encryption().plain().mount().await;
+        create_in(
+            &client,
+            NewRoom {
+                video: true,
+                ..new_room(|_| {})
+            },
+        )
+        .await
+        .unwrap();
+        let body = created_body(&server).await;
+        assert_eq!(body["creation_content"]["type"], "org.matrix.msc3417.call");
+        let events = &body["power_level_content_override"]["events"];
+        assert_eq!(events["org.matrix.msc3401.call.member"], 0);
+        assert_eq!(events["im.vector.modular.widgets"], 100);
+        assert_eq!(events["m.room.power_levels"], 100);
+        assert_eq!(events["m.room.name"], 50);
+    }
+
+    #[tokio::test]
+    async fn an_ordinary_room_keeps_the_servers_type_and_power_levels() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        server.mock_create_room().ok().mount().await;
+        server.mock_room_state_encryption().plain().mount().await;
+        create_in(&client, new_room(|_| {})).await.unwrap();
+        let body = created_body(&server).await;
+        assert!(body["creation_content"]["type"].is_null());
+        assert!(body["power_level_content_override"].is_null());
     }
 
     #[tokio::test]

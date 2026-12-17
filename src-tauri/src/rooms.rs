@@ -152,6 +152,9 @@ pub struct RoomSummary {
     is_knocked: bool,
     /// Spaces aren't chat rooms: the room list hides them.
     is_space: bool,
+    /// A video room (Element Call, MSC3417 `org.matrix.msc3417.call`): its call
+    /// is always open.
+    is_video_room: bool,
     /// Messages are end-to-end encrypted. Unknown counts as encrypted: the
     /// frontend uses this to avoid leaking what the room says.
     encrypted: bool,
@@ -201,6 +204,7 @@ impl RoomSummary {
             is_invite: room.state() == RoomState::Invited,
             is_knocked: room.state() == RoomState::Knocked,
             is_space: room.is_space(),
+            is_video_room: room.is_call(),
             encrypted,
             encryption_known,
             topic: room.topic().filter(|topic| !topic.trim().is_empty()),

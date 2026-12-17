@@ -15,7 +15,7 @@ import {
 } from "./lib/api";
 import { RoomAvatar } from "./Avatar";
 import { openContextMenuAt, type MenuItem } from "./ContextMenu";
-import { GearIcon, HashIcon, LayersIcon, PlusIcon, UserPlusIcon } from "./icons";
+import { GearIcon, HashIcon, LayersIcon, PlusIcon, UserPlusIcon, VideoIcon } from "./icons";
 import { openDialog } from "./lib/dialogs";
 import { hrefOf, splitLinks } from "./lib/links";
 import { roomName } from "./lib/people";
@@ -151,6 +151,7 @@ export default function SpaceHome(props: {
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const items: MenuItem[] = [
       { label: "New room", icon: () => <HashIcon size={18} />, onClick: () => openDialog({ kind: "new-room", roomId: spaceId }) },
+      { label: "New video room", icon: () => <VideoIcon size={18} />, onClick: () => openDialog({ kind: "new-room", roomId: spaceId, video: true }) },
       { label: "New space", icon: () => <LayersIcon size={18} />, onClick: () => openDialog({ kind: "new-space", roomId: spaceId }) },
       { label: "Existing rooms", icon: () => <PlusIcon size={18} />, onClick: () => openDialog({ kind: "add-rooms", roomId: spaceId }) },
     ];

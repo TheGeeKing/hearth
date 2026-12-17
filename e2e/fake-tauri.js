@@ -12,7 +12,7 @@
     "@sam:matrix.org": "Sam", "@priya:matrix.org": "Priya",
   };
   const room = (o) => ({
-    room_id: "", name: "", is_empty: false, is_dm: false, dm_user: null, former_user: null, is_invite: false, is_knocked: false, is_space: false,
+    room_id: "", name: "", is_empty: false, is_dm: false, dm_user: null, former_user: null, is_invite: false, is_knocked: false, is_space: false, is_video_room: false,
     encrypted: false, encryption_known: true, topic: null, member_count: 2, unread_messages: 0, unread_notifications: 0, unread_mentions: 0, marked_unread: false,
     favourite: false, low_priority: false, last_activity: NOW, avatar: null, children: [], aliases: [], ...o,
   });
@@ -300,6 +300,8 @@
     invite_users: ({ userIds }) => userIds.map((user_id) => ({ user_id, error: null })),
     start_dm: () => "!dm-maya:x",
     create_room: () => ({ room_id: "!lonely:x", warning: null }),
+    start_call: () => ({ url: "about:blank", origin: "null" }),
+    stop_call: () => null,
     // --- End of the people picker ---
     key_backup_status: () => ({ recovery: "enabled", backup_active: true, backup_on_server: true, busy: false }),
     search_public_rooms: () => ({ rooms: [], next_batch: null }),

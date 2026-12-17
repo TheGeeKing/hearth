@@ -107,7 +107,7 @@ describe("the entries of each kind of row", () => {
       "# Garden Club · Space home · | · Mark all as read · | · Invite people · Copy space link · | · Add · | · Mute · | · Space settings · | · Leave space",
     );
     const add = await open(entry(garden, "Add", editor));
-    expect(read(add)).toBe("New room · New space · Existing rooms");
+    expect(read(add)).toBe("New room · New video room · New space · Existing rooms");
     // Without knowing yet what we may do, nothing is offered that we might not be allowed.
     expect(menuOf(garden, {})).not.toContain("Add");
     expect(menuOf(attic, { info: info({ can_edit_space: false }) })).not.toContain("Add");

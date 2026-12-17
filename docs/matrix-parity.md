@@ -106,14 +106,14 @@ room setting", as do call and widget state events.
 | --- | --- | --- |
 | Voice and video calls | Partial | Element Call (MatrixRTC) shipped with the app and shown in a frame, started or joined from the room header (`calls.rs`, `CallFrame.tsx`). It needs WebRTC in the system's web view; some Linux builds lack it and say so. Not checked against a real server by this review. |
 | Widgets and integrations | No | The widget driver is used only for the call. |
-| Video rooms | No | |
+| Video rooms | Partial | Created from the + of the rail and of spaces as Element makes them (`org.matrix.msc3417.call`, everyone may join the call), shown with a camera, joined from a bar in the room (`spaces.rs` `make_video_room`, `RoomList.tsx`, `Timeline.tsx`). The call does not open on its own. Element's older Jitsi video rooms (`io.element.video`) show as plain rooms. |
 
 ## Where Hearth still differs from Element
 
 Seen by walking the screens and by reading the code above.
 
 - **Missing altogether:** voice messages, an image gallery, a list of a room's
-  threads, search by phrase, sender or date, widgets, video rooms, custom
+  threads, search by phrase, sender or date, widgets, custom
   themes, other languages, setting your own presence, deactivating the account,
   inviting by email.
 - **Thinner than Element:** the edit history of a message cannot be seen; polls

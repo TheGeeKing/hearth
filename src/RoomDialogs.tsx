@@ -47,6 +47,7 @@ export default function RoomDialogs(props: {
           <Match when={dialog.kind === "new-room"}>
             <NewRoomDialog
               space={room()}
+              video={dialog.kind === "new-room" && dialog.video}
               rooms={props.rooms}
               onClose={closeDialog}
               onOpened={(id) => {

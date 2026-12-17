@@ -81,7 +81,14 @@ export default function RoomHeader(props: {
   return (
     <header class="timeline-header">
       <span class="header-icon">
-        <Show when={props.room.is_dm} fallback={<HashIcon size={22} />}>
+        <Show
+          when={props.room.is_dm}
+          fallback={
+            <Show when={props.room.is_video_room} fallback={<HashIcon size={22} />}>
+              <VideoIcon size={22} />
+            </Show>
+          }
+        >
           <AtIcon size={22} />
         </Show>
       </span>
@@ -128,9 +135,9 @@ export default function RoomHeader(props: {
       <div class="header-actions">
         <button
           class={["icon-button", { active: callRoomId() === roomId() }]}
-          title={callProblem() || "Start or join a call"}
+          title={callProblem() || (props.room.is_video_room ? "Join the call" : "Start or join a call")}
           onClick={async () => {
-            await openCall(roomId());
+            await openCall(roomId(), props.room.is_video_room);
             if (callProblem()) props.onError(callProblem());
           }}
         >

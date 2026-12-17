@@ -58,6 +58,7 @@ export function roomSummary(over: Partial<RoomSummary> = {}): RoomSummary {
     is_invite: false,
     is_knocked: false,
     is_space: false,
+    is_video_room: false,
     encrypted: false,
     encryption_known: true,
     topic: null,

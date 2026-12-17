@@ -98,6 +98,7 @@ export function plainRoom(
     former_user: null,
     is_invite: false,
     is_knocked: false,
+    is_video_room: false,
     encrypted: false,
     encryption_known: false,
     topic: null,

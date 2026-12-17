@@ -23,6 +23,7 @@ import {
   HashIcon,
   LayersIcon,
   LogOutIcon,
+  VideoIcon,
   MessageIcon,
   PlusIcon,
   SortIcon,
@@ -220,6 +221,11 @@ export default function Chat(props: {
       rect.top,
       [
         { label: "New room", icon: () => <HashIcon size={18} />, onClick: newRoom },
+        {
+          label: "New video room",
+          icon: () => <VideoIcon size={18} />,
+          onClick: () => openDialog({ kind: "new-room", roomId: currentSpace()?.room_id, video: true }),
+        },
         {
           label: "New space",
           icon: () => <LayersIcon size={18} />,

@@ -66,6 +66,8 @@ export type RoomSummary = {
   /** We asked to join and nobody has answered yet. */
   is_knocked: boolean;
   is_space: boolean;
+  /** A video room (Element Call): its call is always open. */
+  is_video_room: boolean;
   /** End-to-end encrypted (or not known yet: treated as encrypted). */
   encrypted: boolean;
   /** `encrypted` is certain. A lock may only show when both are true. */
@@ -745,6 +747,8 @@ export const createRoom = (opts: {
   encrypted: boolean;
   /** Without it: public decides, and the room is in no space. */
   placement?: { space_id: string | null; access: NewRoomAccess; address: string | null; ask_to_join: boolean };
+  /** A video room, as Element makes them. */
+  video?: boolean;
 }) => invoke<CreatedRoom>("create_room", opts);
 
 // --- Room menu (src-tauri/src/room_menu.rs) ---

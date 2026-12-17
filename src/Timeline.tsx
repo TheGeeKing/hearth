@@ -45,6 +45,7 @@ import { ArrowDownIcon } from "./icons";
 import MembersPanel from "./MembersPanel";
 import RoomHeader from "./RoomHeader";
 import RoomStart from "./RoomStart";
+import { callProblem, callRoomId, openCall } from "./CallFrame";
 import PinnedPanel from "./PinnedPanel";
 import SearchPanel from "./SearchPanel";
 import { jumpsAsked, takeJump } from "./lib/jump";
@@ -901,6 +902,22 @@ export default function Timeline(props: {
         onRoomSettings={props.onRoomSettings}
         onError={setError}
       />
+
+      <Show when={props.room.is_video_room && callRoomId() !== props.room.room_id}>
+        <div class="banner" role="status">
+          <span>This is a video room. Its call is always open.</span>
+          <span class="banner-actions">
+            <button
+              onClick={async () => {
+                await openCall(props.room.room_id, true);
+                if (callProblem()) setError(callProblem());
+              }}
+            >
+              Join the call
+            </button>
+          </span>
+        </div>
+      </Show>
 
       <Show when={previewsHeldBack()}>
         <div class="banner" role="status">

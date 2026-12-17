@@ -61,6 +61,15 @@ describe("a new room", () => {
     expect(onOpened).toHaveBeenCalledWith("!new:x");
   });
 
+  it("makes a video room when asked to", async () => {
+    mount(() => <NewRoomDialog space={garden} rooms={all} video onClose={() => {}} onOpened={() => {}} />);
+    await settle();
+    expect(dialog().textContent).toContain("New video room");
+    await type($(dialog(), "input[aria-label='Room name']"), "Hangout");
+    await click(button(dialog(), "Create video room"));
+    expect(callsTo("create_room")[0]).toMatchObject({ name: "Hangout", video: true });
+  });
+
   it("sends invite-only with the right to ask, and a public room with its address and no encryption", async () => {
     mount(() => <NewRoomDialog rooms={all} onClose={() => {}} onOpened={() => {}} />);
     await settle();
