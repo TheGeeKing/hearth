@@ -212,7 +212,14 @@ pub fn update_keep_alive(app: &AppHandle) {
     #[cfg(target_os = "android")]
     {
         let wanted = settings::load(app).close_to_tray
-            && session::load_index().is_ok_and(|index| !index.accounts.is_empty());
+            // The saved session too: the index can be out of date when it could
+            // not be written at sign-out, the session is gone either way.
+            && session::load_index().is_ok_and(|index| {
+                index
+                    .accounts
+                    .iter()
+                    .any(|a| matches!(session::load(&a.id), Ok(Some(_))))
+            });
         let result = if wanted {
             crate::android_bridge::start_sync_service()
         } else {
