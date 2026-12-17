@@ -1822,6 +1822,19 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
     color: var(--text);
   }
   .header-actions.more-open > .icon-button::after { content: attr(title); font-size: 1rem; font-weight: 500; }
+  /* The same grab handle and slide as the other sheets. */
+  .header-actions.more-open { padding-top: 8px; animation: sheet-up 0.22s cubic-bezier(0.22, 0.8, 0.24, 1); }
+  .header-actions.more-open::before {
+    content: "";
+    align-self: center;
+    width: 36px;
+    height: 4px;
+    margin-bottom: 8px;
+    border-radius: 2px;
+    background: var(--text-muted);
+    opacity: 0.45;
+  }
+  .more-backdrop { animation: sheet-fade 0.18s ease-out; }
 
   /* Menus (long press, sort, account): a sheet along the bottom, thumb-sized rows. */
   .sheet-backdrop {
