@@ -1,10 +1,10 @@
 // Small shared UI building blocks.
-import { createSignal, Errored, Loading, onCleanup, onSettled, Show } from "solid-js";
+import { createSignal, Errored, Loading, onCleanup, onSettled } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { closeOnBack } from "./lib/backClose";
+import { closeOnBack, STAY } from "./lib/backClose";
 
 /** Mount inside something that opens over the screen: the phone's back button closes it. */
-export function BackCloses(props: { onClose: () => void }) {
+export function BackCloses(props: { onClose: () => unknown }) {
   onSettled(() => closeOnBack(() => props.onClose()));
   return null;
 }
@@ -108,7 +108,8 @@ export function Dialog(props: { label: string; class?: string; onClose?: () => v
   });
   return (
     <div class="modal-backdrop" onPointerDown={outside.onPointerDown} onClick={outside.onClick}>
-      <Show when={props.onClose}>{(close) => <BackCloses onClose={close()} />}</Show>
+      {/* A window that can't be closed still takes Back, so nothing under it closes. */}
+      <BackCloses onClose={() => (props.onClose ? props.onClose() : STAY)} />
       <div class={["modal", props.class]} role="dialog" aria-modal="true" aria-label={props.label} tabindex={-1} ref={dialog}>
         {props.children}
       </div>

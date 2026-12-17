@@ -37,7 +37,7 @@ import { prefs, setPref } from "./lib/prefs";
 import { FloatingEmojiPicker } from "./Pickers";
 import { rememberEmoji } from "./lib/emoji";
 import { hasKnownName, openProfile, rememberNames, roomName } from "./lib/people";
-import { useAction, useEscape } from "./ui";
+import { BackCloses, useAction, useEscape } from "./ui";
 import { isAndroid } from "./lib/platform";
 import { ArrowDownIcon, ArrowLeftIcon, MoreVerticalIcon, AtIcon, GearIcon, HashIcon, LogOutIcon, PinIcon, SearchIcon, UsersIcon, UserPlusIcon, VideoIcon } from "./icons";
 import { callProblem, callRoomId, openCall } from "./CallFrame";
@@ -791,6 +791,7 @@ export default function Timeline(props: {
         </Show>
         <Show when={moreOpen()}>
           <div class="more-backdrop" onClick={() => setMoreOpen(false)} />
+          <BackCloses onClose={() => setMoreOpen(false)} />
         </Show>
         <div class={["header-actions", { "more-open": moreOpen() }]} onClick={() => setMoreOpen(false)}>
           <button
@@ -1023,10 +1024,16 @@ export default function Timeline(props: {
         )}
       </Show>
       <Show when={viewing()}>
-        {(media) => <ImageViewer media={media()} onClose={() => setViewing(null)} />}
+        {(media) => (
+          <>
+            <BackCloses onClose={() => setViewing(null)} />
+            <ImageViewer media={media()} onClose={() => setViewing(null)} />
+          </>
+        )}
       </Show>
     </section>
     <Show when={showSearch()}>
+      <BackCloses onClose={() => setShowSearch(false)} />
       <SearchPanel
         roomId={roomId}
         roomName={name()}
@@ -1035,6 +1042,7 @@ export default function Timeline(props: {
       />
     </Show>
     <Show when={showMembers()}>
+      <BackCloses onClose={() => setShowMembers(false)} />
       <MembersPanel
         roomId={roomId}
         onOpenProfile={(userId, anchor) => openProfile(userId, anchor, roomId)}
@@ -1042,6 +1050,7 @@ export default function Timeline(props: {
       />
     </Show>
     <Show when={showPins()}>
+      <BackCloses onClose={() => setShowPins(false)} />
       <PinnedPanel
         roomId={roomId}
         pinned={pinned()}
@@ -1053,6 +1062,8 @@ export default function Timeline(props: {
     </Show>
     <Show when={threadId()} keyed>
       {(id) => (
+        <>
+        <BackCloses onClose={() => setThreadId(null)} />
         <Thread
           roomId={roomId}
           threadId={id}
@@ -1061,6 +1072,7 @@ export default function Timeline(props: {
           onOpenSettings={props.onOpenSettings}
           onOpenStore={props.onOpenStore}
         />
+        </>
       )}
     </Show>
     </div>

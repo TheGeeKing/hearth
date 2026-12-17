@@ -1,5 +1,6 @@
 import { createEffect, createSignal, flush, For, onCleanup, onSettled, Show, untrack } from "solid-js";
 import { isMobile } from "./lib/platform";
+import { BackCloses } from "./ui";
 import {
   editMessage,
   listRoomMembers,
@@ -544,6 +545,9 @@ export default function Composer(props: {
             e.currentTarget.value = "";
           }}
         />
+        <Show when={attachOpen()}>
+          <BackCloses onClose={() => setAttachOpen(false)} />
+        </Show>
         <div class={["attach-group", { open: attachOpen() }]}>
           <button
             type="button"

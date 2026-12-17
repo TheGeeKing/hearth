@@ -6,26 +6,38 @@
 
 import { isNarrow } from "./platform";
 
-type Layer = { close: () => void; popped: boolean };
+/** Returned by `close` for a layer that must stay: Back then does nothing. */
+export const STAY = Symbol("stay");
+
+type Layer = { close: () => unknown; popped: boolean };
 
 const layers: Layer[] = [];
 /** Steps we are taking back ourselves: their popstate is not a back press. */
 let ownPops = 0;
 /** Steps to take back at the end of this task (several layers can close at once). */
 let pending = 0;
+/** The step we rewind from held an open room: the one we land on has to say so too. */
+let keepRoom = false;
 
 function onPop(e: PopStateEvent) {
   if (ownPops > 0) {
     ownPops--;
     e.stopImmediatePropagation();
+    if (keepRoom) history.replaceState({ ...history.state, room: true }, "");
+    keepRoom = false;
     return;
   }
   const top = layers.pop();
   if (!top) return;
-  top.popped = true;
   // Only the layer closes: the room under it stays open.
   e.stopImmediatePropagation();
-  top.close();
+  if (top.close() === STAY) {
+    // Take the step again, so the next press does not reach what is under it.
+    history.pushState({ ...history.state, layer: layers.length + 1 }, "");
+    layers.push(top);
+    return;
+  }
+  top.popped = true;
 }
 
 let listening = false;
@@ -34,7 +46,7 @@ let listening = false;
  * Let the back button close a layer that just opened. Returns the function to
  * call when the layer closes (by any means). Does nothing on a wide screen.
  */
-export function closeOnBack(close: () => void): () => void {
+export function closeOnBack(close: () => unknown): () => void {
   if (typeof window === "undefined" || !isNarrow()) return () => {};
   if (!listening) {
     // Capture: before the room list's own popstate handler.
@@ -55,6 +67,8 @@ export function closeOnBack(close: () => void): () => void {
         const steps = pending;
         pending = 0;
         ownPops++;
+        // A room may have been opened as the layer closed.
+        keepRoom = !!history.state?.room;
         history.go(-steps);
       });
     }

@@ -360,6 +360,24 @@ test.describe("the phone's back button", () => {
       "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36",
   });
 
+  test("back closes the More sheet and then the member list, not the room", async ({ app }) => {
+    await openGeneral(app);
+    await app.getByRole("button", { name: "More" }).click();
+    await expect(app.locator(".header-actions.more-open")).toBeVisible();
+    await app.goBack();
+    await expect(app.locator(".header-actions.more-open")).toHaveCount(0);
+    await expect(app.getByText("I'll bring the mint.")).toBeVisible();
+
+    await app.getByRole("button", { name: "More" }).click();
+    await app.locator(".header-actions").getByRole("button", { name: "Member list" }).click();
+    await expect(app.locator('.thread-panel[aria-label="Members"]')).toBeVisible();
+    await app.goBack();
+    await expect(app.locator('.thread-panel[aria-label="Members"]')).toHaveCount(0);
+    await expect(app.getByText("I'll bring the mint.")).toBeVisible();
+    await app.goBack();
+    await expect(app.locator(".main")).toBeHidden();
+  });
+
   test("closes a sheet over a room, then leaves the room", async ({ app }) => {
     await openGeneral(app);
     await app.locator(".message", { hasText: "bring the mint" }).dispatchEvent("contextmenu", { clientX: 200, clientY: 630 });
