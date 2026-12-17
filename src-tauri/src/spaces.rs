@@ -384,7 +384,13 @@ pub async fn remove_space_child(
     let client = current_client(&auth).await?;
     let space = get_room(&client, &space_id)?;
     let room_id = RoomId::parse(&room_id).map_err(err)?;
-    if !lists(&space, &room_id).await {
+    remove_child_in(&client, &space, room_id).await
+}
+
+/// Empty the space's `m.space.child` for this room, and nothing else (the room
+/// is not left). Nothing is sent for a room the space doesn't list.
+async fn remove_child_in(client: &Client, space: &Room, room_id: OwnedRoomId) -> CmdResult<()> {
+    if !lists(space, &room_id).await {
         return Ok(());
     }
     let service = SpaceService::new(client.clone()).await;
@@ -859,6 +865,12 @@ pub async fn leave_space(
 ) -> CmdResult<Vec<LeaveFailure>> {
     let client = current_client(&auth).await?;
     let space_id = RoomId::parse(&space_id).map_err(err)?;
+    leave_chosen(&client, &space_id, &room_id_list(room_ids)?).await
+}
+
+/// The rooms asked for, each once. One that is not a room ID fails the lot,
+/// before anything is left.
+fn room_id_list(room_ids: Vec<String>) -> CmdResult<Vec<OwnedRoomId>> {
     let mut ids: Vec<OwnedRoomId> = Vec::new();
     for id in room_ids {
         let id = RoomId::parse(&id).map_err(err)?;
@@ -866,7 +878,7 @@ pub async fn leave_space(
             ids.push(id);
         }
     }
-    leave_chosen(&client, &space_id, &ids).await
+    Ok(ids)
 }
 
 #[cfg(test)]
