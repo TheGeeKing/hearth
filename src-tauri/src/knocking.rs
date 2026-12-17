@@ -189,9 +189,17 @@ pub async fn answer_knock(
     answer_knock_in(&room, user, accept, ban).await
 }
 
-/// Withdraw a request we made (or leave a room we are knocking on).
+/// Withdraw a request we made. Leaving is only for a room we are still
+/// knocking on: the server is asked, so this never leaves a room we were let
+/// into, nor turns down an invitation.
 async fn cancel_knock_in(room: &Room) -> CmdResult<()> {
-    room.leave().await.map_err(err)
+    match server_membership(room, room.own_user_id())
+        .await?
+        .as_deref()
+    {
+        Some("knock") => room.leave().await.map_err(err),
+        _ => Err("You aren't asking to join this room any more".into()),
+    }
 }
 
 #[tauri::command]
@@ -291,7 +299,7 @@ mod tests {
         },
         test_utils::mocks::MatrixMockServer,
     };
-    use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
+    use matrix_sdk_test::{JoinedRoomBuilder, KnockedRoomBuilder, event_factory::EventFactory};
 
     const SAM: &str = "@sam:hs.org";
 
@@ -432,5 +440,51 @@ mod tests {
             "This person isn't asking to join any more"
         );
         answer_knock_in(&room, sam, false, true).await.unwrap();
+    }
+
+    /// A room we asked to join; the server says what our membership is now.
+    async fn knocked_room(server: &MatrixMockServer, client: &Client, ours: &str) -> Room {
+        let me = client.user_id().unwrap().to_owned();
+        let room = server
+            .sync_room(client, KnockedRoomBuilder::new(room_id!("!r:hs.org")))
+            .await;
+        server
+            .mock_get_room_state_event(&StateEventType::RoomMember, me.as_str())
+            .ok_json(serde_json::json!({ "membership": ours }))
+            .mount()
+            .await;
+        room
+    }
+
+    #[tokio::test]
+    async fn a_request_is_withdrawn_only_while_it_stands() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let room = knocked_room(&server, &client, "knock").await;
+        server
+            .mock_room_leave()
+            .ok(room_id!("!r:hs.org"))
+            .mock_once()
+            .mount()
+            .await;
+        cancel_knock_in(&room).await.unwrap();
+
+        // Let in or invited meanwhile: leaving would undo that.
+        for ours in ["join", "invite"] {
+            let server = MatrixMockServer::new().await;
+            let client = server.client_builder().build().await;
+            let room = knocked_room(&server, &client, ours).await;
+            server
+                .mock_room_leave()
+                .ok(room_id!("!r:hs.org"))
+                .never()
+                .mount()
+                .await;
+            assert_eq!(
+                cancel_knock_in(&room).await.unwrap_err(),
+                "You aren't asking to join this room any more",
+                "{ours}"
+            );
+        }
     }
 }
