@@ -95,4 +95,29 @@ test.describe("what the next account does not inherit", () => {
     await expect(options.first()).toBeVisible();
     await expect(options.first()).not.toContainText(/general|photos/);
   });
+
+  test("a private alias of the first account does not name the person in the next", async ({ app }) => {
+    await app.getByRole("button", { name: "Direct messages", exact: true }).click();
+    await app.locator(".room-item", { hasText: "Maya" }).first().click({ button: "right" });
+    await app.getByRole("menuitem", { name: "Edit alias", exact: true }).click();
+    await app.keyboard.type("Big Sister");
+    await app.keyboard.press("Enter");
+    await expect(app.locator(".room-item", { hasText: "Big Sister" })).toBeVisible();
+    // The second account has no alias of its own.
+    await fake.answer(app, "get_user_notes", {});
+    await switchAccount(app);
+    await app.getByRole("button", { name: "Direct messages", exact: true }).click();
+    await expect(app.locator(".room-item", { hasText: "Maya" })).toBeVisible();
+    await expect(app.getByText("Big Sister")).toHaveCount(0);
+  });
+
+  test("an unsent message of the first account is not in the next one's composer", async ({ app }) => {
+    await openRoom(app, "Garden Club", "general");
+    const box = app.getByRole("textbox", { name: "Message" });
+    await box.fill("for the first account only");
+    await switchAccount(app);
+    await openRoom(app, "Garden Club", "general");
+    await expect(app.getByRole("heading", { name: "general", exact: true }).first()).toBeVisible();
+    await expect(box).toHaveValue("");
+  });
 });
