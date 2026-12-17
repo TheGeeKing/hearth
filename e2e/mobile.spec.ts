@@ -193,7 +193,7 @@ test.describe("phone layout", () => {
     await expect(app.locator(".sidebar-header h1")).toHaveText("Direct Messages");
   });
 
-  test("a quick swipe over the spaces scrolls instead of dragging", async ({ app }) => {
+  test("a quick swipe over the spaces does not reorder them", async ({ app }) => {
     await openWithSpaces(app);
     const [from, , last] = await spaceCentres(app);
     await press(app, '[data-space-id="!garden:x"]', [from, [from[0] + 40, from[1]], [last[0] + 30, last[1]]], 0);
@@ -245,10 +245,10 @@ test.describe("phone layout", () => {
 
     // Reacting from the sheet.
     await longPress();
-    const reactions = await app.locator(".reaction").count();
+    const before = (await fake.calls(app, "toggle_reaction")).length;
     await sheet.locator(".context-menu-reactions button").first().click();
     await expect(sheet).toBeHidden();
-    await expect.poll(() => app.locator(".reaction").count()).toBeGreaterThanOrEqual(reactions);
+    await expect.poll(async () => (await fake.calls(app, "toggle_reaction")).length).toBe(before + 1);
   });
 
   test("the reaction picker is a sheet along the bottom and leaves the keyboard closed", async ({ app }) => {
