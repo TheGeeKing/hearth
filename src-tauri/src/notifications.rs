@@ -1027,4 +1027,164 @@ mod tests {
         assert_eq!(cut.chars().count(), MAX_BODY_CHARS + 1);
         assert!(cut.ends_with('…'));
     }
+
+    /// A joined room called "Garden" with Maya (who has a display name) and
+    /// spam in it, for an account that ignores the spammer.
+    async fn garden() -> (
+        matrix_sdk::test_utils::mocks::MatrixMockServer,
+        Client,
+        Room,
+    ) {
+        use matrix_sdk::test_utils::mocks::MatrixMockServer;
+        use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
+
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let me = client.user_id().unwrap().to_owned();
+        let id = matrix_sdk::ruma::room_id!("!garden:hs.org");
+        let f = EventFactory::new().room(id).sender(&me);
+        let room = server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(id)
+                    .add_state_event(f.member(&me))
+                    .add_state_event(
+                        f.member(UserId::parse(MAYA).unwrap())
+                            .sender(UserId::parse(MAYA).unwrap())
+                            .display_name("Maya Lopez"),
+                    )
+                    .add_state_event(f.room_name("Garden")),
+            )
+            .await;
+        server
+            .mock_sync()
+            .ok_and_run(&client, |sync| {
+                sync.add_custom_global_account_data(serde_json::json!({
+                    "type": "m.ignored_user_list",
+                    "content": { "ignored_users": { "@spam:hs.org": {} } },
+                }));
+            })
+            .await;
+        (server, client, room)
+    }
+
+    fn sync_notification(event: Value) -> Notification {
+        Notification {
+            actions: Vec::new(),
+            event: RawAnySyncOrStrippedTimelineEvent::Sync(serde_json::from_value(event).unwrap()),
+        }
+    }
+
+    fn invitation(sender: &str, for_whom: &str, membership: &str) -> Notification {
+        Notification {
+            actions: Vec::new(),
+            event: RawAnySyncOrStrippedTimelineEvent::Stripped(
+                serde_json::from_value(serde_json::json!({
+                    "type": "m.room.member",
+                    "state_key": for_whom,
+                    "sender": sender,
+                    "content": { "membership": membership },
+                }))
+                .unwrap(),
+            ),
+        }
+    }
+
+    fn text_message(sender: &str) -> Notification {
+        sync_notification(sync_event(
+            "m.room.message",
+            sender,
+            serde_json::json!({ "msgtype": "m.text", "body": "hello" }),
+        ))
+    }
+
+    #[tokio::test]
+    async fn a_message_is_announced_with_who_it_is_from_and_where() {
+        let (_server, client, room) = garden().await;
+        let me = client.user_id().unwrap().to_owned();
+        let none = |_: &UserId| None;
+        let muted = BTreeSet::new();
+
+        let (title, text) = describe(&none, &me, &text_message(MAYA), &room, &client, &muted)
+            .await
+            .unwrap();
+        assert_eq!(title, "Maya Lopez in Garden");
+        assert_eq!(text, Text::Content("hello".into()));
+
+        // Our own name for the person wins.
+        let alias = |user: &UserId| (user.as_str() == MAYA).then(|| "Mum".to_owned());
+        let (title, _) = describe(&alias, &me, &text_message(MAYA), &room, &client, &muted)
+            .await
+            .unwrap();
+        assert_eq!(title, "Mum in Garden");
+    }
+
+    #[tokio::test]
+    async fn nothing_is_announced_from_ourselves_muted_or_ignored_people() {
+        let (_server, client, room) = garden().await;
+        let me = client.user_id().unwrap().to_owned();
+        let none = |_: &UserId| None;
+        let describe_for = async |who: &str, muted: &[&str]| {
+            let muted = muted.iter().map(|m| m.to_string()).collect();
+            describe(&none, &me, &text_message(who), &room, &client, &muted).await
+        };
+        assert!(describe_for(MAYA, &[]).await.is_some());
+        assert!(describe_for(MAYA, &[MAYA]).await.is_none());
+        assert!(describe_for("@spam:hs.org", &[]).await.is_none());
+        assert!(describe_for(me.as_str(), &[]).await.is_none());
+    }
+
+    #[tokio::test]
+    async fn an_invitation_is_announced_only_when_it_is_for_us_and_from_someone_heard() {
+        let (_server, client, room) = garden().await;
+        let me = client.user_id().unwrap().to_owned();
+        let none = |_: &UserId| None;
+        let muted = BTreeSet::new();
+        let ask = async |note: Notification, alias: &(dyn Fn(&UserId) -> Option<String> + Sync)| {
+            describe(alias, &me, &note, &room, &client, &muted).await
+        };
+
+        let (title, text) = ask(invitation(MAYA, me.as_str(), "invite"), &none)
+            .await
+            .unwrap();
+        assert_eq!(title, "New invitation");
+        assert_eq!(
+            text,
+            Text::Notice("Maya Lopez invited you to Garden".into())
+        );
+
+        let alias = |_: &UserId| Some("Mum".to_owned());
+        let (_, text) = ask(invitation(MAYA, me.as_str(), "invite"), &alias)
+            .await
+            .unwrap();
+        assert_eq!(text, Text::Notice("Mum invited you to Garden".into()));
+
+        // For someone else, or not an invitation, or from someone we ignore.
+        assert!(
+            ask(invitation(MAYA, "@sam:hs.org", "invite"), &none)
+                .await
+                .is_none()
+        );
+        assert!(
+            ask(invitation(MAYA, me.as_str(), "join"), &none)
+                .await
+                .is_none()
+        );
+        assert!(
+            ask(invitation("@spam:hs.org", me.as_str(), "invite"), &none)
+                .await
+                .is_none()
+        );
+        let muted_maya: BTreeSet<String> = [MAYA.to_owned()].into();
+        let muted = describe(
+            &none,
+            &me,
+            &invitation(MAYA, me.as_str(), "invite"),
+            &room,
+            &client,
+            &muted_maya,
+        )
+        .await;
+        assert!(muted.is_none());
+    }
 }
