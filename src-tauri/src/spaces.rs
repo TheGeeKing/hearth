@@ -1546,4 +1546,174 @@ mod tests {
         assert!(leaves[2].contains("space"));
         assert!(leaves.iter().all(|p| !p.contains("outsider")));
     }
+
+    /// A space of ours (we are admin) listing `!kid:hs.org`, and maybe the kid.
+    async fn space_with_child(
+        server: &MatrixMockServer,
+        client: &Client,
+        child_joined: bool,
+    ) -> (Room, OwnedRoomId) {
+        let me = client.user_id().unwrap().to_owned();
+        let space = room_id!("!space:hs.org");
+        let kid = room_id!("!kid:hs.org");
+        let f = EventFactory::new().room(space).sender(&me);
+        let mut listed = SpaceChildEventContent::new(Vec::new());
+        listed.via = vec![OwnedServerName::try_from("hs.org").unwrap()];
+        let space = server
+            .sync_room(
+                client,
+                JoinedRoomBuilder::new(space)
+                    .add_state_event(f.create(&me, RoomVersionId::V10).with_space_type())
+                    .add_state_event(f.member(&me))
+                    .add_state_event(f.power_levels().set_users([(me.clone(), Int::from(100))]))
+                    .add_state_event(f.event(listed).state_key(kid)),
+            )
+            .await;
+        if child_joined {
+            let f = EventFactory::new().room(kid).sender(&me);
+            server
+                .sync_room(
+                    client,
+                    JoinedRoomBuilder::new(kid)
+                        .add_state_event(f.create(&me, RoomVersionId::V10))
+                        .add_state_event(f.member(&me))
+                        .add_state_event(
+                            f.power_levels().set_users([(me.clone(), Int::from(100))]),
+                        ),
+                )
+                .await;
+        }
+        (space, kid.to_owned())
+    }
+
+    async fn requests_to(server: &MatrixMockServer, what: &str) -> Vec<(String, Value)> {
+        server
+            .server()
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|r| r.url.path().contains(what))
+            .map(|r| {
+                (
+                    format!("{} {}", r.method, r.url.path()),
+                    serde_json::from_slice(&r.body).unwrap_or(Value::Null),
+                )
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn removing_a_child_empties_its_space_child_event_and_leaves_nothing() {
+        for joined in [true, false] {
+            let server = MatrixMockServer::new().await;
+            let client = server.client_builder().build().await;
+            let (space, kid) = space_with_child(&server, &client, joined).await;
+            server
+                .mock_room_send_state()
+                .ok(event_id!("$1"))
+                .mount()
+                .await;
+            remove_child_in(&client, &space, kid).await.unwrap();
+
+            let sent = requests_to(&server, "/state/").await;
+            assert_eq!(sent.len(), 1, "joined: {joined}, {sent:?}");
+            assert!(sent[0].0.contains("m.space.child"), "{sent:?}");
+            assert!(sent[0].0.contains("kid"), "only that room: {sent:?}");
+            assert_eq!(sent[0].1, json!({}));
+            assert!(requests_to(&server, "/leave").await.is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn removing_a_room_the_space_does_not_list_sends_nothing() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let (space, _) = space_with_child(&server, &client, false).await;
+        remove_child_in(&client, &space, room_id!("!stranger:hs.org").to_owned())
+            .await
+            .unwrap();
+        assert!(requests_to(&server, "/state/").await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_removal_the_server_refuses_is_an_error() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let (space, kid) = space_with_child(&server, &client, false).await;
+        server.mock_room_send_state().error500().mount().await;
+        assert!(remove_child_in(&client, &space, kid).await.is_err());
+    }
+
+    /// The space lists the room with the room's server in `via`; the room naming
+    /// its space is a convenience that may be refused.
+    #[tokio::test]
+    async fn adding_a_room_names_its_server_and_a_refused_parent_is_fine() {
+        use wiremock::{
+            Mock, ResponseTemplate,
+            matchers::{method, path_regex},
+        };
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let (space, _) = space_with_child(&server, &client, false).await;
+        let me = client.user_id().unwrap().to_owned();
+        let new = room_id!("!new:other.org");
+        let f = EventFactory::new().room(new).sender(&me);
+        let room = server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(new)
+                    .add_state_event(f.create(&me, RoomVersionId::V10))
+                    .add_state_event(f.member(&me)),
+            )
+            .await;
+        // The parent event (on the new room) is refused; the child event works.
+        Mock::given(method("PUT"))
+            .and(path_regex(r"/rooms/[^/]*new[^/]*/state/m.space.parent/"))
+            .respond_with(
+                ResponseTemplate::new(403)
+                    .set_body_json(json!({ "errcode": "M_FORBIDDEN", "error": "no" })),
+            )
+            .mount(server.server())
+            .await;
+        server
+            .mock_room_send_state()
+            .ok(event_id!("$1"))
+            .mount()
+            .await;
+
+        list_new_room(&client, &space, &room).await.unwrap();
+        let child = requests_to(&server, "m.space.child").await;
+        assert_eq!(child.len(), 1, "{child:?}");
+        assert!(child[0].0.contains("new"), "{child:?}");
+        assert_eq!(child[0].1["via"], json!(["other.org"]));
+    }
+
+    #[test]
+    fn leave_ids_are_each_taken_once_and_a_bad_one_fails_the_lot() {
+        let list = |ids: &[&str]| room_id_list(ids.iter().map(|s| s.to_string()).collect());
+        let ok = list(&["!a:hs.org", "!b:hs.org", "!a:hs.org"]).unwrap();
+        assert_eq!(ok, [room_id!("!a:hs.org"), room_id!("!b:hs.org")]);
+        assert!(list(&["!a:hs.org", "not a room id"]).is_err());
+        assert!(list(&[]).unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_duplicate_is_left_once() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        leavable(&server, &client).await;
+        server
+            .mock_room_leave()
+            .ok(room_id!("!any:hs.org"))
+            .mount()
+            .await;
+        let ids = room_id_list(vec!["!one:hs.org".into(), "!one:hs.org".into()]).unwrap();
+        let failures = leave_chosen(&client, room_id!("!space:hs.org"), &ids)
+            .await
+            .unwrap();
+        assert!(failures.is_empty(), "{failures:?}");
+        // The room once, then the space.
+        assert_eq!(requests_to(&server, "/leave").await.len(), 2);
+    }
 }
