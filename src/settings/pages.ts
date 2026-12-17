@@ -107,6 +107,9 @@ export function searchSettings(query: string): Entry[] {
   }).sort((a, b) => Number(inTitle(b)) - Number(inTitle(a)));
 }
 
+/** Every entry the search can find: the e2e tests walk them all. */
+export const allSettings: readonly Entry[] = ENTRIES;
+
 /** What a search result brings into view and highlights. */
 const BLOCK = ".toggle-row, .settings-field, .settings-key, .profile-field";
 
