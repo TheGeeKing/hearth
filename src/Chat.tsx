@@ -170,6 +170,12 @@ export default function Chat(props: {
       onHold: (x, y) => menu(new MouseEvent("contextmenu", { clientX: x, clientY: y, cancelable: true })),
     });
   }
+  // The phone's rail scrolls sideways: keep the open view's icon in sight.
+  createEffect(view, () => {
+    queueMicrotask(() =>
+      railEl?.querySelector(".rail-item.active")?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" }),
+    );
+  });
   const inSpaces = createMemo(() => roomsInSpaces(rooms));
   /** Direct messages with something new, shown under the DM icon. */
   const unreadDms = createMemo(() =>
@@ -198,7 +204,7 @@ export default function Chat(props: {
       choice("Latest activity", "recent"),
       choice("Unread first", "unread"),
       choice("A–Z", "az"),
-      choice("Custom (drag to reorder)", "custom"),
+      choice(isNarrow() ? "Custom (hold and drag)" : "Custom (drag to reorder)", "custom"),
     ]);
   }
   const sidebarTitle = () =>
@@ -448,10 +454,11 @@ export default function Chat(props: {
         <RailButton label="Create a room" variant="action" onClick={() => setRoomDialog("new-room")}>
           <PlusIcon size={24} />
         </RailButton>
-        <RailButton label="Explore public rooms" variant="action" onClick={() => setRoomDialog("explore")}>
+        {/* A phone has Explore in its tab bar, and the packs in Settings. */}
+        <RailButton label="Explore public rooms" variant="action" wideOnly onClick={() => setRoomDialog("explore")}>
           <CompassIcon size={24} />
         </RailButton>
-        <RailButton label="Sticker & emoji packs" variant="action" onClick={() => setStoreOpen(true)}>
+        <RailButton label="Sticker & emoji packs" variant="action" wideOnly onClick={() => setStoreOpen(true)}>
           <StickerIcon size={24} />
         </RailButton>
       </nav>
@@ -680,6 +687,8 @@ function RailButton(props: {
   /** A number shows a mention badge; `true` shows the unread pill. */
   unread?: number | boolean;
   variant?: "action";
+  /** Left out of a phone's rail: it is somewhere else there. */
+  wideOnly?: boolean;
   muted?: boolean;
   onContextMenu?: (e: MouseEvent) => void;
   /** A space: its ID, and the pointer handler that starts dragging it. */
@@ -693,6 +702,7 @@ function RailButton(props: {
     <div
       class={["rail-item", {
         active: props.active,
+        "wide-only": props.wideOnly,
         unread: !!props.unread,
         muted: props.muted,
         dragging: props.dragging,

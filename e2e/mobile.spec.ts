@@ -115,6 +115,9 @@ test.describe("phone layout", () => {
         .slice(0, 5),
     );
     expect(wide).toEqual([]);
+    // Explore lives in the tab bar, the packs in Settings: not repeated in the top strip.
+    await expect(app.locator(".rail").getByRole("button", { name: "Explore public rooms" })).toBeHidden();
+    await expect(app.locator(".rail").getByRole("button", { name: "Sticker & emoji packs" })).toBeHidden();
 
     await app.getByRole("button", { name: "Back to rooms" }).click();
     await expect(app.locator(".sidebar")).toBeVisible();

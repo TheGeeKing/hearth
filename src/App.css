@@ -1741,6 +1741,7 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
     border-bottom: 1px solid var(--border);
   }
   .rail-item { width: auto; flex-shrink: 0; }
+  .rail-item.wide-only { display: none; }
   .rail-item::before, .rail-item::after { display: none; }
   .rail-button { width: 48px; height: 48px; }
   .rail-item.active .rail-button { box-shadow: 0 0 0 2px var(--sidebar), 0 0 0 4px var(--accent); }
