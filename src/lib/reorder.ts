@@ -62,11 +62,14 @@ export function startReorder(e: PointerEvent, o: ReorderOptions) {
   let scroll0 = 0;
   let over = -1;
   let frame = 0;
+  /** The items as they were when the drag began. */
+  let measured: HTMLElement[] = [];
 
   const scrollPos = () => (o.scroller ? (o.axis === "x" ? o.scroller.scrollLeft : o.scroller.scrollTop) : 0);
 
   function measure() {
     const list = o.items();
+    measured = list;
     from = list.indexOf(o.el);
     scroll0 = scrollPos();
     const rects = list.map((el) => el.getBoundingClientRect());
@@ -198,7 +201,12 @@ export function startReorder(e: PointerEvent, o: ReorderOptions) {
       justDropped = true;
       setTimeout(() => (justDropped = false), 0);
     }
-    if (drop && over >= 0 && over !== from && over !== from + 1) o.onDrop(over);
+    if (!drop || over < 0 || over === from || over === from + 1) return;
+    // The list may have changed during the drag: drop before the same item.
+    const live = o.items();
+    const target = measured[over];
+    const index = target ? live.indexOf(target) : live.length;
+    if (index >= 0) o.onDrop(index);
   }
 
   window.addEventListener("pointermove", move);
