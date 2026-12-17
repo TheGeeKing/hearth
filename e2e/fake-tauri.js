@@ -1,7 +1,9 @@
 // A stateful stand-in for the Rust side, injected before the app loads.
 // Tests reach it through window.__fake: set answers, push events, read calls.
 // A command nobody answers rejects loudly, so a missing answer is a test failure,
-// not a component stuck on a promise. To test what happens while one is under way,
+// not a component stuck on a promise. It also refuses what the real one would: a command
+// that does not exist, an unknown or missing argument, `null` where no Option allows it.
+// The names come from the Rust source (window.__CONTRACT, set by fixtures.ts). To test what happens while one is under way,
 // hold(cmd) keeps its calls waiting until the test lets them go, in any order.
 (() => {
   const NOW = Date.now();
@@ -68,8 +70,10 @@
   const stickers = ["sun", "tomato"].map((n) => ({ shortcode: n, body: n, src: `st-${n}`, mime: "image/svg+xml", width: 128, height: 128 }));
   const state = {
     settings: { gif_provider: "giphy", gif_send_mode: "upload", gif_rating: "g", has_giphy_key: true, has_klipy_key: false, notifications: true, notification_text: "always", close_to_tray: false, private_receipts: false },
-    pins: [],
+    pins: {},
     avatar: null,
+    roomAvatar: null,
+    mutedUsers: [],
     ignored: ["@spam:bad.org", "@troll:bad.org"],
     notes: {},
     access: {
@@ -203,7 +207,7 @@
     take_open_request: () => null,
     room_reachable: ({ roomId }) => rooms.some((r) => r.room_id === roomId),
     // --- end of clicks on notifications ---
-    get_muted_rooms: () => ({}), get_muted_users: () => [], get_user_notes: () => state.notes,
+    get_muted_rooms: () => ({}), get_muted_users: () => state.mutedUsers, get_user_notes: () => state.notes,
     set_user_note: ({ userId, alias, note }) => (state.notes = { ...state.notes, [userId]: { alias, note } }),
     set_room_mute: ({ roomId, until }) => (until == null ? {} : { [roomId]: until }),
     get_user_profile: ({ userId }) => ({ user_id: userId, display_name: people[userId] ?? null, avatar: userId === me.user_id ? state.avatar : null }),
@@ -224,9 +228,12 @@
     },
     room_permissions: () => ({ can_redact_others: true, can_pin: true, can_send: true, can_react: true, can_invite: true }),
     user_permissions: ({ userId }) => state.standing(userId),
-    pinned_events: () => state.pins,
-    pinned_messages: () => state.pins.map((id) => ({ event_id: id, sender: "@sam:matrix.org", sender_name: "Sam", timestamp: NOW - 30 * MIN, body: "The swap is on Saturday." })),
-    set_pinned: ({ eventIds }) => (state.pins = eventIds),
+    pinned_events: ({ roomId }) => state.pins[roomId] || [],
+    pinned_messages: ({ roomId }) => (state.pins[roomId] || []).map((id) => ({ event_id: id, sender: "@sam:matrix.org", sender_name: "Sam", timestamp: NOW - 30 * MIN, body: "The swap is on Saturday." })),
+    set_pinned: ({ roomId, eventId, pinned }) => {
+      const kept = (state.pins[roomId] || []).filter((id) => id !== eventId);
+      return (state.pins[roomId] = pinned ? [...kept, eventId] : kept);
+    },
     sticker_packs: () => [{ id: "garden", name: "Garden friends", avatar: null, stickers }],
     search_gifs: () => ({ provider: "giphy", gifs: [], next: null }),
     search_messages: () => [],
@@ -235,7 +242,7 @@
     knock_requests: () => ({ requests: [], can_answer: false }),
     live_share_status: () => null,
     room_upgrade_info: () => ({ version: "10", default_version: "11", available: [{ version: "11", stable: true }], can_upgrade: true, successor: null, predecessor: null }),
-    room_settings: () => ({ name: "general", topic: "Everything garden", avatar: null, can_edit_name: true, can_edit_topic: true, can_edit_avatar: true }),
+    room_settings: () => ({ name: "general", topic: "Everything garden", avatar: state.roomAvatar, can_edit_name: true, can_edit_topic: true, can_edit_avatar: true }),
     update_room_settings: ({ change }) => ({ saved: Object.keys(change), failed: [] }),
     // --- Room settings: who can join and read, the public list, ranks ---
     room_access: () => state.access,
@@ -316,8 +323,67 @@
     get_pack_spaces: () => ["#packs:matrix.org"],
     browse_pack_store: () => [],
     event_source: () => ({ original: '{"type":"m.room.message"}', edit: null }),
-    get_version: () => "1.11.0",
+    // --- Message actions: they only answer; a test reads what was sent with callsTo ---
+    forward_message: () => undefined,
+    report_message: () => undefined,
+    retry_send: () => undefined,
+    retry_decryption: () => 0,
+    send_files: () => undefined,
+    send_file_bytes: () => undefined,
+    save_media: ({ filename }) => `C:/Users/alex/Downloads/${filename}`,
+    open_media: () => undefined,
+    // --- Joining, asking to join, answering those who ask ---
+    join_room: ({ target }) => target,
+    knock_room: ({ target }) => target,
+    answer_knock: () => undefined,
+    room_preview: ({ target }) => ({
+      room_id: target, name: "Open house", topic: null, avatar: null, members: 12, is_space: false, join_rule: "public", membership: null,
+    }),
+    switch_account: ({ accountId }) => ({ ...me, account_id: accountId }),
+    // --- Room picture and addresses ---
+    set_room_avatar: () => (state.roomAvatar = '{"url":"mxc://x/room"}'),
+    remove_room_avatar: () => { state.roomAvatar = null; },
+    add_room_alias: ({ name }) => {
+      const alias = `#${name}:${state.aliases.server}`;
+      return (state.aliases = { ...state.aliases, local: [...state.aliases.local, alias] });
+    },
+    set_main_alias: ({ alias }) => (state.aliases = { ...state.aliases, main: alias }),
+    remove_room_alias: ({ alias }) => (state.aliases = {
+      ...state.aliases, main: state.aliases.main === alias ? null : state.aliases.main,
+      local: state.aliases.local.filter((a) => a !== alias), other: state.aliases.other.filter((a) => a !== alias),
+    }),
+    // --- Muting people, the GIF key ---
+    set_user_muted: ({ userId, muted }) => (state.mutedUsers = muted
+      ? [...state.mutedUsers.filter((u) => u !== userId), userId] : state.mutedUsers.filter((u) => u !== userId)),
+    set_gif_key: ({ provider, key }) => (state.settings = { ...state.settings, [`has_${provider}_key`]: !!key?.trim() }),
   };
+
+  const contract = window.__CONTRACT;
+  if (!contract) throw new Error("window.__CONTRACT is missing: the fake needs the Rust commands from fixtures.ts");
+  /** What is wrong with a call, as the real command would see it. */
+  const wrong = (cmd, args) => {
+    const command = contract[cmd];
+    if (!command) return [`${cmd} is not a command of the Rust side`];
+    if (command.raw) return args instanceof Uint8Array || args instanceof ArrayBuffer ? [] : [`${cmd} takes raw bytes as its body`];
+    const given = args || {};
+    const problems = [];
+    // An argument that is undefined is dropped by JSON, so the Rust side never sees it.
+    for (const key of Object.keys(given)) {
+      if (given[key] !== undefined && !command.params.some((p) => p.name === key)) problems.push(`${cmd} has no argument "${key}"`);
+    }
+    for (const p of command.params) {
+      if (!p.optional && (given[p.name] === undefined || given[p.name] === null)) {
+        problems.push(`${cmd} needs "${p.name}"${given[p.name] === null ? ", not null" : ""}`);
+      }
+    }
+    return problems;
+  };
+  /** A name a test gives to answer, fail, hold or restore: a command, or a plugin call such as listen. */
+  const named = (cmd) => {
+    if (cmd.startsWith("plugin:")) return;
+    if (!contract[cmd]) throw new Error(`${cmd} is not a command of the Rust side`);
+  };
+  Object.keys(handlers).forEach(named);
 
   const defaults = { ...handlers };
   /** Command -> its calls that wait for the test, oldest first. */
@@ -329,12 +395,12 @@
     rooms,
     open,
     emit,
-    answer(cmd, value) { handlers[cmd] = typeof value === "function" ? value : () => value; },
-    fail(cmd, reason) { handlers[cmd] = () => { throw reason; }; },
+    answer(cmd, value) { named(cmd); handlers[cmd] = typeof value === "function" ? value : () => value; },
+    fail(cmd, reason) { named(cmd); handlers[cmd] = () => { throw reason; }; },
     /** Undo answer() and fail(). */
-    restore(cmd) { handlers[cmd] = defaults[cmd]; },
+    restore(cmd) { named(cmd); handlers[cmd] = defaults[cmd]; },
     /** From now on, calls to `cmd` wait. */
-    hold(cmd) { if (!held.has(cmd)) held.set(cmd, []); },
+    hold(cmd) { named(cmd); if (!held.has(cmd)) held.set(cmd, []); },
     heldCount: (cmd) => (held.get(cmd) || []).length,
     /** Let the waiting call at `index` go: it answers as `cmd` does now. Later calls still wait. */
     release(cmd, index) {
@@ -368,6 +434,10 @@
       if (open.thread?.threadId === threadId) emitThread([{ op: "pushBack", value: item }]);
     },
     callsTo: (cmd) => calls.filter((c) => c.cmd === cmd).map((c) => c.args),
+    /** The headers of the calls that sent a raw body, decoded. Absent ones are {}. */
+    callHeaders: (cmd) => calls.filter((c) => c.cmd === cmd).map((c) => Object.fromEntries(
+      Object.entries(c.headers || {}).map(([k, v]) => [k, decodeURIComponent(v)]),
+    )),
     listenerCount: (event) => (listeners.get(event) || []).length,
     unanswered: [],
   };
@@ -398,7 +468,7 @@
       callbacks.set(id, (...a) => { if (once) callbacks.delete(id); return cb(...a); });
       return id;
     },
-    async invoke(cmd, args) {
+    async invoke(cmd, args, options) {
       if (cmd === "plugin:event|listen") {
         await turn(cmd);
         const id = nextId++;
@@ -413,7 +483,15 @@
       if (cmd === "plugin:app|version") return "1.11.0";
       if (cmd === "plugin:opener|open_url") calls.push({ cmd, args });
       if (cmd.startsWith("plugin:")) return null;
-      calls.push({ cmd, args: args || {} });
+      const problems = wrong(cmd, args);
+      // The bytes of a raw body are not worth keeping: their size and headers say enough.
+      const raw = args instanceof Uint8Array || args instanceof ArrayBuffer;
+      calls.push({ cmd, args: raw ? { bytes: args.byteLength } : args || {}, headers: options?.headers });
+      if (problems.length) {
+        const text = `backend contract broken: ${problems.join("; ")}`;
+        console.error(text);
+        throw text;
+      }
       if (cmd === "open_thread") {
         let done;
         const opening = new Promise((go) => (done = go));
