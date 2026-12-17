@@ -8,6 +8,7 @@ import { clearMentionRequest } from "./lib/mentions";
 import { onSettledAsync } from "./lib/lifecycle";
 import { isNarrow } from "./lib/platform";
 import { swipe } from "./lib/swipe";
+import { moveTo, reorderJustEnded, startReorder } from "./lib/reorder";
 import { clearPreviewCache } from "./LinkPreview";
 import RoomMenu, { roomMenuHandler } from "./RoomMenu";
 import ContextMenu, { openContextMenuAt, type MenuItem } from "./ContextMenu";
@@ -151,47 +152,23 @@ export default function Chat(props: {
     return top.sort((a, b) => rank(a) - rank(b));
   });
 
-  // --- Dragging spaces on the rail (pointer events: the webview's own
-  // drag-and-drop is taken by file drops) ------------------------------------
-  const [spaceDrag, setSpaceDrag] = createSignal<{ id: string; over: number } | null>(null);
-  let justDragged = false;
+  // --- Dragging spaces on the rail: a mouse drags at once, a finger holds first.
+  const [spaceDrag, setSpaceDrag] = createSignal<string | null>(null);
+  let railEl: HTMLElement | undefined;
 
-  function startSpaceDrag(e: PointerEvent, id: string) {
-    if (e.button !== 0 || prefs().spaceSort !== "manual") return;
-    const startY = e.clientY;
-    let active = false;
-    const slots = () => [...document.querySelectorAll<HTMLElement>("[data-space-id]")];
-    /** Index the dragged space would take: before the first icon whose middle is below the pointer. */
-    const slotAt = (y: number) => {
-      const found = slots().findIndex((el) => {
-        const r = el.getBoundingClientRect();
-        return y < r.top + r.height / 2;
-      });
-      return found < 0 ? slots().length : found;
-    };
-    const move = (ev: PointerEvent) => {
-      if (!active && Math.abs(ev.clientY - startY) > 6) active = true;
-      if (active) setSpaceDrag({ id, over: slotAt(ev.clientY) });
-    };
-    const up = (ev: PointerEvent) => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", up);
-      setSpaceDrag(null);
-      if (!active) return;
-      // The click that ends a drag must not open the space.
-      justDragged = true;
-      setTimeout(() => (justDragged = false), 0);
-      const ids = topSpaces().map((s) => s.room_id);
-      const from = ids.indexOf(id);
-      const over = slotAt(ev.clientY);
-      ids.splice(from, 1);
-      ids.splice(over > from ? over - 1 : over, 0, id);
-      setPref("spaceOrder", ids);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", up);
+  function startSpaceDrag(e: PointerEvent, id: string, menu: (e: MouseEvent) => void) {
+    if (prefs().spaceSort !== "manual") return;
+    const el = e.currentTarget as HTMLElement;
+    startReorder(e, {
+      el,
+      items: () => [...(railEl?.querySelectorAll<HTMLElement>("[data-space-id]") ?? [])],
+      // The rail runs across the top of a phone.
+      axis: railEl && getComputedStyle(railEl).flexDirection === "row" ? "x" : "y",
+      scroller: railEl,
+      onActive: (on) => setSpaceDrag(on ? id : null),
+      onDrop: (index) => setPref("spaceOrder", moveTo(topSpaces().map((s) => s.room_id), id, index)),
+      onHold: (x, y) => menu(new MouseEvent("contextmenu", { clientX: x, clientY: y, cancelable: true })),
+    });
   }
   const inSpaces = createMemo(() => roomsInSpaces(rooms));
   /** Direct messages with something new, shown under the DM icon. */
@@ -395,7 +372,7 @@ export default function Chat(props: {
       <ViewSourceDialog />
       <ModerationDialog />
       <div class="list-pane">
-      <nav class="rail" aria-label="Views">
+      <nav ref={railEl} class={["rail", { "rail-reordering": !!spaceDrag() }]} aria-label="Views">
         <RailButton
           label="Direct messages"
           active={view() === "home"}
@@ -439,7 +416,7 @@ export default function Chat(props: {
           <div class="rail-separator" />
         </Show>
         <For each={topSpaces()}>
-          {(space, index) => {
+          {(space) => {
             const unread = createMemo(() => {
               const ids = spaceRoomIds(rooms, space.room_id);
               return unreadIn((r) => ids.has(r.room_id));
@@ -454,16 +431,13 @@ export default function Chat(props: {
                   roomMenuHandler(space.room_id, space.name, undefined, () => setSpaceSettingsId(space.room_id))(e)
                 }
                 spaceId={space.room_id}
-                onPointerDown={(e) => startSpaceDrag(e, space.room_id)}
-                dragging={spaceDrag()?.id === space.room_id}
-                dropMark={
-                  spaceDrag()?.over === index()
-                    ? "before"
-                    : spaceDrag()?.over === topSpaces().length && index() === topSpaces().length - 1
-                      ? "after"
-                      : undefined
+                onPointerDown={(e) =>
+                  startSpaceDrag(e, space.room_id, (ev) =>
+                    roomMenuHandler(space.room_id, space.name, undefined, () => setSpaceSettingsId(space.room_id))(ev),
+                  )
                 }
-                onClick={() => !justDragged && openSpace(space.room_id)}
+                dragging={spaceDrag() === space.room_id}
+                onClick={() => !reorderJustEnded() && openSpace(space.room_id)}
               >
                 <RoomAvatar room={space} class="rail-avatar" />
               </RailButton>
@@ -712,8 +686,6 @@ function RailButton(props: {
   spaceId?: string;
   onPointerDown?: (e: PointerEvent) => void;
   dragging?: boolean;
-  /** Where the dragged space would land, relative to this icon. */
-  dropMark?: "before" | "after";
   onClick: () => void;
   children: JSX.Element;
 }) {
@@ -724,8 +696,6 @@ function RailButton(props: {
         unread: !!props.unread,
         muted: props.muted,
         dragging: props.dragging,
-        "drop-before": props.dropMark === "before",
-        "drop-after": props.dropMark === "after",
       }]}
       data-space-id={props.spaceId}
       // An <img> would start the browser's own image drag and cancel ours.

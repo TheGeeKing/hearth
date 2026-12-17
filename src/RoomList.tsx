@@ -6,6 +6,7 @@ import { avatarColor, initials } from "./lib/format";
 import { HashIcon } from "./icons";
 import { roomName } from "./lib/people";
 import { roomMenuHandler } from "./RoomMenu";
+import { moveTo, reorderJustEnded, startReorder } from "./lib/reorder";
 import PresenceDot from "./PresenceDot";
 
 /** "home" lists people, "rooms" lists group rooms, a space ID lists that space's rooms. */
@@ -70,46 +71,26 @@ type Props = {
   onSelect: (roomId: string) => void;
 };
 
-const [roomDrag, setRoomDrag] = createSignal<{ id: string; over: number; section: string } | null>(null);
-let justDragged = false;
+const [roomDrag, setRoomDrag] = createSignal<string | null>(null);
 
-/** Drag a room within its list (custom sort). Pointer events: file drops take the webview's own drag. */
-function startRoomDrag(e: PointerEvent, id: string, section: string, ids: () => string[]) {
-  if (e.button !== 0 || prefs().roomSort !== "custom") return;
-  const startY = e.clientY;
-  let active = false;
-  const slots = () =>
-    [...document.querySelectorAll<HTMLElement>("[data-room-id]")].filter((el) => el.dataset.section === section);
-  const slotAt = (y: number) => {
-    const found = slots().findIndex((el) => {
-      const r = el.getBoundingClientRect();
-      return y < r.top + r.height / 2;
-    });
-    return found < 0 ? slots().length : found;
-  };
-  const move = (ev: PointerEvent) => {
-    if (!active && Math.abs(ev.clientY - startY) > 6) active = true;
-    if (active) setRoomDrag({ id, over: slotAt(ev.clientY), section });
-  };
-  const up = (ev: PointerEvent) => {
-    window.removeEventListener("pointermove", move);
-    window.removeEventListener("pointerup", up);
-    window.removeEventListener("pointercancel", up);
-    setRoomDrag(null);
-    if (!active) return;
-    justDragged = true;
-    setTimeout(() => (justDragged = false), 0);
-    const list = ids();
-    const from = list.indexOf(id);
-    const over = slotAt(ev.clientY);
-    list.splice(from, 1);
-    list.splice(over > from ? over - 1 : over, 0, id);
-    // Rooms of this list first, in their new order; the rest keep their places.
-    setPref("roomOrder", [...list, ...prefs().roomOrder.filter((r) => !list.includes(r))]);
-  };
-  window.addEventListener("pointermove", move);
-  window.addEventListener("pointerup", up);
-  window.addEventListener("pointercancel", up);
+/** Drag a room within its section (custom sort): a mouse drags at once, a finger holds first. */
+function startRoomDrag(e: PointerEvent, id: string, section: string, ids: () => string[], menu: (e: MouseEvent) => void) {
+  if (prefs().roomSort !== "custom") return;
+  const el = e.currentTarget as HTMLElement;
+  const list = el.closest<HTMLElement>(".room-list");
+  startReorder(e, {
+    el,
+    items: () => [...(list?.querySelectorAll<HTMLElement>("[data-room-id]") ?? [])].filter((r) => r.dataset.section === section),
+    axis: "y",
+    scroller: list,
+    onActive: (on) => setRoomDrag(on ? id : null),
+    onDrop: (index) => {
+      const order = moveTo(ids(), id, index);
+      // Rooms of this section first, in their new order; the rest keep their places.
+      setPref("roomOrder", [...order, ...prefs().roomOrder.filter((r) => !order.includes(r))]);
+    },
+    onHold: (x, y) => menu(new MouseEvent("contextmenu", { clientX: x, clientY: y, cancelable: true })),
+  });
 }
 
 function Section(props: Props & { title: string; filter: (r: RoomSummary) => boolean }) {
@@ -140,7 +121,7 @@ function Section(props: Props & { title: string; filter: (r: RoomSummary) => boo
     <Show when={rooms().length > 0}>
       <h3 class="room-section">{props.title}</h3>
       <For each={rooms()}>
-        {(room, index) => {
+        {(room) => {
           const muted = () => props.muted.has(room.room_id);
           const unread = () => (muted() ? 0 : room.unread_notifications || (room.marked_unread ? 1 : 0));
           const usesAvatar = () => room.is_dm || room.is_invite;
@@ -151,18 +132,17 @@ function Section(props: Props & { title: string; filter: (r: RoomSummary) => boo
                 unread: unread() > 0 || room.is_invite,
                 channel: !usesAvatar(),
                 muted: muted(),
-                dragging: roomDrag()?.id === room.room_id,
-                "drop-before": roomDrag()?.section === props.title && roomDrag()?.over === index(),
-                "drop-after":
-                  roomDrag()?.section === props.title &&
-                  roomDrag()?.over === rooms().length &&
-                  index() === rooms().length - 1,
+                dragging: roomDrag() === room.room_id,
               }]}
               data-room-id={room.room_id}
               data-section={props.title}
-              onPointerDown={(e) => startRoomDrag(e, room.room_id, props.title, () => rooms().map((r) => r.room_id))}
+              onPointerDown={(e) =>
+                startRoomDrag(e, room.room_id, props.title, () => rooms().map((r) => r.room_id), (ev) => {
+                  if (!room.is_invite) roomMenuHandler(room.room_id, roomName(room), room)(ev);
+                })
+              }
               onDragStart={(e) => e.preventDefault()}
-              onClick={() => !justDragged && props.onSelect(room.room_id)}
+              onClick={() => !reorderJustEnded() && props.onSelect(room.room_id)}
               onContextMenu={(e) => {
                 if (!room.is_invite) roomMenuHandler(room.room_id, roomName(room), room)(e);
               }}

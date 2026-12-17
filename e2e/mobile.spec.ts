@@ -33,6 +33,60 @@ async function drag(page: Page, selector: string, points: [number, number][], st
   );
 }
 
+/** Two more spaces next to Garden Club, so there is something to reorder. */
+async function openWithSpaces(app: Page) {
+  await openApp(app);
+  await app.evaluate(() => {
+    const f = (window as any).__fake;
+    const garden = f.rooms.find((r: any) => r.room_id === "!garden:x");
+    f.emit("room-list", [
+      { op: "append", values: [
+        { ...garden, room_id: "!tools:x", name: "Tool Shed", children: [] },
+        { ...garden, room_id: "!seeds:x", name: "Seed Swap", children: [] },
+      ] },
+    ]);
+  });
+  await expect(app.locator("[data-space-id]")).toHaveCount(3);
+}
+
+const spaceOrder = (app: Page) =>
+  app.locator("[data-space-id] .rail-button").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+
+const spaceCentres = (app: Page) =>
+  app.locator("[data-space-id]").evaluateAll((els) =>
+    els.map((e) => {
+      const r = e.getBoundingClientRect();
+      return [r.left + r.width / 2, r.top + r.height / 2] as [number, number];
+    }),
+  );
+
+/** A finger on `selector`: down at the first point, held for `holdMs`, then moved through the rest and lifted. */
+async function press(app: Page, selector: string, points: [number, number][], holdMs: number) {
+  await app.evaluate(
+    async ([sel, pts, hold]) => {
+      const el = document.querySelector(sel as string) as HTMLElement;
+      const fire = (target: EventTarget, type: string, [x, y]: [number, number]) =>
+        target.dispatchEvent(
+          new PointerEvent(type, {
+            pointerType: "touch", pointerId: 9, clientX: x, clientY: y, bubbles: true, cancelable: true, isPrimary: true, button: 0,
+          }),
+        );
+      const path = pts as [number, number][];
+      fire(el, "pointerdown", path[0]);
+      await new Promise((r) => setTimeout(r, hold as number));
+      for (const p of path.slice(1)) {
+        fire(el, "pointermove", p);
+        await new Promise((r) => setTimeout(r, 30));
+      }
+      fire(el, "pointerup", path[path.length - 1]);
+      // The click a lifted finger makes lands on what is under it.
+      const [lx, ly] = path[path.length - 1];
+      document.elementFromPoint(lx, ly)?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    },
+    [selector, points, holdMs] as const,
+  );
+}
+
 async function openGeneral(app: Page) {
   await openApp(app);
   await app.getByRole("button", { name: "Garden Club", exact: true }).click();
@@ -109,6 +163,52 @@ test.describe("phone layout", () => {
     await app.getByRole("button", { name: "Attach" }).click();
     await expect(app.getByRole("button", { name: "Create a poll" })).toBeVisible();
     await app.screenshot({ path: "test-results/mobile-composer.png" });
+  });
+
+  test("holding a space and dragging it along the rail reorders the spaces", async ({ app }) => {
+    await openWithSpaces(app);
+    expect(await spaceOrder(app)).toEqual(["Garden Club", "Tool Shed", "Seed Swap"]);
+    const [from, , last] = await spaceCentres(app);
+    // Hold still until it lifts, then slide past the last space.
+    await press(app, '[data-space-id="!garden:x"]', [from, [from[0] + 30, from[1]], [last[0] + 10, last[1]], [last[0] + 30, last[1]]], 400);
+    await expect.poll(() => spaceOrder(app)).toEqual(["Tool Shed", "Seed Swap", "Garden Club"]);
+    // The drop did not open the space it ended on.
+    await expect(app.locator(".sidebar-header h1")).toHaveText("Direct Messages");
+  });
+
+  test("a quick swipe over the spaces scrolls instead of dragging", async ({ app }) => {
+    await openWithSpaces(app);
+    const [from, , last] = await spaceCentres(app);
+    await press(app, '[data-space-id="!garden:x"]', [from, [from[0] + 40, from[1]], [last[0] + 30, last[1]]], 0);
+    await app.waitForTimeout(450);
+    expect(await spaceOrder(app)).toEqual(["Garden Club", "Tool Shed", "Seed Swap"]);
+  });
+
+  test("holding a space without moving opens its menu", async ({ app }) => {
+    await openWithSpaces(app);
+    const [from] = await spaceCentres(app);
+    await press(app, '[data-space-id="!garden:x"]', [from, [from[0] + 2, from[1]]], 400);
+    await expect(app.getByRole("menuitem", { name: "Space settings" })).toBeVisible();
+    expect(await spaceOrder(app)).toEqual(["Garden Club", "Tool Shed", "Seed Swap"]);
+  });
+
+  test("holding a room and dragging it reorders the list in custom sort", async ({ app }) => {
+    await openApp(app);
+    await app.getByRole("button", { name: "Garden Club", exact: true }).click();
+    await app.getByRole("button", { name: "Sort rooms" }).click();
+    await app.getByRole("menuitem", { name: /Custom/ }).click();
+    const names = () => app.locator(".room-item .room-name").allTextContents();
+    await expect.poll(names).toEqual(["general", "photos"]);
+    const [a, b] = await app.locator(".room-item").evaluateAll((els) =>
+      els.map((e) => {
+        const r = e.getBoundingClientRect();
+        return [r.left + 80, r.top + r.height / 2] as [number, number];
+      }),
+    );
+    await press(app, '[data-room-id="!general:x"]', [a, [a[0], a[1] + 20], [b[0], b[1] + 20], [b[0], b[1] + 30]], 400);
+    await expect.poll(names).toEqual(["photos", "general"]);
+    // Dropping did not open a room.
+    await expect(app.locator(".main")).toBeHidden();
   });
 
   test("settings are usable and show the phone wording", async ({ app }) => {

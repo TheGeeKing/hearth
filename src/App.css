@@ -254,38 +254,23 @@ a { color: var(--link); }
   user-select: none;
 }
 .avatar-img { object-fit: cover; }
-/* Dragging a space: the icon fades, a bar shows where it will land. */
-.rail-item[data-space-id] { touch-action: none; }
+/* Reordering spaces and rooms: the item lifts and follows the pointer, the
+   others slide aside to show where it will land (src/lib/reorder.ts). */
 .rail-item img { -webkit-user-drag: none; user-select: none; }
-.rail-item.dragging { opacity: 0.4; }
 .room-item { position: relative; }
-.room-item.dragging { opacity: 0.4; }
-.room-item.drop-before::after,
-.room-item.drop-after::after {
-  content: "";
-  position: absolute;
-  left: 8px;
-  right: 8px;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--accent);
-  pointer-events: none;
-}
-.room-item.drop-before::after { top: -2px; }
-.room-item.drop-after::after { bottom: -2px; }
 .room-item img { -webkit-user-drag: none; }
-.rail-item.drop-before::after,
-.rail-item.drop-after::after {
-  content: "";
-  position: absolute;
-  left: 14px;
-  right: 14px;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--accent);
-}
-.rail-item.drop-before::after { top: -5px; }
-.rail-item.drop-after::after { bottom: -5px; }
+.reorder-active > [data-space-id],
+.reorder-active > [data-room-id] { transition: transform 0.16s ease; }
+.reorder-active > .reordering { transition: none; z-index: 5; }
+/* Held long enough: it pops up before it moves. */
+.rail-item.lifted .rail-button,
+.rail-item.reordering .rail-button { box-shadow: 0 6px 18px rgb(0 0 0 / 0.35); }
+.rail-item.lifted:not(.reordering) { transform: scale(1.08); transition: transform 0.12s ease; }
+.room-item.lifted,
+.room-item.reordering { background: var(--raised); box-shadow: 0 6px 18px rgb(0 0 0 / 0.3); color: var(--text-strong); }
+.room-item.lifted:not(.reordering) { transform: scale(1.02); transition: transform 0.12s ease; }
+.rail.rail-reordering,
+.room-list:has(.reordering) { cursor: grabbing; }
 /* Unread direct messages: smaller avatars right under the DM icon. */
 .rail-dm { margin-top: -2px; }
 .rail-dm .rail-button { width: 36px; height: 36px; }
