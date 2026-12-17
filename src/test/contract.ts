@@ -6,7 +6,7 @@
 /** One argument of a command, named as the frontend writes it (camelCase). */
 export type Param = { name: string; optional: boolean };
 /** `raw`: the body is bytes (`tauri::ipc::Request`), the rest travels in headers. */
-export type Command = { name: string; params: Param[]; raw: boolean };
+export type Command = { name: string; params: Param[]; raw: boolean; ret: string | null };
 export type Table = Record<string, { params: Param[]; raw: boolean }>;
 
 /** Tauri turns `room_id` into `roomId` for the frontend. */
@@ -100,6 +100,19 @@ const RAW = /^(?:tauri::)?ipc::Request\b/;
 /** Left out of the contract: only built into the app for the end-to-end tests. */
 const E2E_ONLY = /#\[cfg\(\s*feature\s*=\s*"e2e"\s*\)\]/;
 
+/** What a command hands back to the frontend: `T` of `-> CmdResult<T>` or `-> Result<T, E>`, null for `()` or nothing. */
+function returned(afterParams: string): string | null {
+  const ret = /^\s*->\s*([^{]*?)\s*(?:where\b[^{]*)?\{/.exec(afterParams);
+  if (!ret) return null;
+  let type = ret[1].replace(/\s+/g, " ");
+  const result = /^(?:CmdResult|Result)\s*</.exec(type);
+  if (result) {
+    const open = result[0].length - 1;
+    type = splitTop(type.slice(open + 1, matching(type, open)))[0];
+  }
+  return type === "()" ? null : type;
+}
+
 /** The commands (`#[tauri::command]`) in one Rust source file, except those behind the `e2e` feature. */
 export function parseCommands(source: string): Command[] {
   const text = blank(source);
@@ -128,7 +141,7 @@ export function parseCommands(source: string): Command[] {
         params.push({ name: camel(name), optional: /^Option\s*</.test(type) });
       }
     }
-    commands.push({ name: fn[1], params, raw });
+    commands.push({ name: fn[1], params, raw, ret: returned(text.slice(close + 1)) });
   }
   return commands;
 }

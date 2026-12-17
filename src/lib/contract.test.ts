@@ -83,13 +83,14 @@ describe("the parser", () => {
       {
         name: "send_it",
         raw: false,
+        ret: null,
         params: [
           { name: "roomId", optional: false },
           { name: "replyTo", optional: true },
           { name: "pairs", optional: false },
         ],
       },
-      { name: "take_bytes", raw: true, params: [] },
+      { name: "take_bytes", raw: true, ret: "String", params: [] },
     ]);
   });
 
