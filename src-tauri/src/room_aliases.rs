@@ -48,17 +48,25 @@ pub struct RoomAliases {
     can_set_main: bool,
 }
 
-/// The main address and the other listed ones, as the server has them. Our own
-/// copy waits for the next sync: right after a change, it is the old one.
-async fn listed(room: &Room) -> (Option<OwnedRoomAliasId>, Vec<OwnedRoomAliasId>) {
-    let fresh = match server_state(room, StateEventType::RoomCanonicalAlias).await {
-        Ok(Some(content)) => serde_json::from_value(content).ok(),
-        Ok(None) => Some(RoomCanonicalAliasEventContent::new()),
-        Err(_) => None,
+type Listed = (Option<OwnedRoomAliasId>, Vec<OwnedRoomAliasId>);
+
+/// The main address and the other listed ones, as the server has them now:
+/// nothing when the room never had any, an error when the server doesn't say.
+/// A change starts from this, never from our own copy.
+async fn listed_by_server(room: &Room) -> CmdResult<Listed> {
+    let content = match server_state(room, StateEventType::RoomCanonicalAlias).await? {
+        Some(content) => serde_json::from_value(content).map_err(err)?,
+        None => RoomCanonicalAliasEventContent::new(),
     };
-    match fresh {
-        Some(content) => (content.alias, content.alt_aliases),
-        None => (room.canonical_alias(), room.alt_aliases()),
+    Ok((content.alias, content.alt_aliases))
+}
+
+/// The same to show. Our own copy waits for the next sync: right after a
+/// change, it is the old one, so it is only used when the server doesn't answer.
+async fn listed(room: &Room) -> Listed {
+    match listed_by_server(room).await {
+        Ok(listed) => listed,
+        Err(_) => (room.canonical_alias(), room.alt_aliases()),
     }
 }
 
@@ -150,7 +158,9 @@ async fn set_canonical(
 ) -> CmdResult<()> {
     let mut content = RoomCanonicalAliasEventContent::new();
     content.alias = main;
-    let (_, alt) = listed(room).await;
+    let (_, alt) = listed_by_server(room)
+        .await
+        .map_err(|e| format!("The room's addresses could not be read from the server: {e}"))?;
     content.alt_aliases = alt
         .into_iter()
         .filter(|a| Some(a.as_ref()) != drop_alt && Some(a) != content.alias.as_ref())
@@ -196,7 +206,9 @@ async fn remove_alias_in(
         .map_err(|e| format!("Could not remove {alias}: {e}"))?;
     let state = read(client, room).await?;
     if state.can_set_main {
-        let (main, alt) = listed(room).await;
+        let (main, alt) = listed_by_server(room).await.map_err(|e| {
+            format!("{alias} was removed, but the room's addresses could not be read to update them: {e}")
+        })?;
         if main.as_ref() == Some(&alias) || alt.contains(&alias) {
             let main = main.filter(|m| *m != alias);
             let _ = set_canonical(room, main, Some(&alias)).await;
@@ -506,5 +518,26 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(written(&server).await, [json!({ "alias": "#new:hs.org" })]);
+    }
+
+    /// The server fails to answer: our own copy is old, and writing it back
+    /// would drop the addresses added elsewhere since.
+    #[tokio::test]
+    async fn a_list_that_could_not_be_read_is_never_written_back() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let room = room_with_old_copy(&server, &client).await;
+        serve_addresses(&server, broken(), deleted()).await;
+        assert!(
+            set_main_in(&client, &room, Some(alias("#new:hs.org")))
+                .await
+                .is_err()
+        );
+        assert!(
+            remove_alias_in(&client, &room, alias("#a:hs.org"))
+                .await
+                .is_err()
+        );
+        assert!(written(&server).await.is_empty());
     }
 }
