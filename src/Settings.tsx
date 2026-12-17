@@ -144,8 +144,17 @@ function BackgroundDelivery() {
   const [chosen, setChosen] = createSignal("");
   const { error, run } = useAction();
 
-  /** The push app answers a moment after we sign up. */
-  const refreshSoon = () => setTimeout(() => void pushStatus().then(setStatus), 2500);
+  /** The push app answers some time after we sign up: ask until it has, for a minute. */
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(timer));
+  function refreshSoon(left = 24) {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const s = await pushStatus();
+      setStatus(s);
+      if (s.distributor && !s.ready && !s.error && left > 1) refreshSoon(left - 1);
+    }, 2500);
+  }
 
   return (
     <Async loading={<p class="muted">Loading…</p>} failed="Could not load the push settings">

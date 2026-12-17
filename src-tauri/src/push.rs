@@ -30,7 +30,10 @@ pub struct PushStatus {
 
 #[cfg(target_os = "android")]
 mod android {
-    use std::time::Duration;
+    use std::{
+        sync::{Mutex, Once},
+        time::Duration,
+    };
 
     use matrix_sdk::{
         Client,
@@ -46,16 +49,31 @@ mod android {
     /// The public Matrix gateway of the UnifiedPush project.
     const GATEWAY: &str = "https://matrix.gateway.unifiedpush.org/_matrix/push/v1/notify";
     const APP_ID: &str = "io.github.thegeeking.hearth";
+    /// How often the address is compared with the registered one.
+    const WATCH: Duration = Duration::from_secs(30);
+
+    /// The last registration: the address, and why a homeserver refused it.
+    static REGISTERED: Mutex<Option<(String, Option<String>)>> = Mutex::new(None);
+    /// Held while registering or removing, so that one can't undo the other.
+    static CHANGING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    fn registered() -> Option<(String, Option<String>)> {
+        REGISTERED.lock().unwrap().clone()
+    }
 
     pub fn status() -> PushStatus {
         match android_bridge::push_state() {
-            Ok(state) => PushStatus {
-                supported: true,
-                distributors: state.distributors,
-                distributor: state.saved,
-                ready: state.endpoint.is_some(),
-                error: state.error,
-            },
+            Ok(state) => {
+                // Only what was registered for the address we have now counts.
+                let done = registered().filter(|(e, _)| state.endpoint.as_ref() == Some(e));
+                PushStatus {
+                    supported: true,
+                    distributors: state.distributors,
+                    distributor: state.saved,
+                    ready: done.as_ref().is_some_and(|(_, refused)| refused.is_none()),
+                    error: state.error.or(done.and_then(|(_, refused)| refused)),
+                }
+            }
             Err(e) => PushStatus {
                 supported: true,
                 error: Some(format!("{e:#}")),
@@ -100,14 +118,40 @@ mod android {
 
     /// Tell every signed-in account's homeserver where to send pings, if push is on.
     pub async fn register_all(app: &AppHandle) {
+        watch(app.clone());
+        let _changing = CHANGING.lock().await;
+        // Read under the lock: push may have just been turned off.
         let Some(endpoint) = android_bridge::push_state().ok().and_then(|s| s.endpoint) else {
             return;
         };
+        let mut refused = None;
         for (account, client) in clients(app).await {
             if let Err(e) = register(&client, &account, &endpoint).await {
                 tracing::warn!("could not register for push: {e:#}");
+                refused = Some(format!("A homeserver refused push: {e}"));
             }
         }
+        *REGISTERED.lock().unwrap() = Some((endpoint, refused));
+    }
+
+    /// The push app can answer late or change the address at any time, and a
+    /// registration can fail: register again whenever that is the case.
+    fn watch(app: AppHandle) {
+        static STARTED: Once = Once::new();
+        STARTED.call_once(|| {
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    tokio::time::sleep(WATCH).await;
+                    let Some(endpoint) = android_bridge::push_state().ok().and_then(|s| s.endpoint)
+                    else {
+                        continue;
+                    };
+                    if registered() != Some((endpoint, None)) {
+                        register_all(&app).await;
+                    }
+                }
+            });
+        });
     }
 
     pub async fn enable(app: AppHandle, distributor: Option<String>) -> CmdResult<()> {
@@ -126,6 +170,8 @@ mod android {
     }
 
     pub async fn disable(app: AppHandle) -> CmdResult<()> {
+        let _changing = CHANGING.lock().await;
+        *REGISTERED.lock().unwrap() = None;
         if let Some(endpoint) = android_bridge::push_state().ok().and_then(|s| s.endpoint) {
             for (_, client) in clients(&app).await {
                 if let Err(e) = client.pusher().delete(ids(&endpoint)).await {
