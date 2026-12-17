@@ -783,4 +783,118 @@ mod tests {
         }
         assert_eq!(load_in(&path, &[]).mutes_of("@a:x").users.len(), 16);
     }
+
+    #[test]
+    fn writing_replaces_the_file_and_leaves_no_temp() {
+        let dir = TempDir::new("write");
+        std::fs::write(dir.file(), "old").unwrap();
+        write_whole(&dir.file(), "new").unwrap();
+        assert_eq!(std::fs::read_to_string(dir.file()).unwrap(), "new");
+        assert!(!dir.0.join("settings.json.tmp").exists());
+    }
+
+    /// When the temp file can't be written (a folder is in its place) the file
+    /// that is there is not touched.
+    #[test]
+    fn an_unwritable_temp_leaves_the_old_content() {
+        let dir = TempDir::new("write-fails");
+        std::fs::write(dir.file(), "old").unwrap();
+        std::fs::create_dir(dir.0.join("settings.json.tmp")).unwrap();
+        assert!(write_whole(&dir.file(), "new").is_err());
+        assert_eq!(std::fs::read_to_string(dir.file()).unwrap(), "old");
+    }
+
+    #[test]
+    fn writers_at_the_same_time_leave_one_whole_file() {
+        let dir = TempDir::new("write-race");
+        let path = dir.file();
+        let threads: Vec<_> = (0..8)
+            .map(|n| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    for round in 0..20 {
+                        let text = format!(r#"{{ "klipy_customer_id": "{n}-{round}" }}"#);
+                        write_whole(&path, &text).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(serde_json::from_str::<Settings>(&text).is_ok(), "{text}");
+        assert!(!dir.0.join("settings.json.tmp").exists());
+    }
+
+    async fn client_of_version(
+        server: &matrix_sdk::test_utils::mocks::MatrixMockServer,
+        version: &'static str,
+    ) -> matrix_sdk::Client {
+        server
+            .mock_versions()
+            .with_versions(vec![version])
+            .ok()
+            .mount()
+            .await;
+        server.client_builder().no_server_versions().build().await
+    }
+
+    #[tokio::test]
+    async fn private_receipts_need_a_homeserver_that_knows_them() {
+        use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
+        let old = MatrixMockServer::new().await;
+        let client = client_of_version(&old, "v1.3").await;
+        let refused = private_allowed(Some(&client), true).await.unwrap_err();
+        assert!(refused.contains("doesn't support"), "{refused}");
+
+        let new = MatrixMockServer::new().await;
+        let client = client_of_version(&new, "v1.4").await;
+        assert!(private_allowed(Some(&client), true).await.is_ok());
+
+        assert_eq!(
+            private_allowed(None, true).await.unwrap_err(),
+            "Not signed in"
+        );
+    }
+
+    /// Versions that can't be had: nothing is known, so nothing is turned on.
+    #[tokio::test]
+    async fn a_homeserver_that_cannot_be_asked_refuses() {
+        use matrix_sdk::test_utils::mocks::MatrixMockServer;
+        use wiremock::{
+            Mock, ResponseTemplate,
+            matchers::{method, path},
+        };
+
+        let server = MatrixMockServer::new().await;
+        Mock::given(method("GET"))
+            .and(path("/_matrix/client/versions"))
+            .respond_with(ResponseTemplate::new(500))
+            .mount(server.server())
+            .await;
+        let client = server.client_builder().no_server_versions().build().await;
+        let refused = private_allowed(Some(&client), true).await.unwrap_err();
+        assert!(
+            refused.starts_with("Could not ask the homeserver"),
+            "{refused}"
+        );
+    }
+
+    /// Back to public asks the server nothing, so it works without one.
+    #[tokio::test]
+    async fn going_back_to_public_asks_nothing() {
+        use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
+        let server = MatrixMockServer::new().await;
+        let client = client_of_version(&server, "v1.3").await;
+        let before = server.server().received_requests().await.unwrap().len();
+        assert!(private_allowed(Some(&client), false).await.is_ok());
+        assert!(private_allowed(None, false).await.is_ok());
+        assert_eq!(
+            server.server().received_requests().await.unwrap().len(),
+            before
+        );
+    }
 }
