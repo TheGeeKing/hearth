@@ -33,6 +33,14 @@ const notes = message("$doc", ...MAYA, "", {
   content: { kind: "file", body: "notes.txt", media: { src: "mxc://x/notes", filename: "notes.txt", mime: "text/plain", size: 10, width: null, height: null, thumb: null } },
 });
 
+/** Add a room to the list, as a sync would. */
+const addRoom = (page: Page, change: Record<string, unknown>) =>
+  page.evaluate((c) => {
+    const f = (window as any).__fake;
+    f.rooms.push({ ...f.rooms.find((r: any) => r.room_id === "!lonely:x"), ...c });
+    f.emit("room-list", [{ op: "reset", values: f.rooms }]);
+  }, change);
+
 test.describe("files dropped on a room", () => {
   const drop = async (page: Page, paths: string[]) => {
     await expect.poll(() => fake.listeners(page, "tauri://drag-drop")).toBeGreaterThan(0);
@@ -147,6 +155,16 @@ test.describe("forwarding a message", () => {
     await expect(dialog(app).getByText("You are not in that room")).toBeVisible();
     await expect(rowOf(app, "photos").getByRole("button", { name: "Send" })).toBeEnabled();
     await expect(rowOf(app, "photos").getByRole("button", { name: "Sent" })).toHaveCount(0);
+  });
+
+  test("offers only the rooms we are in", async ({ app }) => {
+    await openApp(app);
+    await addRoom(app, { room_id: "!asked:x", name: "Seed library", is_knocked: true });
+    await fake.setTimeline(app, "!general:x", [message("$a", ...MAYA, "hello there")]);
+    await openRoom(app, "Garden Club", "general");
+    await forward(app, roomView(app), "hello there");
+    // Not the space, the invitation or the room we only asked to join.
+    await expect(dialog(app).locator(".forward-name")).toHaveText(["# general", "@ Maya", "# photos", "# lonely"]);
   });
 });
 
