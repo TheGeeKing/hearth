@@ -5,6 +5,8 @@ mod calls;
 mod crypto;
 mod devices;
 mod diff;
+#[cfg(feature = "e2e")]
+mod e2e;
 mod focused;
 mod gifs;
 mod key_backup;
@@ -60,9 +62,18 @@ fn init_logging() {
     tracing_subscriber::fmt().with_env_filter(filter).init();
 }
 
+#[cfg(all(feature = "e2e", not(debug_assertions)))]
+compile_error!("the e2e feature is for debug builds only");
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     init_logging();
+
+    // The e2e build moves the app into its own folders before anything uses them.
+    #[allow(unused_mut)]
+    let mut context = tauri::generate_context!();
+    #[cfg(feature = "e2e")]
+    e2e::isolate(&mut context);
 
     let builder = tauri::Builder::default();
     // Must be registered first so a second launch exits before doing anything else.
@@ -294,7 +305,7 @@ pub fn run() {
             profile::get_user_notes,
             profile::set_user_note,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running tauri application");
 }
 

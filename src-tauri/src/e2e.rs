@@ -1,0 +1,295 @@
+//! Isolation for end-to-end runs of the real app (`--features e2e`).
+//!
+//! A test instance must never touch the installed Hearth: it gets its own
+//! identifier (so its own single-instance lock), its own app directories and
+//! WebView2 profile, its own temporary folder, and a credential store kept in
+//! plain files instead of the system keyring. Everything lives under one root
+//! folder that the test run creates and deletes.
+
+use std::any::Any;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+use keyring::credential::{Credential, CredentialApi, CredentialBuilderApi, CredentialPersistence};
+use tauri::utils::config::AppDirectoriesOverride;
+
+/// Marker file the test run puts in the root. Stops a mistyped path (a home
+/// folder, say) from being taken for a test root.
+pub const ROOT_MARKER: &str = ".hearth-e2e";
+
+const IDENTIFIER_PREFIX: &str = "io.github.thegeeking.hearth.e2e";
+
+/// The updater must not be able to reach the real release feed: a test run
+/// could otherwise install an update over the user's Hearth.
+const UPDATER_ENDPOINT: &str = "https://127.0.0.1:9/none.json";
+
+/// Where one test instance lives.
+#[derive(Debug, PartialEq, Eq)]
+struct Isolation {
+    root: PathBuf,
+    instance: String,
+}
+
+/// Check the environment a test run was started with. Pure, so it can be
+/// tested: `temp` is where the process's temporary folder points.
+fn read(
+    root: Option<OsString>,
+    instance: Option<OsString>,
+    temp: &Path,
+) -> Result<Isolation, String> {
+    let root = PathBuf::from(root.ok_or("HEARTH_E2E_ROOT is not set")?);
+    let instance = instance
+        .ok_or("HEARTH_E2E_INSTANCE is not set")?
+        .into_string()
+        .map_err(|_| "HEARTH_E2E_INSTANCE is not text")?;
+    if instance.is_empty()
+        || !instance
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    {
+        return Err(format!(
+            "HEARTH_E2E_INSTANCE must be lowercase letters, digits and dashes, got {instance:?}"
+        ));
+    }
+    if !root.is_absolute() {
+        return Err(format!("HEARTH_E2E_ROOT must be absolute, got {root:?}"));
+    }
+    if !root.join(ROOT_MARKER).is_file() {
+        return Err(format!(
+            "HEARTH_E2E_ROOT {root:?} has no {ROOT_MARKER} file: not a test root"
+        ));
+    }
+    // Hearth empties `<temp>/hearth-open` at startup. That is the installed
+    // app's folder too unless the temporary folder was moved.
+    let (root_real, temp_real) = (
+        root.canonicalize().map_err(|e| e.to_string())?,
+        temp.canonicalize()
+            .map_err(|e| format!("temporary folder {temp:?}: {e}"))?,
+    );
+    if !temp_real.starts_with(&root_real) {
+        return Err(format!(
+            "the temporary folder {temp:?} is outside HEARTH_E2E_ROOT {root:?}: set TEMP and TMP"
+        ));
+    }
+    Ok(Isolation { root, instance })
+}
+
+/// Move the app into its own corner before anything is built from the
+/// context. Panics when the environment is wrong: a test run that cannot be
+/// isolated must not start.
+pub fn isolate(context: &mut tauri::Context) {
+    let isolation = read(
+        std::env::var_os("HEARTH_E2E_ROOT"),
+        std::env::var_os("HEARTH_E2E_INSTANCE"),
+        &std::env::temp_dir(),
+    )
+    .unwrap_or_else(|e| panic!("e2e isolation: {e}"));
+
+    let config = context.config_mut();
+    config.identifier = format!("{IDENTIFIER_PREFIX}.{}", isolation.instance);
+    config.app.app_directories_override =
+        Some(AppDirectoriesOverride::Root(isolation.root.clone()));
+    if let Some(updater) = config.plugins.0.get_mut("updater") {
+        updater["endpoints"] = serde_json::json!([UPDATER_ENDPOINT]);
+    }
+
+    let store = FileStore::new(isolation.root.join("credentials"))
+        .unwrap_or_else(|e| panic!("e2e isolation: credential folder: {e}"));
+    keyring::set_default_credential_builder(Box::new(store));
+}
+
+/// Credential builder that keeps each secret in its own file.
+#[derive(Debug)]
+struct FileStore {
+    dir: PathBuf,
+}
+
+impl FileStore {
+    fn new(dir: PathBuf) -> std::io::Result<Self> {
+        std::fs::create_dir_all(&dir)?;
+        Ok(Self { dir })
+    }
+}
+
+impl CredentialBuilderApi for FileStore {
+    fn build(
+        &self,
+        target: Option<&str>,
+        service: &str,
+        user: &str,
+    ) -> keyring::Result<Box<Credential>> {
+        // `target` is unused by Hearth; keep it in the name anyway so two
+        // entries that differ only by target never share a file.
+        let key = format!("{}\0{service}\0{user}", target.unwrap_or_default());
+        let name: String = key.bytes().map(|b| format!("{b:02x}")).collect();
+        Ok(Box::new(FileCredential {
+            path: self.dir.join(name),
+        }))
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn persistence(&self) -> CredentialPersistence {
+        CredentialPersistence::UntilDelete
+    }
+}
+
+#[derive(Debug)]
+struct FileCredential {
+    path: PathBuf,
+}
+
+fn platform(e: std::io::Error) -> keyring::Error {
+    keyring::Error::PlatformFailure(Box::new(e))
+}
+
+impl CredentialApi for FileCredential {
+    fn set_secret(&self, secret: &[u8]) -> keyring::Result<()> {
+        std::fs::write(&self.path, secret).map_err(platform)
+    }
+
+    fn get_secret(&self) -> keyring::Result<Vec<u8>> {
+        match std::fs::read(&self.path) {
+            Ok(secret) => Ok(secret),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(keyring::Error::NoEntry),
+            Err(e) => Err(platform(e)),
+        }
+    }
+
+    fn delete_credential(&self) -> keyring::Result<()> {
+        match std::fs::remove_file(&self.path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(keyring::Error::NoEntry),
+            Err(e) => Err(platform(e)),
+        }
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A fresh folder under the system temporary folder; `marked` adds the
+    /// root marker.
+    fn scratch(name: &str, marked: bool) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("hearth-e2e-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        if marked {
+            std::fs::write(dir.join(ROOT_MARKER), b"").unwrap();
+        }
+        dir
+    }
+
+    fn os(s: &str) -> Option<OsString> {
+        Some(s.into())
+    }
+
+    #[test]
+    fn store_round_trips_a_secret() {
+        let dir = scratch("store", false);
+        let store = FileStore::new(dir.join("credentials")).unwrap();
+        let entry = keyring::Entry::new_with_credential(store.build(None, "svc", "alice").unwrap());
+        entry.set_password("hunter2").unwrap();
+        assert_eq!(entry.get_password().unwrap(), "hunter2");
+        // A new entry for the same pair reads the same file.
+        let again = keyring::Entry::new_with_credential(store.build(None, "svc", "alice").unwrap());
+        assert_eq!(again.get_password().unwrap(), "hunter2");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn store_keeps_users_and_services_apart() {
+        let dir = scratch("apart", false);
+        let store = FileStore::new(dir.clone()).unwrap();
+        let build = |s, u| keyring::Entry::new_with_credential(store.build(None, s, u).unwrap());
+        build("a", "bc").set_password("1").unwrap();
+        build("ab", "c").set_password("2").unwrap();
+        assert_eq!(build("a", "bc").get_password().unwrap(), "1");
+        assert_eq!(build("ab", "c").get_password().unwrap(), "2");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn missing_secret_is_no_entry() {
+        let dir = scratch("missing", false);
+        let store = FileStore::new(dir.clone()).unwrap();
+        let entry =
+            keyring::Entry::new_with_credential(store.build(None, "svc", "nobody").unwrap());
+        assert!(matches!(entry.get_password(), Err(keyring::Error::NoEntry)));
+        assert!(matches!(
+            entry.delete_credential(),
+            Err(keyring::Error::NoEntry)
+        ));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn delete_removes_the_secret() {
+        let dir = scratch("delete", false);
+        let store = FileStore::new(dir.clone()).unwrap();
+        let entry = keyring::Entry::new_with_credential(store.build(None, "svc", "alice").unwrap());
+        entry.set_password("x").unwrap();
+        entry.delete_credential().unwrap();
+        assert!(matches!(entry.get_password(), Err(keyring::Error::NoEntry)));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn accepts_a_marked_root_with_temp_inside() {
+        let root = scratch("ok", true);
+        let temp = root.join("temp");
+        std::fs::create_dir_all(&temp).unwrap();
+        let got = read(Some(root.clone().into()), os("alice-1"), &temp).unwrap();
+        assert_eq!(
+            got,
+            Isolation {
+                root: root.clone(),
+                instance: "alice-1".into()
+            }
+        );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn rejects_a_bad_root() {
+        let root = scratch("bad", true);
+        let temp = root.join("temp");
+        std::fs::create_dir_all(&temp).unwrap();
+        let unmarked = scratch("unmarked", false);
+        let relative: Option<OsString> = os("relative/root");
+        let missing: Option<OsString> = Some(root.join("nope").into());
+        for bad in [None, relative, missing, Some(unmarked.clone().into())] {
+            assert!(read(bad, os("a"), &temp).is_err());
+        }
+        let _ = std::fs::remove_dir_all(root);
+        let _ = std::fs::remove_dir_all(unmarked);
+    }
+
+    #[test]
+    fn rejects_a_bad_instance() {
+        let root = scratch("instance", true);
+        let temp = root.join("temp");
+        std::fs::create_dir_all(&temp).unwrap();
+        for bad in [None, os(""), os("Alice"), os("a.b"), os("a b"), os("../x")] {
+            assert!(read(Some(root.clone().into()), bad, &temp).is_err());
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn rejects_a_temp_folder_outside_the_root() {
+        let root = scratch("outside", true);
+        let elsewhere = scratch("elsewhere", false);
+        let err = read(Some(root.clone().into()), os("a"), &elsewhere).unwrap_err();
+        assert!(err.contains("TEMP"), "{err}");
+        let _ = std::fs::remove_dir_all(root);
+        let _ = std::fs::remove_dir_all(elsewhere);
+    }
+}
