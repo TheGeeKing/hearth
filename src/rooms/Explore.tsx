@@ -17,17 +17,23 @@ export function ExploreDialog(props: { onClose: () => void; onOpened: (roomId: s
   const [asking, setAsking] = createSignal<string | null>(null);
   const [reason, setReason] = createSignal("");
   let debounce: number | undefined;
+  /** Counts the searches started and the texts typed: an answer to anything but the latest is not wanted. */
+  let latest = 0;
 
   async function load(append: boolean) {
+    const mine = ++latest;
     const page = await search.run(() =>
       searchPublicRooms(query(), server().trim() || null, append ? nextBatch() : null),
     );
-    if (!page) return;
+    if (!page || mine !== latest) return;
     setRooms(append ? [...rooms(), ...page.rooms] : page.rooms);
     setNextBatch(page.next_batch);
   }
 
   function scheduleSearch() {
+    // What was asked is replaced: its answer and its next page are no longer wanted.
+    latest++;
+    setNextBatch(null);
     clearTimeout(debounce);
     debounce = window.setTimeout(() => load(false), 350);
   }
