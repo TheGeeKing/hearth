@@ -2189,7 +2189,8 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
   .message.group-start { margin-top: 14px; }
   .message-row { grid-template-columns: 36px minmax(0, 1fr); column-gap: 8px; }
   .message-avatar { width: 36px; height: 36px; margin-top: 0; font-size: 0.8rem; }
-  .gutter-time { display: none; }
+  /* Hidden, but still in its column: without it the text moves into the avatar's 36px. */
+  .gutter-time, .message:hover .gutter-time { visibility: hidden; overflow: hidden; }
   .message-meta { gap: 6px; margin: 0 0 2px 4px; line-height: 1.2rem; }
   .sender { font-size: 0.85rem; font-weight: 600; color: var(--text-muted); }
   .message-meta time { font-size: 0.7rem; }

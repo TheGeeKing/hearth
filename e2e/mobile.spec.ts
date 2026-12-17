@@ -95,6 +95,20 @@ async function openGeneral(app: Page) {
 }
 
 test.describe("phone layout", () => {
+  test("a message that follows one from the same sender keeps a normal width", async ({ app }) => {
+    await openGeneral(app);
+    // Show a second message from the same person, which has no avatar or name of its own.
+    await app.evaluate(() => {
+      const f = (window as any).__fake;
+      const base = { type: "event", item_ref: null, event_id: null, sender: "@sam:matrix.org", sender_name: "Sam", sender_avatar: null, is_own: false, edited: false, send_state: "sent", send_error: null, reactions: [], in_reply_to: null, thread: null, can_edit: false, can_reply: false, mentions: [], mentions_me: false, read_by: [], shield: null };
+      const msg = (id: string, body: string) => ({ ...base, id, timestamp: Date.now(), content: { kind: "text", body, media: null, link: null, subject: null, html: null, poll: null, location: null, live: null } });
+      f.emit("timeline", { room_id: "!general:x", diffs: [{ op: "reset", values: [msg("a", "First of two"), msg("b", "And a second message right after it")] }] });
+    });
+    const second = app.locator(".text-bubble", { hasText: "right after it" });
+    await expect(second).toBeVisible();
+    expect((await second.boundingBox())!.width).toBeGreaterThan(200);
+  });
+
   test("shows the room list first, then one conversation, and goes back", async ({ app }) => {
     await openApp(app);
     await app.getByRole("button", { name: "Garden Club", exact: true }).click();
