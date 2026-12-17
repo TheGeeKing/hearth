@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, createStore, For, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createStore, For, onCleanup, Show, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { listen } from "@tauri-apps/api/event";
 import { RoomAvatar, UserAvatar } from "./Avatar";
@@ -73,6 +73,7 @@ import {
   setTrayUnread,
 } from "./lib/api";
 import { applyDiffs, type ListDiff } from "./lib/listDiff";
+import { loadLastRooms, saveLastRooms } from "./lib/lastRooms";
 import { ExploreDialog } from "./rooms/Explore";
 import { InviteView, KnockedView } from "./rooms/InviteView";
 import SpaceHome from "./SpaceHome";
@@ -239,7 +240,22 @@ export default function Chat(props: {
     view() === "home" ? "Direct Messages" : view() === "rooms" ? "Rooms" : (currentSpace()?.name ?? "Space");
 
   /** The last room opened from each space, by space ID. */
-  const lastRoomInSpace = new Map<string, string>();
+  const userId = untrack(() => props.user.user_id);
+  const lastRoomInSpace = loadLastRooms(userId);
+  // Whatever opened it (the list, the switcher, a notification).
+  createEffect(
+    () => {
+      const v = view();
+      const id = selectedId();
+      // The room list is read here, where it is followed, not in the second function.
+      return isSpaceView(v) && id && spaceRoomIds(rooms, v).has(id) ? ([v, id] as const) : undefined;
+    },
+    (open) => {
+      if (!open || lastRoomInSpace.get(open[0]) === open[1]) return;
+      lastRoomInSpace.set(...open);
+      saveLastRooms(userId, lastRoomInSpace);
+    },
+  );
 
   /** The space whose home can be shown: joined, not only asked for. */
   const homeSpace = () => {
@@ -256,8 +272,6 @@ export default function Chat(props: {
   /** A room picked in the list; remembered for the space being viewed. */
   function selectRoom(roomId: string) {
     if (isHomeOnly(roomId)) return openSpaceHome(roomId);
-    const v = view();
-    if (isSpaceView(v)) lastRoomInSpace.set(v, roomId);
     setSelectedId(roomId);
   }
 

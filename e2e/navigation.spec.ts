@@ -534,3 +534,15 @@ test.describe("moving around a long room", () => {
     expect(read).toContain("!general:x");
   });
 });
+
+test("a space reopens its last room after a restart", async ({ app }) => {
+  await openApp(app);
+  const space = app.getByRole("button", { name: "Garden Club", exact: true });
+  await space.click();
+  await app.locator(".room-item", { hasText: "photos" }).first().click();
+  await expect(app.locator(".timeline-header h2")).toContainText("photos");
+
+  await app.reload();
+  await space.click();
+  await expect(app.locator(".timeline-header h2")).toContainText("photos");
+});
