@@ -160,6 +160,15 @@ async fn set_canonical(
 }
 
 /// Choose the main address, or clear it with `None`.
+async fn set_main_in(
+    client: &Client,
+    room: &Room,
+    alias: Option<OwnedRoomAliasId>,
+) -> CmdResult<RoomAliases> {
+    set_canonical(room, alias, None).await?;
+    read(client, room).await
+}
+
 #[tauri::command]
 pub async fn set_main_alias(
     auth: State<'_, AppState>,
@@ -171,12 +180,32 @@ pub async fn set_main_alias(
     let alias = alias
         .map(|a| RoomAliasId::parse(a).map_err(err))
         .transpose()?;
-    set_canonical(&room, alias, None).await?;
-    read(&client, &room).await
+    set_main_in(&client, &room, alias).await
 }
 
 /// Delete an address from the homeserver, and from the room's list if it was
 /// there and you may edit it.
+async fn remove_alias_in(
+    client: &Client,
+    room: &Room,
+    alias: OwnedRoomAliasId,
+) -> CmdResult<RoomAliases> {
+    client
+        .remove_room_alias(&alias)
+        .await
+        .map_err(|e| format!("Could not remove {alias}: {e}"))?;
+    let state = read(client, room).await?;
+    if state.can_set_main {
+        let (main, alt) = listed(room).await;
+        if main.as_ref() == Some(&alias) || alt.contains(&alias) {
+            let main = main.filter(|m| *m != alias);
+            let _ = set_canonical(room, main, Some(&alias)).await;
+            return read(client, room).await;
+        }
+    }
+    Ok(state)
+}
+
 #[tauri::command]
 pub async fn remove_room_alias(
     auth: State<'_, AppState>,
@@ -186,20 +215,7 @@ pub async fn remove_room_alias(
     let client = current_client(&auth).await?;
     let room = get_room(&client, &room_id)?;
     let alias = RoomAliasId::parse(alias).map_err(err)?;
-    client
-        .remove_room_alias(&alias)
-        .await
-        .map_err(|e| format!("Could not remove {alias}: {e}"))?;
-    let state = read(&client, &room).await?;
-    if state.can_set_main {
-        let (main, alt) = listed(&room).await;
-        if main.as_ref() == Some(&alias) || alt.contains(&alias) {
-            let main = main.filter(|m| *m != alias);
-            let _ = set_canonical(&room, main, Some(&alias)).await;
-            return read(&client, &room).await;
-        }
-    }
-    Ok(state)
+    remove_alias_in(&client, &room, alias).await
 }
 
 #[cfg(test)]
