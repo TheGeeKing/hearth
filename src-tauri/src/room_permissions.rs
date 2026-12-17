@@ -218,6 +218,16 @@ pub async fn room_requirements(
 }
 
 /// Change the listed requirements; fields left out are left alone.
+async fn update_permissions_in(room: &Room, change: Requirements) -> CmdResult<RoomPermissions> {
+    check(&change)?;
+    let levels = change_levels(room, |content, _| {
+        change.write(content);
+        Ok(())
+    })
+    .await?;
+    Ok(describe(room.own_user_id(), levels))
+}
+
 #[tauri::command]
 pub async fn update_room_permissions(
     auth: State<'_, AppState>,
@@ -227,12 +237,7 @@ pub async fn update_room_permissions(
     check(&change)?;
     let client = current_client(&auth).await?;
     let room = get_room(&client, &room_id)?;
-    let levels = change_levels(&room, |content, _| {
-        change.write(content);
-        Ok(())
-    })
-    .await?;
-    Ok(describe(room.own_user_id(), levels))
+    update_permissions_in(&room, change).await
 }
 
 // --- The people with a rank ---
