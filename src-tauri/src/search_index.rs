@@ -514,3 +514,87 @@ pub async fn search_status(search: State<'_, SearchState>) -> CmdResult<IndexSta
         },
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use matrix_sdk::{
+        ruma::{room_id, user_id},
+        test_utils::mocks::MatrixMockServer,
+    };
+    use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
+
+    use super::*;
+
+    /// A conversation with Maya, who may have left; an empty room; and one with
+    /// a name.
+    async fn rooms(server: &MatrixMockServer, client: &Client) -> Vec<Room> {
+        let me = client.user_id().unwrap().to_owned();
+        let maya = user_id!("@maya:hs.org");
+        let mut made = Vec::new();
+        for (id, with_maya, left, name) in [
+            (room_id!("!dm:hs.org"), true, false, None),
+            (room_id!("!left:hs.org"), true, true, None),
+            (room_id!("!nobody:hs.org"), false, false, None),
+            (room_id!("!named:hs.org"), false, false, Some("Book club")),
+        ] {
+            let f = EventFactory::new().room(id).sender(&me);
+            let mut builder = JoinedRoomBuilder::new(id).add_state_event(f.member(&me));
+            if with_maya {
+                let member = f.member(maya).sender(maya).display_name("Maya");
+                builder = builder.add_state_event(if left { member.leave() } else { member });
+            }
+            if let Some(name) = name {
+                builder = builder.add_state_event(f.room_name(name));
+            }
+            made.push(server.sync_room(client, builder).await);
+        }
+        server
+            .mock_sync()
+            .ok_and_run(client, |sync| {
+                sync.add_custom_global_account_data(serde_json::json!({
+                    "type": "m.direct",
+                    "content": { maya.as_str(): ["!dm:hs.org", "!left:hs.org"] },
+                }));
+            })
+            .await;
+        made
+    }
+
+    /// Nothing can name an invitation that says nothing about its room.
+    #[tokio::test]
+    async fn a_room_nothing_can_name_is_unnamed() {
+        use matrix_sdk_test::InvitedRoomBuilder;
+
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let room = server
+            .sync_room(&client, InvitedRoomBuilder::new(room_id!("!bare:hs.org")))
+            .await;
+        let (name, person) = hit_room(&room).await;
+        assert_eq!((name.as_str(), person), (UNNAMED_ROOM, None));
+        assert!(!name.contains("bare:hs.org"));
+    }
+
+    #[tokio::test]
+    async fn a_result_names_the_person_of_a_chat_and_never_a_room_id() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let rooms = rooms(&server, &client).await;
+
+        let (name, person) = hit_room(&rooms[0]).await;
+        assert_eq!(person.as_deref(), Some("@maya:hs.org"));
+        assert_eq!(name, "Maya");
+
+        // She left: it is still the chat with her.
+        let (name, person) = hit_room(&rooms[1]).await;
+        assert_eq!(person.as_deref(), Some("@maya:hs.org"));
+        assert_eq!(name, "Maya");
+
+        // Nobody named it: what the room list says, never the room ID.
+        let (name, person) = hit_room(&rooms[2]).await;
+        assert_eq!((name.as_str(), person), ("Empty room", None));
+
+        let (name, person) = hit_room(&rooms[3]).await;
+        assert_eq!((name.as_str(), person), ("Book club", None));
+    }
+}
