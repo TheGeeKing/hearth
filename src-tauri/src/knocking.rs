@@ -268,4 +268,111 @@ mod tests {
         let long = clean_reason(Some("x".repeat(900))).unwrap();
         assert_eq!(long.chars().count(), MAX_REASON_CHARS);
     }
+
+    use matrix_sdk::{
+        ruma::{
+            RoomVersionId, events::StateEventType,
+            events::room::power_levels::RoomPowerLevelsEventContent, room_id, user_id,
+        },
+        test_utils::mocks::MatrixMockServer,
+    };
+    use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
+
+    const SAM: &str = "@sam:hs.org";
+
+    /// A room where we have rank `mine` and inviting asks for 50, and where
+    /// sam asks to join with a message. The server says sam's membership is
+    /// `theirs`, which our own copy (a request) may be behind.
+    async fn room_with_request(
+        server: &MatrixMockServer,
+        client: &Client,
+        mine: i64,
+        theirs: &str,
+    ) -> Room {
+        let me = client.user_id().unwrap().to_owned();
+        let id = room_id!("!r:hs.org");
+        let f = EventFactory::new().room(id).sender(&me);
+        let levels: RoomPowerLevelsEventContent = serde_json::from_value(serde_json::json!({
+            "invite": 50, "kick": 50, "ban": 50, "users": { me.as_str(): mine },
+        }))
+        .unwrap();
+        let room = server
+            .sync_room(
+                client,
+                JoinedRoomBuilder::new(id)
+                    .add_state_event(f.create(&me, RoomVersionId::V10))
+                    .add_state_event(f.member(&me))
+                    .add_state_event(f.event(levels).state_key(""))
+                    .add_state_event(
+                        f.member(user_id!("@sam:hs.org"))
+                            .sender(user_id!("@sam:hs.org"))
+                            .membership(MembershipState::Knock)
+                            .display_name("Sam")
+                            .reason("I know Maya"),
+                    ),
+            )
+            .await;
+        server
+            .mock_get_room_state_event(&StateEventType::RoomMember, SAM)
+            .ok_json(serde_json::json!({ "membership": theirs }))
+            .mount()
+            .await;
+        room
+    }
+
+    /// Bodies of the requests sent to the endpoint whose path ends with `tail`.
+    async fn sent_to(server: &MatrixMockServer, tail: &str) -> Vec<serde_json::Value> {
+        let requests = server.server().received_requests().await.unwrap();
+        requests
+            .iter()
+            .filter(|r| r.url.path().ends_with(tail))
+            .map(|r| serde_json::from_slice(&r.body).unwrap_or_default())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn requests_are_listed_for_those_who_may_answer_them() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let room = room_with_request(&server, &client, 50, "knock").await;
+        let list = knock_list_in(&room).await.unwrap();
+        assert!(list.can_answer);
+        assert_eq!(list.requests.len(), 1);
+        assert_eq!(list.requests[0].user_id, SAM);
+        assert_eq!(list.requests[0].display_name.as_deref(), Some("Sam"));
+        assert_eq!(list.requests[0].reason.as_deref(), Some("I know Maya"));
+
+        // Without the right to invite: nothing, and not even a list.
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let room = room_with_request(&server, &client, 0, "knock").await;
+        let list = knock_list_in(&room).await.unwrap();
+        assert!(!list.can_answer);
+        assert!(list.requests.is_empty());
+    }
+
+    /// Accepting only invites, turning down only removes the request, and
+    /// turning down with a ban only bans.
+    #[tokio::test]
+    async fn each_answer_sends_only_its_own_request() {
+        let sam = user_id!("@sam:hs.org");
+        for (accept, ban, tail) in [
+            (true, false, "/invite"),
+            (false, false, "/kick"),
+            (false, true, "/ban"),
+        ] {
+            let server = MatrixMockServer::new().await;
+            let client = server.client_builder().build().await;
+            let room = room_with_request(&server, &client, 100, "knock").await;
+            server.mock_invite_user_by_id().ok().mount().await;
+            server.mock_kick_user().ok().mount().await;
+            server.mock_ban_user().ok().mount().await;
+            answer_knock_in(&room, sam, accept, ban).await.unwrap();
+            for other in ["/invite", "/kick", "/ban"] {
+                let count = sent_to(&server, other).await.len();
+                assert_eq!(count, usize::from(other == tail), "{other} for {tail}");
+            }
+            assert_eq!(sent_to(&server, tail).await[0]["user_id"], SAM);
+        }
+    }
 }
