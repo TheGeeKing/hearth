@@ -169,6 +169,24 @@ describe("Timeline", () => {
     expect($(host, 'aside[aria-label="Members"]')).toBeNull();
   });
 
+  it("in a room the member count is the one members button, and it opens and closes the list", async () => {
+    const host = await open();
+    const buttons = $$(host, 'button[title="Member list"]');
+    expect(buttons.length).toBe(1);
+    expect(buttons[0].textContent).toBe("2");
+    await click(buttons[0]);
+    expect($(host, 'aside[aria-label="Members"]')).not.toBeNull();
+    expect(buttons[0].getAttribute("aria-pressed")).toBe("true");
+    await click(buttons[0]);
+    expect($(host, 'aside[aria-label="Members"]')).toBeNull();
+  });
+
+  it("in a direct message the members button is among the header's actions", async () => {
+    const host = await open(roomSummary({ room_id: ROOM, name: "Maya", is_dm: true, dm_user: "@maya:hs.org" }));
+    expect($$(host, '.header-actions button[title="Member list"]').length).toBe(1);
+    expect($(host, ".header-members")).toBeNull();
+  });
+
   it("shows one side panel at a time: opening the member list closes the pinned messages", async () => {
     backend({ list_room_members: { members: [], can_mention_room: false }, list_room_people: [], pinned_messages: [] });
     const host = await open();

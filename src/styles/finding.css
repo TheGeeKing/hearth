@@ -81,6 +81,7 @@
   background: none;
 }
 .header-members:hover { background: var(--hover); color: var(--text-strong); }
+.header-members.active { background: var(--accent-soft); color: var(--text-strong); }
 .header-topic {
   flex: 1 1 0;
   min-width: 0;

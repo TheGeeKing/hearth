@@ -63,8 +63,6 @@ export default function RoomHeader(props: {
   onToggleSearch: () => void;
   onTogglePins: () => void;
   onToggleMembers: () => void;
-  /** The member count: opens the list. */
-  onOpenMembers: () => void;
   /** We may invite people. */
   canInvite: boolean;
   onInvite: () => void;
@@ -78,6 +76,8 @@ export default function RoomHeader(props: {
   const [topicOpen, setTopicOpen] = createSignal(false);
   /** Without the word "encrypted" read from a room that may not be known yet. */
   const locked = () => props.room.encrypted && props.room.encryption_known;
+  /** People count beside the name, for rooms; DMs show presence instead. */
+  const showsCount = () => !props.room.dm_user && props.room.member_count > 0;
   return (
     <header class="timeline-header">
       <span class="header-icon">
@@ -103,9 +103,11 @@ export default function RoomHeader(props: {
         <Show when={props.room.dm_user} fallback={
           <Show when={props.room.member_count > 0}>
             <button
-              class="header-members small muted"
-              title="People in this room"
-              onClick={() => props.onOpenMembers()}
+              class={["header-members small muted", { active: props.membersOpen }]}
+              title="Member list"
+              aria-label={`Member list, ${props.room.member_count} ${props.room.member_count === 1 ? "person" : "people"}`}
+              aria-pressed={props.membersOpen ? "true" : "false"}
+              onClick={() => props.onToggleMembers()}
             >
               <UsersIcon size={14} />
               {props.room.member_count}
@@ -143,9 +145,17 @@ export default function RoomHeader(props: {
         <button class={["icon-button", { active: props.pinsOpen }]} title="Pinned messages" onClick={() => props.onTogglePins()}>
           <PinIcon size={20} />
         </button>
-        <button class={["icon-button", { active: props.membersOpen }]} title="Member list" onClick={() => props.onToggleMembers()}>
-          <UsersIcon size={20} />
-        </button>
+        {/* The count beside the name does this for rooms. */}
+        <Show when={!showsCount()}>
+          <button
+            class={["icon-button", { active: props.membersOpen }]}
+            title="Member list"
+            aria-pressed={props.membersOpen ? "true" : "false"}
+            onClick={() => props.onToggleMembers()}
+          >
+            <UsersIcon size={20} />
+          </button>
+        </Show>
         <button
           class="icon-button"
           title={props.room.is_dm ? "Conversation settings" : "Room settings"}

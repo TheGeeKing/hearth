@@ -346,6 +346,21 @@ test.describe("the header and the start of a room", () => {
     await expect(app.getByRole("complementary", { name: /member/i })).toBeVisible();
   });
 
+  test("in a narrow window the count is the one members button, and the keyboard toggles it", async ({ app }) => {
+    await app.setViewportSize({ width: 700, height: 600 });
+    await open(app, { member_count: 12 });
+    const count = header(app).getByTitle("Member list");
+    await expect(count).toHaveCount(1);
+    await expect(count).toBeInViewport();
+    const panel = app.getByRole("complementary", { name: /member/i });
+    await count.focus();
+    await app.keyboard.press("Enter");
+    await expect(panel).toBeVisible();
+    await expect(count).toHaveAttribute("aria-pressed", "true");
+    await app.keyboard.press("Enter");
+    await expect(panel).toHaveCount(0);
+  });
+
   test("keeps the topic on one line and opens the whole text, with its links and no markup", async ({ app }) => {
     const topic = `Plants <b>and</b> soil, see https://example.org/guide ${"long ".repeat(400)}`;
     await open(app, { topic });
@@ -384,7 +399,8 @@ test.describe("the header and the start of a room", () => {
     await app.getByRole("button", { name: "Direct messages" }).click();
     await pickRoom(app, "Maya");
     await expect(header(app).getByText("Online")).toBeVisible();
-    await expect(header(app).getByTitle("People in this room")).toHaveCount(0);
+    await expect(header(app).locator(".header-members")).toHaveCount(0);
+    await expect(header(app).getByRole("button", { name: "Member list" })).toBeVisible();
   });
 
   test("the start of a room has its picture, name, topic and what to do next", async ({ app }) => {

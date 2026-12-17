@@ -675,11 +675,6 @@ export default function Timeline(props: {
     }
   }
 
-  /** The count of members opens the list; it does not close it. */
-  function openMembers() {
-    if (!showMembers()) toggleMembers();
-  }
-
   function toggleSearch() {
     const open = !showSearch();
     setShowSearch(open);
@@ -902,7 +897,6 @@ export default function Timeline(props: {
         onToggleSearch={toggleSearch}
         onTogglePins={togglePins}
         onToggleMembers={toggleMembers}
-        onOpenMembers={openMembers}
         canInvite={permissions().can_invite}
         onInvite={props.onInvite}
         onLeave={props.onLeave}
