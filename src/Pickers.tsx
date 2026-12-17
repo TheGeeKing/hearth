@@ -32,6 +32,17 @@ import {
  * Close on Escape or on a click outside `el`. A control marked `data-keeps-open`
  * (the button that toggles the picker) is not "outside": it decides for itself.
  */
+/** On a phone the dimmed area only closes the sheet: the tap must not press what is under it. */
+function swallowClick() {
+  const swallow = (e: Event) => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  window.addEventListener("click", swallow, { capture: true, once: true });
+  // A drag makes no click: don't keep this for the next tap.
+  window.addEventListener("pointerdown", () => window.removeEventListener("click", swallow, true), { capture: true, once: true });
+}
+
 function useDismiss(el: () => HTMLElement | undefined, onClose: () => void) {
   onSettled(() => {
     // A window opened over the picker since takes Escape for itself.
@@ -44,7 +55,9 @@ function useDismiss(el: () => HTMLElement | undefined, onClose: () => void) {
     const onDown = (e: PointerEvent) => {
       const node = el();
       const target = e.target as Element;
-      if (node && !node.contains(target) && !target.closest?.("[data-keeps-open]")) onClose();
+      if (!node || node.contains(target) || target.closest?.("[data-keeps-open]")) return;
+      if (isNarrow()) swallowClick();
+      onClose();
     };
     document.addEventListener("keydown", onKey);
     // Next tick, so the click that opened the picker doesn't close it.

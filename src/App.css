@@ -1805,7 +1805,11 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
   .header-actions.more-open > .keep { display: flex; }
   .header-actions.more-open > .more-button { display: none; }
   .more-backdrop { display: block; position: fixed; inset: 0; z-index: 59; background: rgb(0 0 0 / 0.45); }
+  .header-actions.more-open > * { flex-shrink: 0; }
   .header-actions.more-open {
+    /* A short screen scrolls the sheet rather than cutting its top off. */
+    max-height: calc(100dvh - 8px);
+    overflow-y: auto;
     position: fixed;
     left: 0;
     right: 0;
@@ -2209,8 +2213,7 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
   .message-body > .text-bubble + * { margin-top: 4px; }
   .message.own .message-row { grid-template-columns: minmax(0, 1fr); }
   .message.own .message-avatar,
-  .message.own .sender,
-  .message.own .shield-badge { display: none; }
+  .message.own .sender { display: none; }
   .message.own .message-content { display: flex; flex-direction: column; align-items: flex-end; }
   .message.own .message-meta { margin: 0 4px 2px 0; }
   .message.own .message-body { display: flex; flex-direction: column; align-items: flex-end; max-width: 100%; }
