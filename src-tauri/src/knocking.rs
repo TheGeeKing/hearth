@@ -11,7 +11,10 @@ use matrix_sdk::{
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use crate::{auth::AppState, membership::parse_join_target};
+use crate::{
+    auth::AppState,
+    membership::{parse_join_target, server_membership},
+};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -148,12 +151,24 @@ pub async fn knock_requests(auth: State<'_, AppState>, room_id: String) -> CmdRe
 }
 
 /// Let someone in (invite them), or turn the request down, optionally banning
-/// them so they can't ask again.
+/// them so they can't ask again. The server is asked first: another admin may
+/// have answered already, and a kick or an invitation then hits a member.
+/// Banning is for those who still ask or have left; someone who is in or
+/// invited now was let in, and that is not undone from here.
 async fn answer_knock_in(room: &Room, user: &UserId, accept: bool, ban: bool) -> CmdResult<()> {
+    let membership = server_membership(room, user).await?;
+    let asking = membership.as_deref() == Some("knock");
+    if ban && !accept {
+        if matches!(membership.as_deref(), Some("join" | "invite")) {
+            return Err("This person was let in in the meantime".into());
+        }
+        return room.ban_user(user, None).await.map_err(err);
+    }
+    if !asking {
+        return Err("This person isn't asking to join any more".into());
+    }
     if accept {
         room.invite_user_by_id(user).await.map_err(err)
-    } else if ban {
-        room.ban_user(user, None).await.map_err(err)
     } else {
         room.kick_user(user, None).await.map_err(err)
     }
@@ -374,5 +389,48 @@ mod tests {
             }
             assert_eq!(sent_to(&server, tail).await[0]["user_id"], SAM);
         }
+    }
+
+    /// Another admin let sam in a moment ago: our copy still shows a request,
+    /// and sending the answer would remove a member (or invite one).
+    #[tokio::test]
+    async fn an_answer_never_reaches_someone_who_is_not_asking_any_more() {
+        let sam = user_id!("@sam:hs.org");
+        for theirs in ["join", "invite"] {
+            for (accept, ban) in [(false, false), (true, false), (false, true)] {
+                let server = MatrixMockServer::new().await;
+                let client = server.client_builder().build().await;
+                let room = room_with_request(&server, &client, 100, theirs).await;
+                server.mock_invite_user_by_id().ok().never().mount().await;
+                server.mock_kick_user().ok().never().mount().await;
+                server.mock_ban_user().ok().never().mount().await;
+                assert!(
+                    answer_knock_in(&room, sam, accept, ban).await.is_err(),
+                    "{theirs} accept={accept} ban={ban}"
+                );
+            }
+        }
+    }
+
+    /// Someone who asked and left meanwhile can still be banned, so that they
+    /// cannot ask again; nobody is invited or removed for them.
+    #[tokio::test]
+    async fn someone_who_withdrew_can_still_be_banned_but_not_answered() {
+        let sam = user_id!("@sam:hs.org");
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let room = room_with_request(&server, &client, 100, "leave").await;
+        server.mock_invite_user_by_id().ok().never().mount().await;
+        server.mock_kick_user().ok().never().mount().await;
+        server.mock_ban_user().ok().mock_once().mount().await;
+        assert_eq!(
+            answer_knock_in(&room, sam, true, false).await.unwrap_err(),
+            "This person isn't asking to join any more"
+        );
+        assert_eq!(
+            answer_knock_in(&room, sam, false, false).await.unwrap_err(),
+            "This person isn't asking to join any more"
+        );
+        answer_knock_in(&room, sam, false, true).await.unwrap();
     }
 }
