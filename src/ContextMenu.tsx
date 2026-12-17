@@ -50,7 +50,11 @@ export default function ContextMenu() {
       // The sheet's backdrop closes it on its own click, which then reaches nothing below.
       if (!menu?.contains(e.target as Node) && !(e.target as Element).closest?.(".sheet-backdrop")) close();
     };
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || !open()) return;
+      e.preventDefault(); // not for the window behind the menu
+      close();
+    };
     // Capture, so a right-click elsewhere closes this menu first.
     document.addEventListener("pointerdown", onDown, true);
     document.addEventListener("keydown", onKey);

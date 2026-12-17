@@ -1,6 +1,6 @@
 [package]
 name = "hearth"
-version = "1.12.0"
+version = "1.14.0"
 description = "A warm place to gather on Matrix."
 authors = ["TheGeeKing"]
 license = "GPL-3.0-only"
@@ -84,6 +84,11 @@ webkit2gtk = { version = "3", features = ["v2_40"] }
 webview2-com = "0.39"
 windows-core = "0.62"
 
+
+# Mock homeserver, for the tests that run the SDK's real sync and event cache.
+[dev-dependencies]
+matrix-sdk = { version = "0.20.0", features = ["testing"] }
+matrix-sdk-test = "0.20.0"
 
 # Dev builds: no optimization, and just enough debug info for backtraces,
 # which shrinks what the compiler and linker have to produce.

@@ -1047,6 +1047,8 @@ fn message_view(msgtype: &MessageType, body: &str) -> ContentView {
                 live: None,
             }
         }
+        // The body is a fallback for apps that can't verify in a chat.
+        MessageType::VerificationRequest(_) => ContentView::new("other", "Verification request"),
         _ => ContentView::new("other", body),
     }
 }

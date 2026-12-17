@@ -2,7 +2,7 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import { isNarrow } from "./lib/platform";
 import type { JSX } from "@solidjs/web";
-import { Async } from "./ui";
+import { Async, openLayers } from "./ui";
 import {
   getSettings,
   canThumbnail,
@@ -34,7 +34,13 @@ import {
  */
 function useDismiss(el: () => HTMLElement | undefined, onClose: () => void) {
   onSettled(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    // A window opened over the picker since takes Escape for itself.
+    const under = openLayers();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || openLayers() > under) return;
+      e.preventDefault(); // not for the window behind the picker
+      onClose();
+    };
     const onDown = (e: PointerEvent) => {
       const node = el();
       const target = e.target as Element;
@@ -100,6 +106,30 @@ export function EmojiPicker(props: { onPick: (emoji: string) => void; autofocus?
   let gridObserver: ResizeObserver | undefined;
   onCleanup(() => gridObserver?.disconnect());
 
+  /** A component of its own: it settles, and can take the focus, once the emoji are loaded. */
+  const Search = () => {
+    let input!: HTMLInputElement;
+    onSettled(() => {
+      // On a phone the keyboard would cover half the emoji: search is a tap away.
+      if (props.autofocus && !isNarrow()) input.focus();
+    });
+    return (
+      <input
+        ref={input}
+        type="search"
+        placeholder="Search emoji"
+        value={query()}
+        onInput={(e) => setQuery(e.currentTarget.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && results()[0]) {
+            e.preventDefault();
+            pick(withTone(results()[0], tone()));
+          }
+        }}
+      />
+    );
+  };
+
   const Cell = (p: { emoji: Emoji }) => {
     const value = () => withTone(p.emoji, tone());
     return (
@@ -126,22 +156,7 @@ export function EmojiPicker(props: { onPick: (emoji: string) => void; autofocus?
     >
     <div class="emoji-picker">
       <div class="picker-search">
-        <input
-          ref={(el) => {
-            // On a phone the keyboard would cover half the emoji: search is a tap away.
-            if (props.autofocus && !isNarrow()) queueMicrotask(() => el.focus());
-          }}
-          type="search"
-          placeholder="Search emoji"
-          value={query()}
-          onInput={(e) => setQuery(e.currentTarget.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && results()[0]) {
-              e.preventDefault();
-              pick(withTone(results()[0], tone()));
-            }
-          }}
-        />
+        <Search />
         <select
           class="tone-select"
           title="Skin tone"

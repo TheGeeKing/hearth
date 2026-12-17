@@ -165,16 +165,21 @@ export const MessageIcon = (p: P) => (
     <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />
   </Icon>
 );
-export const CopyIcon = (p: P) => (
-  <Icon size={p.size}>
-    <rect x="9" y="9" width="12" height="12" rx="2" />
-    <path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" />
-  </Icon>
-);
 export const CopyAtIcon = (p: P) => (
   <Icon size={p.size}>
     <circle cx="12" cy="12" r="4" />
     <path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8" />
+  </Icon>
+);
+export const CopyIcon = (p: P) => (
+  <Icon size={p.size}>
+    <rect x="9" y="9" width="11" height="11" rx="2" />
+    <path d="M5 15H4.5A1.5 1.5 0 0 1 3 13.5v-9A1.5 1.5 0 0 1 4.5 3h9A1.5 1.5 0 0 1 15 4.5V5" />
+  </Icon>
+);
+export const LinkIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.700-5.700l-1.5 1.500M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.700 5.700l1.500-1.500" />
   </Icon>
 );
 export const DoorIcon = (p: P) => (
@@ -212,6 +217,12 @@ export const ShieldAlertIcon = (p: P) => (
   <Icon size={p.size}>
     <path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z" />
     <path d="M12 8v5M12 16v.01" />
+  </Icon>
+);
+export const ShieldIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z" />
+    <path d="m9 12 2 2 4-4" />
   </Icon>
 );
 export const ForwardIcon = (p: P) => (

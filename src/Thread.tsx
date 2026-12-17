@@ -44,13 +44,14 @@ export default function Thread(props: {
   const [deleting, setDeleting] = createSignal<EventItem | null>(null);
   let scroller!: HTMLDivElement;
 
-  // No reply or delete here, and reactions/edits go to the thread's timeline.
+  // No reply or mark as unread here, and reactions/edits/deletions go to the thread's timeline.
   const actions = createMemo((): MessageActions => ({
     ...props.actions,
     threadId: props.threadId,
     onReply: undefined,
     onDelete: (ev) => setDeleting(ev),
     onOpenThread: undefined,
+    onMarkUnread: undefined,
     onEdit: (ev) => setEditing(ev),
     onReact: (ev, key) => {
       if (!ev.item_ref) return;
@@ -71,12 +72,14 @@ export default function Thread(props: {
   const events = () => items().filter((i): i is EventItem => i.type === "event");
   const replies = () => events().filter((e) => e.event_id !== props.threadId);
 
-  onSettledAsync(async (cleanup) => {
+  onSettledAsync(async (cleanup, gone) => {
     const unlisten = await listen<ThreadUpdate>("thread-timeline", (e) => {
       if (e.payload.room_id !== props.roomId || e.payload.thread_id !== props.threadId) return;
       setItems((old) => applyDiffsPlain(old, e.payload.diffs));
     });
     cleanup(unlisten);
+    // Closed already: opening it now would leave it open in the backend.
+    if (gone()) return;
     try {
       await openThread(props.roomId, props.threadId);
     } catch (e) {
@@ -120,7 +123,9 @@ export default function Thread(props: {
 
       <div class="thread-scroll" ref={scroller}>
         <Show when={error()}>
-          <p class="error small pad">{error()}</p>
+          <p class="error small pad" onClick={() => setError("")} title="Click to dismiss">
+            {error()}
+          </p>
         </Show>
         <For each={events()}>
           {(ev, index) => (
@@ -153,6 +158,7 @@ export default function Thread(props: {
         replyTo={null}
         editing={editing()}
         onCancel={() => setEditing(null)}
+        onResume={(to) => setEditing(to.editing)}
         onEditLast={editLastOwnMessage}
         onError={setError}
         onOpenSettings={props.onOpenSettings}

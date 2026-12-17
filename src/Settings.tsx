@@ -20,7 +20,7 @@ import {
 import { avatarColor, initials } from "./lib/format";
 import { ArrowLeftIcon, CloseIcon } from "./icons";
 import { prefs, setPref, type AnimatedImages, type SpaceSort } from "./lib/prefs";
-import { Async, Toggle, useAction } from "./ui";
+import { Async, Toggle, useAction, useEscape } from "./ui";
 import PushSettingsPanel from "./PushSettings";
 import SessionsSettings from "./SessionsSettings";
 import EncryptionSettings from "./EncryptionSettings";
@@ -417,15 +417,8 @@ export default function SettingsDialog(props: {
     setPageOpen(false);
   }
 
-  onSettled(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && props.onClose();
-    window.addEventListener("keydown", onKey);
-    const release = closeOnBack(() => props.onClose());
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      release();
-    };
-  });
+  onSettled(() => closeOnBack(() => props.onClose()));
+  useEscape(() => props.onClose());
 
   return (
     <div

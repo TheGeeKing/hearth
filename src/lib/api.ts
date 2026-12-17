@@ -486,6 +486,8 @@ export type EncryptionStatus = {
 export type Verification = {
   flow_id: string;
   other_user: string;
+  /** Verifying one of our own devices, not another person. */
+  is_self: boolean;
   other_device: string | null;
   we_started: boolean;
   stage: "requested" | "ready" | "starting" | "emojis" | "confirmed" | "done" | "cancelled";
@@ -496,6 +498,7 @@ export type Verification = {
 
 export const startEncryption = () => invoke<EncryptionStatus>("start_encryption");
 export const verifyThisDevice = () => invoke<void>("verify_this_device");
+export const verifyUser = (userId: string) => invoke<void>("verify_user", { userId });
 export const acceptVerification = () => invoke<void>("accept_verification");
 export const startEmojiVerification = () => invoke<void>("start_emoji_verification");
 export const confirmVerification = () => invoke<void>("confirm_verification");
@@ -720,6 +723,8 @@ export type Profile = {
   display_name: string | null;
   /** JSON-encoded MediaSource (see `mediaUrl`). */
   avatar: string | null;
+  /** We have verified this person's identity. */
+  verified: boolean;
 };
 export type UserNote = { alias?: string; note?: string };
 

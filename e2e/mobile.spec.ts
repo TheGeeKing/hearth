@@ -235,7 +235,7 @@ test.describe("phone layout", () => {
     await longPress();
     const sheet = app.locator(".context-menu.sheet");
     await expect(sheet).toBeVisible();
-    for (const name of ["Reply", "Edit", "Copy text", "Forward"]) {
+    for (const name of ["Reply", "Edit", "Copy message", "Forward"]) {
       await expect(sheet.getByRole("menuitem", { name, exact: true })).toBeVisible();
     }
     await expect(sheet.getByRole("button", { name: "Add reaction" })).toBeVisible();

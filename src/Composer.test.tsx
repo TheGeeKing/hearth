@@ -25,6 +25,10 @@ function setup(initial: Setup = {}) {
       setEditing(null);
       setReplyTo(null);
     }),
+    onResume: vi.fn((to: { replyTo: EventItem | null; editing: EventItem | null }) => {
+      setReplyTo(to.replyTo);
+      setEditing(to.editing);
+    }),
     onEditLast: vi.fn(),
     onError: vi.fn(),
     onOpenSettings: vi.fn(),
@@ -300,6 +304,30 @@ describe("mentions", () => {
     expect(callsTo("send_message")[0]).toMatchObject({
       body: "hello @Bob",
       mentions: [{ user_id: "@bob:hs.org", text: "@Bob" }],
+    });
+  });
+
+  it("a message that fails late keeps its mention apart from one with the same name picked since", async () => {
+    const slow = deferred<void>();
+    backend({ send_message: () => slow.promise });
+    const { box } = setup();
+    requestMention({ userId: "@bob:hs.org", label: "Bob", realName: "Bob" });
+    await settle();
+    await press(box(), "Enter");
+    // Alice goes by "Bob" too, as an alias.
+    requestMention({ userId: "@alice:hs.org", label: "Bob", realName: "Alice Liddell" });
+    await settle();
+    slow.reject("no network");
+    await settle();
+    expect(box().value).toBe("@Bob (bob)\n@Bob ");
+    backend({ send_message: undefined });
+    await press(box(), "Enter");
+    expect(callsTo("send_message").slice(-1)[0]).toMatchObject({
+      body: "@Bob\n@Alice Liddell",
+      mentions: [
+        { user_id: "@bob:hs.org", text: "@Bob" },
+        { user_id: "@alice:hs.org", text: "@Alice Liddell" },
+      ],
     });
   });
 

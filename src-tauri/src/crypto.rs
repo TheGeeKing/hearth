@@ -15,7 +15,13 @@ use matrix_sdk::{
         },
     },
     event_handler::EventHandlerHandle,
-    ruma::events::key::verification::request::ToDeviceKeyVerificationRequestEvent,
+    ruma::{
+        OwnedEventId, OwnedUserId, UserId,
+        events::{
+            key::verification::request::ToDeviceKeyVerificationRequestEvent,
+            room::message::{MessageType, OriginalSyncRoomMessageEvent},
+        },
+    },
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State, async_runtime::JoinHandle};
@@ -38,7 +44,7 @@ struct ActiveVerification {
 #[derive(Default)]
 struct Inner {
     status_task: Option<JoinHandle<()>>,
-    request_handler: Option<(Client, EventHandlerHandle)>,
+    request_handlers: Option<(Client, [EventHandlerHandle; 2])>,
     active: Option<ActiveVerification>,
 }
 
@@ -54,8 +60,10 @@ impl CryptoState {
         if let Some(task) = inner.status_task.take() {
             task.abort();
         }
-        if let Some((client, handle)) = inner.request_handler.take() {
-            client.remove_event_handler(handle);
+        if let Some((client, handles)) = inner.request_handlers.take() {
+            for handle in handles {
+                client.remove_event_handler(handle);
+            }
         }
         if let Some(active) = inner.active.take() {
             active.task.abort();
@@ -121,6 +129,8 @@ struct EmojiView {
 pub struct VerificationView {
     flow_id: String,
     other_user: String,
+    /// Whether this verifies one of our own devices, not another person.
+    is_self: bool,
     /// The other device's name or ID, when known.
     other_device: Option<String>,
     we_started: bool,
@@ -138,6 +148,7 @@ impl VerificationView {
         Self {
             flow_id: request.flow_id().to_owned(),
             other_user: request.other_user_id().to_string(),
+            is_self: request.is_self_verification(),
             other_device: None,
             we_started: request.we_started(),
             stage,
@@ -152,10 +163,21 @@ fn emit_view(app: &AppHandle, view: VerificationView) {
     let _ = app.emit("verification", view);
 }
 
-/// Start following a verification request, replacing any previous one.
+/// Start following a verification request, replacing any previous one. The
+/// exception is a request from another person while a verification is going
+/// on: anyone sharing a room could otherwise interrupt it, so it is ignored.
 pub(crate) async fn track(app: AppHandle, request: VerificationRequest) {
     let crypto = app.state::<CryptoState>();
     let mut inner = crypto.inner.lock().await;
+    let from_someone_else = !request.we_started() && !request.is_self_verification();
+    // The task following a verification returns once it is over.
+    if from_someone_else
+        && inner.active.as_ref().is_some_and(|active| {
+            active.request.flow_id() != request.flow_id() && !active.task.inner().is_finished()
+        })
+    {
+        return;
+    }
     if let Some(previous) = inner.active.take() {
         previous.task.abort();
         if previous.request.flow_id() != request.flow_id() && !previous.request.is_done() {
@@ -168,6 +190,35 @@ pub(crate) async fn track(app: AppHandle, request: VerificationRequest) {
         sas: None,
         task,
     });
+}
+
+/// Who sent the verification request in this room message, if it is one
+/// addressed to us.
+fn in_room_request(
+    event: OriginalSyncRoomMessageEvent,
+    client: &Client,
+) -> Option<(OwnedUserId, OwnedEventId)> {
+    let MessageType::VerificationRequest(content) = &event.content.msgtype else {
+        return None;
+    };
+    (Some(&*content.to) == client.user_id()).then_some((event.sender, event.event_id))
+}
+
+/// Follow an incoming request, unless it is already over or another of our
+/// devices answered it. The SDK has none for requests that are too old, such as
+/// those in the history we sync.
+async fn track_incoming(app: AppHandle, client: &Client, sender: &UserId, flow_id: &str) {
+    let request = client
+        .encryption()
+        .get_verification_request(sender, flow_id)
+        .await;
+    if let Some(request) = request
+        && !request.is_done()
+        && !request.is_cancelled()
+        && !request.is_passive()
+    {
+        track(app, request).await;
+    }
 }
 
 /// Drive a request until it turns into an emoji (SAS) verification or ends.
@@ -349,25 +400,34 @@ pub async fn start_encryption(
         client.clone(),
     )));
 
-    if let Some((old_client, handle)) = inner.request_handler.take() {
-        old_client.remove_event_handler(handle);
+    if let Some((old_client, handles)) = inner.request_handlers.take() {
+        for handle in handles {
+            old_client.remove_event_handler(handle);
+        }
     }
+    // Our own other devices ask over to-device messages.
     let handler_app = app.clone();
-    let handle = client.add_event_handler(
+    let to_device = client.add_event_handler(
         move |event: ToDeviceKeyVerificationRequestEvent, client: Client| {
             let app = handler_app.clone();
             async move {
-                let request = client
-                    .encryption()
-                    .get_verification_request(&event.sender, &event.content.transaction_id)
-                    .await;
-                if let Some(request) = request {
-                    track(app, request).await;
-                }
+                let flow_id = event.content.transaction_id.as_str();
+                track_incoming(app, &client, &event.sender, flow_id).await;
             }
         },
     );
-    inner.request_handler = Some((client.clone(), handle));
+    // Other people ask with a message in a room we share.
+    let handler_app = app.clone();
+    let in_room =
+        client.add_event_handler(move |event: OriginalSyncRoomMessageEvent, client: Client| {
+            let app = handler_app.clone();
+            async move {
+                if let Some((sender, event_id)) = in_room_request(event, &client) {
+                    track_incoming(app, &client, &sender, event_id.as_str()).await;
+                }
+            }
+        });
+    inner.request_handlers = Some((client.clone(), [to_device, in_room]));
 
     Ok(status(&client))
 }
@@ -383,6 +443,35 @@ pub async fn verify_this_device(app: AppHandle, auth: State<'_, AppState>) -> Cm
         .await
         .map_err(err)?
         .ok_or("Your account has no cross-signing identity yet")?;
+    let request = identity.request_verification().await.map_err(err)?;
+    track(app, request).await;
+    Ok(())
+}
+
+/// Ask another person to verify with us, by a message in our direct chat with
+/// them (created if there is none).
+#[tauri::command]
+pub async fn verify_user(
+    app: AppHandle,
+    auth: State<'_, AppState>,
+    user_id: String,
+) -> CmdResult<()> {
+    let client = current_client(&auth).await?;
+    // Only a verified session can sign someone else's identity.
+    if status(&client).verified != Some(true) {
+        return Err("Verify this session before verifying other people".into());
+    }
+    let user_id = UserId::parse(&user_id).map_err(err)?;
+    let encryption = client.encryption();
+    let identity = match encryption.get_user_identity(&user_id).await.map_err(err)? {
+        Some(identity) => identity,
+        // Not known yet when we share no encrypted room with them.
+        None => encryption
+            .request_user_identity(&user_id)
+            .await
+            .map_err(err)?
+            .ok_or("They haven't set up encryption verification, so they can't be verified")?,
+    };
     let request = identity.request_verification().await.map_err(err)?;
     track(app, request).await;
     Ok(())

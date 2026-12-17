@@ -1,5 +1,5 @@
 // Small shared UI building blocks.
-import { createSignal, Errored, Loading, onSettled, Show } from "solid-js";
+import { createSignal, Errored, Loading, onCleanup, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { closeOnBack } from "./lib/backClose";
 
@@ -46,19 +46,82 @@ export function Async(props: { loading?: JSX.Element; failed?: string; children:
   );
 }
 
-export function Modal(props: { title: string; onClose?: () => void; children: JSX.Element }) {
+/** What Escape closes, the one on top last. */
+const layers: { close: () => void }[] = [];
+function closeTopLayer(e: KeyboardEvent) {
+  // A menu or a picker inside the layer takes Escape first, and says so.
+  if (e.key === "Escape" && !e.defaultPrevented) layers[layers.length - 1]?.close();
+}
+
+/** How many windows are open, one on top of the other. */
+export const openLayers = () => layers.length;
+
+/**
+ * Close on Escape, wherever the focus is. Of several windows on top of each
+ * other, only the one opened last closes.
+ */
+export function useEscape(close: () => void) {
+  onSettled(() => {
+    const layer = { close };
+    if (layers.push(layer) === 1) window.addEventListener("keydown", closeTopLayer);
+    return () => {
+      layers.splice(layers.indexOf(layer), 1);
+      if (layers.length === 0) window.removeEventListener("keydown", closeTopLayer);
+    };
+  });
+}
+
+/**
+ * Handlers for the area around a window: a click there closes it. Not one that
+ * started inside, like a text selection that ends outside.
+ */
+export function clickOutside(close: () => void) {
+  let fromInside = false;
+  return {
+    onPointerDown: (e: PointerEvent) => {
+      fromInside = e.target !== e.currentTarget;
+    },
+    onClick: (e: MouseEvent) => {
+      if (e.target === e.currentTarget && !fromInside) close();
+      fromInside = false;
+    },
+  };
+}
+
+/** A window over the page. It takes the keyboard, and gives its content the place to put it. */
+export function Dialog(props: { label: string; class?: string; onClose?: () => void; children: JSX.Element }) {
+  let dialog!: HTMLDivElement;
+  const close = () => props.onClose?.();
+  // Closed, it gives the keyboard back where it was, unless closing took it somewhere else.
+  const before = document.activeElement;
+  onCleanup(() =>
+    queueMicrotask(() => {
+      const lost = !document.activeElement || document.activeElement === document.body;
+      if (lost && before instanceof HTMLElement && before.isConnected) before.focus();
+    }),
+  );
+  const outside = clickOutside(close);
+  useEscape(close);
+  onSettled(() => {
+    // `autofocus` only works while the page loads: do it here.
+    if (!dialog.contains(document.activeElement)) (dialog.querySelector<HTMLElement>("[autofocus]") ?? dialog).focus();
+  });
   return (
-    <div
-      class="modal-backdrop"
-      onClick={(e) => e.target === e.currentTarget && props.onClose?.()}
-      onKeyDown={(e) => e.key === "Escape" && props.onClose?.()}
-    >
+    <div class="modal-backdrop" onPointerDown={outside.onPointerDown} onClick={outside.onClick}>
       <Show when={props.onClose}>{(close) => <BackCloses onClose={close()} />}</Show>
-      <div class="modal" role="dialog" aria-modal="true" aria-label={props.title}>
-        <h2>{props.title}</h2>
+      <div class={["modal", props.class]} role="dialog" aria-modal="true" aria-label={props.label} tabindex={-1} ref={dialog}>
         {props.children}
       </div>
     </div>
+  );
+}
+
+export function Modal(props: { title: string; onClose?: () => void; children: JSX.Element }) {
+  return (
+    <Dialog label={props.title} onClose={props.onClose}>
+      <h2>{props.title}</h2>
+      {props.children}
+    </Dialog>
   );
 }
 

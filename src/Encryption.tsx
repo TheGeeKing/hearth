@@ -171,7 +171,7 @@ export function SetupRecoveryDialog(props: { onClose: () => void }) {
 export function VerificationDialog(props: { verification: Verification; onClose: () => void }) {
   const v = () => props.verification;
   const { busy, error, run } = useAction();
-  const other = () => v().other_device ?? "your other device";
+  const other = () => (v().is_self ? (v().other_device ?? "your other device") : v().other_user);
 
   async function cancel() {
     await run(cancelVerification);
@@ -179,12 +179,21 @@ export function VerificationDialog(props: { verification: Verification; onClose:
   }
 
   return (
-    <Modal title="Verify device">
+    <Modal title={v().is_self ? "Verify device" : "Verify user"}>
       <Switch>
         <Match when={v().stage === "requested" && !v().we_started}>
-          <p>
-            <strong>{other()}</strong> ({v().other_user}) wants to verify this device.
-          </p>
+          <Show
+            when={v().is_self}
+            fallback={
+              <p>
+                <strong>{v().other_user}</strong> wants to verify you.
+              </p>
+            }
+          >
+            <p>
+              <strong>{other()}</strong> ({v().other_user}) wants to verify this device.
+            </p>
+          </Show>
           <div class="modal-actions">
             <button class="link" onClick={cancel} disabled={busy()}>
               Decline
@@ -195,11 +204,23 @@ export function VerificationDialog(props: { verification: Verification; onClose:
           </div>
         </Match>
         <Match when={v().stage === "requested"}>
-          <p>
-            Open Element (or another app where you're signed in) and accept the verification
-            request there.
-          </p>
-          <p class="muted small">Waiting for your other device…</p>
+          <Show
+            when={v().is_self}
+            fallback={
+              <>
+                <p>
+                  <strong>{v().other_user}</strong> needs to accept the request in your direct chat.
+                </p>
+                <p class="muted small">Waiting for them…</p>
+              </>
+            }
+          >
+            <p>
+              Open Element (or another app where you're signed in) and accept the verification
+              request there.
+            </p>
+            <p class="muted small">Waiting for your other device…</p>
+          </Show>
           <div class="modal-actions">
             <button class="link" onClick={cancel}>
               Cancel
@@ -255,7 +276,11 @@ export function VerificationDialog(props: { verification: Verification; onClose:
           <p class="muted">Waiting for {other()} to confirm…</p>
         </Match>
         <Match when={v().stage === "done"}>
-          <p>✅ Verified. Your keys will now sync to this device.</p>
+          <p>
+            {v().is_self
+              ? "✅ Verified. Your keys will now sync to this device."
+              : `✅ Verified ${v().other_user}.`}
+          </p>
           <div class="modal-actions">
             <button onClick={() => props.onClose()}>Done</button>
           </div>

@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, Match, Show, Switch, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, flush, For, Match, Show, Switch, untrack } from "solid-js";
 import { onSettledAsync } from "./lib/lifecycle";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -37,7 +37,7 @@ import { prefs, setPref } from "./lib/prefs";
 import { FloatingEmojiPicker } from "./Pickers";
 import { rememberEmoji } from "./lib/emoji";
 import { hasKnownName, openProfile, rememberNames, roomName } from "./lib/people";
-import { useAction } from "./ui";
+import { useAction, useEscape } from "./ui";
 import { isAndroid } from "./lib/platform";
 import { ArrowDownIcon, ArrowLeftIcon, MoreVerticalIcon, AtIcon, GearIcon, HashIcon, LogOutIcon, PinIcon, SearchIcon, UsersIcon, UserPlusIcon, VideoIcon } from "./icons";
 import { callProblem, callRoomId, openCall } from "./CallFrame";
@@ -211,15 +211,17 @@ export default function Timeline(props: {
     () => {
       const at = items().findIndex((i) => i.type === "readMarker");
       if (at < 0) return null;
+      // Untracked: only the items decide, not the write this effect makes.
+      const firstUnread = untrack(firstUnreadId);
       // Our own messages are never "new": sending one must not bring the divider
       // and the bar back.
       const next = items()
         .slice(at + 1)
         .find((i) => i.type === "event" && !i.is_own);
-      if (!next || next.id === firstUnreadId()) return null;
+      if (!next || next.id === firstUnread) return null;
       return {
         id: next.id,
-        noneYet: firstUnreadId() === null,
+        noneYet: firstUnread === null,
         current: untrack(firstUnreadIndex),
         target: items().findIndex((i) => i.id === next.id),
       };
@@ -322,9 +324,12 @@ export default function Timeline(props: {
   /** The room is being reopened: the Rust timeline is briefly gone. */
   let trimming = false;
 
+  /** Reopening the room closes its thread in the backend: not while one is being read. */
+  const canTrim = () => items().length > MAX_LOADED_ITEMS && threadId() === null && atBottom();
+
   /** Not reset by later calls, so busy rooms still get trimmed. */
   function scheduleTrim() {
-    if (trimTimer !== undefined || items().length <= MAX_LOADED_ITEMS || !atBottom()) return;
+    if (trimTimer !== undefined || !canTrim()) return;
     trimTimer = window.setTimeout(() => {
       trimTimer = undefined;
       // Reopening swaps the whole list: never do it while the user is
@@ -334,13 +339,22 @@ export default function Timeline(props: {
     }, TRIM_DELAY_MS);
   }
 
+  // An open thread holds the history back: once it is closed, the history may go.
+  createEffect(
+    threadId,
+    (id) => {
+      if (id === null) untrack(scheduleTrim);
+    },
+    { defer: true },
+  );
+
   function cancelTrim() {
     clearTimeout(trimTimer);
     trimTimer = undefined;
   }
 
   async function trim() {
-    if (trimming || loadingOlder() || !atBottom() || items().length <= MAX_LOADED_ITEMS) return;
+    if (trimming || loadingOlder() || !canTrim()) return;
     trimming = true;
     setReachedStart(false);
     try {
@@ -424,6 +438,7 @@ export default function Timeline(props: {
         const nlo = Math.max(0, index - ROW_CHUNK);
         stick = false;
         setSpan({ lo: nlo, hi: Math.min(items().length, nlo + MAX_ROWS) });
+        flush(); // the row is looked up right below
         behavior = "instant";
       }
       const target = scroller.querySelector(
@@ -578,6 +593,7 @@ export default function Timeline(props: {
       const nlo = Math.max(0, index - ROW_CHUNK);
       stick = false;
       setSpan({ lo: nlo, hi: Math.min(items().length, nlo + MAX_ROWS) });
+      flush(); // the row is looked up right below
       behavior = "instant";
     }
     const el = list.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
@@ -640,7 +656,7 @@ export default function Timeline(props: {
     }
   };
 
-  onSettledAsync(async (cleanup) => {
+  onSettledAsync(async (cleanup, gone) => {
     window.addEventListener("keydown", onFind);
     cleanup(() => window.removeEventListener("keydown", onFind));
     // Arrived from a search result in another room.
@@ -657,6 +673,7 @@ export default function Timeline(props: {
       captureAnchor();
       setSpan(shiftSpan(span(), old.length, e.payload.diffs, MAX_ROWS));
       setItems(applyDiffsPlain(old, e.payload.diffs));
+      flush(); // everything below is about the new list
       restoreAnchor();
       // Someone (un)pinned a message: room state events are rare, so refresh.
       if (JSON.stringify(e.payload.diffs).includes('"kind":"state"'))
@@ -706,6 +723,9 @@ export default function Timeline(props: {
     if (!document.hasFocus()) onBlur();
     window.addEventListener("blur", onBlur);
     window.addEventListener("focus", onFocus);
+    // Content changing size (an image loading, the composer growing): stay on
+    // the bottom, or keep the row being read where it was.
+    const resizeObserver = new ResizeObserver(restoreAnchor);
     cleanup(() => {
       window.removeEventListener("blur", onBlur);
       window.removeEventListener("focus", onFocus);
@@ -716,9 +736,8 @@ export default function Timeline(props: {
       clearTimeout(trimTimer);
       resizeObserver.disconnect();
     });
-    // Content changing size (an image loading, the composer growing): stay on
-    // the bottom, or keep the row being read where it was.
-    const resizeObserver = new ResizeObserver(restoreAnchor);
+    // Left already: opening the room now would take the backend away from the next one.
+    if (gone()) return;
     resizeObserver.observe(list);
     resizeObserver.observe(scroller);
 
@@ -871,7 +890,7 @@ export default function Timeline(props: {
         <div class="unread-bar" role="status">
           <span class="unread-bar-text">
             {unreadCount()} new message{unreadCount() === 1 ? "" : "s"}
-            <Show when={firstUnreadTime()}>{(t) => ` since ${t()}`}</Show>
+            <Show when={firstUnreadTime()}>{(t) => <> since {t()}</>}</Show>
           </span>
           <button class="unread-bar-action" onClick={jumpToFirstUnread} disabled={jumping()}>
             {jumping() ? "Loading…" : "Jump to first unread"}
@@ -973,6 +992,10 @@ export default function Timeline(props: {
           setReplyTo(null);
           setEditing(null);
         }}
+        onResume={(to) => {
+          setReplyTo(to.replyTo);
+          setEditing(to.editing);
+        }}
         onEditLast={editLastOwnMessage}
         onError={setError}
         onOpenSettings={props.onOpenSettings}
@@ -1046,6 +1069,7 @@ export default function Timeline(props: {
 
 function ImageViewer(props: { media: Media; onClose: () => void }) {
   const { busy, error, run } = useAction();
+  useEscape(() => props.onClose());
   // Fitted to the window by default: a 4K picture is shrunk before it is
   // decoded. Clicking shows it at full size; animated pictures always do.
   const [full, setFull] = createSignal(false);
@@ -1061,7 +1085,6 @@ function ImageViewer(props: { media: Media; onClose: () => void }) {
     <div
       class="lightbox"
       onClick={(e) => e.target === e.currentTarget && props.onClose()}
-      onKeyDown={(e) => e.key === "Escape" && props.onClose()}
       tabindex={-1}
       ref={(el) => queueMicrotask(() => el.focus())}
     >

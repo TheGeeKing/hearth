@@ -39,7 +39,7 @@ import { renderMath } from "./lib/math";
 import { hrefOf, splitLinks } from "./lib/links";
 import { describeAgo } from "./lib/presence";
 import { copyText, messageLink } from "./lib/share";
-import { AlertIcon, CodeIcon, CopyIcon, EyeOffIcon, ForwardIcon, PencilIcon, PinIcon, MapPinIcon, ReplyIcon, ShareIcon, ShieldAlertIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
+import { AlertIcon, CodeIcon, CopyIcon, EyeOffIcon, ForwardIcon, LinkIcon, PencilIcon, PinIcon, MapPinIcon, ReplyIcon, ShareIcon, ShieldAlertIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
 
 export type MessageActions = {
   /** What we may do in the room. */
@@ -636,6 +636,8 @@ function MessageProse(props: {
 }
 
 const MEDIA_KINDS = ["image", "sticker", "video", "audio", "file"];
+/** Kinds whose `body` was written by the sender, not made up by the app. */
+const COPYABLE_KINDS = ["text", "notice", "emote", ...MEDIA_KINDS];
 const MAX_IMAGE = { width: 360, height: 320 };
 /** Largest sticker in the timeline, in CSS pixels (see `.image-button.sticker img`). */
 const STICKER_SIZE = 160;
@@ -889,8 +891,9 @@ export default function Message(props: {
 
   /** Right-click on the message: what can be done with it. */
   function onContextMenu(e: MouseEvent) {
-    // Selected text keeps the webview's own menu (Copy).
-    if (window.getSelection()?.toString()) return;
+    const link = (e.target as Element).closest<HTMLAnchorElement>("a[href]");
+    // Selected text keeps the webview's own menu (Copy), except on a link.
+    if (!link && window.getSelection()?.toString()) return;
     const items: MenuItem[] = [];
     // A phone has no action bar to hover: its actions come first in the long-press sheet.
     if (isNarrow()) {
@@ -915,15 +918,23 @@ export default function Message(props: {
       if (ev().can_edit) {
         items.push({ label: "Edit", icon: () => <PencilIcon size={18} />, onClick: () => props.actions.onEdit(ev()) });
       }
-      if (ev().content.body && ["text", "notice", "emote"].includes(kind())) {
-        items.push({
-          label: "Copy text",
-          icon: () => <CopyIcon size={18} />,
-          onClick: () => copyText(ev().content.body).catch(() => {}),
-        });
-      }
-      if (items.length > 0) items.push("separator");
     }
+    if (link) {
+      items.push({
+        label: "Copy link",
+        icon: () => <LinkIcon size={18} />,
+        onClick: () => copyText(link.href).catch(() => {}),
+      });
+    }
+    const body = ev().content.body;
+    if (body && COPYABLE_KINDS.includes(kind())) {
+      items.push({
+        label: "Copy message",
+        icon: () => <CopyIcon size={18} />,
+        onClick: () => copyText(body).catch(() => {}),
+      });
+    }
+    if (items.length > 0) items.push("separator");
     if (canPin()) {
       items.push(
         {
@@ -978,7 +989,7 @@ export default function Message(props: {
         onClick: () => props.actions.onDelete?.(ev()),
       });
     }
-    // A leading separator (pin alone) would be a dangling line.
+    // A separator with nothing after it would be a dangling line.
     if (items[items.length - 1] === "separator") items.pop();
     openContextMenu(e, items);
   }

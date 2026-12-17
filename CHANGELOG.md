@@ -1,5 +1,56 @@
 # Changelog
 
+## [1.14.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.13.0...hearth-v1.14.0) (2026-12-16)
+
+
+### Features
+
+* **crypto:** start verifying another person ([#24](https://github.com/TheGeeKing/hearth/issues/24)) ([a3fe2ab](https://github.com/TheGeeKing/hearth/commit/a3fe2ab1b15d3b751458a6647a49b0a5e928999b))
+
+
+### Bug Fixes
+
+* **composer:** keep people with the same name apart in a returned message ([ce08a3a](https://github.com/TheGeeKing/hearth/commit/ce08a3aa8d1a021a40d90542986f533b039c6b63))
+* **composer:** keep tagging those picked while a file uploads ([e1e5b76](https://github.com/TheGeeKing/hearth/commit/e1e5b76a24924c940d1d4ae5c54fc498cc149901))
+* **composer:** keep text added while files upload ([a24f456](https://github.com/TheGeeKing/hearth/commit/a24f45608e643724779652c080078bc53aa0b9d8))
+* **composer:** keep the reply or edit of a message that fails to send ([5f74251](https://github.com/TheGeeKing/hearth/commit/5f742517d223455473f2732c4e849a841fa244e9))
+* **composer:** stop the reactivity warnings when mentioning someone ([5f857ab](https://github.com/TheGeeKing/hearth/commit/5f857abfa0f3a56027801820468c1542a29500c6))
+* **crypto:** answer verification requests sent in a chat ([#21](https://github.com/TheGeeKing/hearth/issues/21)) ([60c81f7](https://github.com/TheGeeKing/hearth/commit/60c81f788bb259b24f5e1bff54a8c0a79a9ef5c0))
+* **dialogs:** give the focus back when a dialog closes ([168f48f](https://github.com/TheGeeKing/hearth/commit/168f48ffe7da5687310d013ef72c8b27d2ff9775))
+* **dialogs:** show them above the profile card and the settings ([0652e0f](https://github.com/TheGeeKing/hearth/commit/0652e0f139cb8085b3a277e3c7a623a909828880))
+* **dialogs:** take the keyboard, and close only the top one with Escape ([926ceb7](https://github.com/TheGeeKing/hearth/commit/926ceb7e517fb7036b252e1ea2b00c94d85b602f))
+* **pickers:** leave Escape to a window opened over the picker ([f8873d1](https://github.com/TheGeeKing/hearth/commit/f8873d1bf069a3bb61973e86c5fd5c64d4522c22))
+* **pickers:** put the cursor in the emoji search ([6a37536](https://github.com/TheGeeKing/hearth/commit/6a37536acc452a3c7a9926e9ccab04fcfb232ae9))
+* **rooms:** don't reopen a room that was left when picking its space ([7888377](https://github.com/TheGeeKing/hearth/commit/7888377480db8e5dec0119e60862aafee36fa5c8))
+* **search:** go back to the search box on Ctrl+F ([baf5244](https://github.com/TheGeeKing/hearth/commit/baf52447d3bbaa97bc5d9b7d49e0b21fb6818408))
+* **search:** leave the focus in a window opened over the search ([fff75ca](https://github.com/TheGeeKing/hearth/commit/fff75ca4a563b46a1601fe2796a4caaef76a7e56))
+* **threads:** don't open a room or thread that was already left ([7463b83](https://github.com/TheGeeKing/hearth/commit/7463b8374bf4fbc413f3bda03ca3b54443e3a99c))
+* **threads:** keep an open thread alive when old history is freed ([87b50ca](https://github.com/TheGeeKing/hearth/commit/87b50ca46b1ad1ed402dd64ff97d0cd00935ca88))
+* **threads:** leave Mark as unread out of the menu in a thread ([d735657](https://github.com/TheGeeKing/hearth/commit/d73565755ac0c4db05274154fa577a3c22fb513a))
+* **threads:** let a thread's error be dismissed ([58a6107](https://github.com/TheGeeKing/hearth/commit/58a6107aaa5084b1f4680f6c66881cbc9cdc7552))
+* **threads:** show every reply when reopening a thread ([0878bce](https://github.com/TheGeeKing/hearth/commit/0878bce515197e2e5fccc4d9c0ff5268a06f9295))
+* **timeline:** don't count messages that were on screen as new ([930dc10](https://github.com/TheGeeKing/hearth/commit/930dc106d73052a924c6f0b47c4c3694f0ce9429))
+* **timeline:** free the old history once a thread is closed ([f31320a](https://github.com/TheGeeKing/hearth/commit/f31320ae7f3b081c8307c5bd405fb9f6ee876d35))
+* **timeline:** land on messages that are not rendered ([1320580](https://github.com/TheGeeKing/hearth/commit/1320580445aa5a28cad7564b20bdcb331ab0c9bd))
+
+## [1.13.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.12.0...hearth-v1.13.0) (2026-12-10)
+
+
+### Features
+
+* **timeline:** copy a message or a link from the right-click menu ([085f6f1](https://github.com/TheGeeKing/hearth/commit/085f6f1402f96a39caaad1115c24a9790412530e))
+
+
+### Bug Fixes
+
+* **calls:** keep the call frame away from Tauri commands on Windows ([be25560](https://github.com/TheGeeKing/hearth/commit/be25560f95f1f738864bb1b4a823a9597cfd3c44))
+* **composer:** delete an account's drafts when it signs out ([1c94afd](https://github.com/TheGeeKing/hearth/commit/1c94afd88dfa0dd3b19633e1334e3f7a4c8cbf15))
+* **media:** delete opened attachments at startup and sign-out ([a84ab6d](https://github.com/TheGeeKing/hearth/commit/a84ab6d4bda019325ba0c5d30bf36b54cefa64ac))
+* **media:** only open real pictures with the default app ([672aac0](https://github.com/TheGeeKing/hearth/commit/672aac09951527aec8bb2b92093d0b270b6afe15))
+* **media:** only send files the user dropped ([aef68d9](https://github.com/TheGeeKing/hearth/commit/aef68d9e2e4f85868589a471c6378e43c90fd516))
+* **settings:** space out toggle cards on every page ([3a03b35](https://github.com/TheGeeKing/hearth/commit/3a03b350c87ae3486393f7ae3c10a44b6478041a))
+* **timeline:** show where links in formatted messages go ([229ed9d](https://github.com/TheGeeKing/hearth/commit/229ed9dc0510695c0e7a0ecb761b500b6f29da2e))
+
 ## [1.12.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.11.0...hearth-v1.12.0) (2026-12-09)
 
 
