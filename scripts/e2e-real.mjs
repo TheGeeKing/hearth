@@ -27,7 +27,9 @@ try {
       console.error("Start Docker Desktop, then run again.");
       process.exit(1);
     }
-    started = true;
+    // Take the homeserver down at the end only if this run is the one that started it.
+    const running = spawnSync("docker", [...compose, "ps", "-q"], { encoding: "utf8", shell: true }).stdout?.trim();
+    started = !running;
     if (run("docker", [...compose, "up", "-d", "--wait"]).status !== 0) throw new Error("the homeserver did not start");
   }
 

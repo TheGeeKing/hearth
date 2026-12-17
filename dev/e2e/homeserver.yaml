@@ -71,3 +71,6 @@ rc_invites:
 rc_admin_redaction:
   per_second: 1000
   burst_count: 1000
+rc_room_creation:
+  per_second: 1000
+  burst_count: 1000
