@@ -399,7 +399,7 @@ fn clean_reason(reason: Option<String>) -> Option<String> {
 /// What the server says this person's membership is right now (`join`,
 /// `invite`, `ban`, `leave`...), or `None` when they never had one. Our own
 /// copy can be behind, and these actions must not hit someone else.
-async fn server_membership(room: &Room, user: &UserId) -> CmdResult<Option<String>> {
+pub(crate) async fn server_membership(room: &Room, user: &UserId) -> CmdResult<Option<String>> {
     let request = get_state_event_for_key::v3::Request::new(
         room.room_id().to_owned(),
         StateEventType::RoomMember,
@@ -427,6 +427,16 @@ async fn levels_for_action(room: &Room, target: &UserId) -> CmdResult<RoomPowerL
 }
 
 /// Remove someone from the room; they can join again.
+async fn kick_in(room: &Room, target: &UserId, reason: Option<String>) -> CmdResult<()> {
+    let levels = levels_for_action(room, target).await?;
+    if !levels.user_can_kick_user(room.own_user_id(), target) {
+        return Err("You aren't allowed to remove this person from the room".into());
+    }
+    room.kick_user(target, clean_reason(reason).as_deref())
+        .await
+        .map_err(err)
+}
+
 #[tauri::command]
 pub async fn kick_user(
     auth: State<'_, AppState>,
@@ -436,14 +446,7 @@ pub async fn kick_user(
 ) -> CmdResult<()> {
     let client = current_client(&auth).await?;
     let room = get_room(&client, &room_id)?;
-    let target = parse_user_id(&user_id)?;
-    let levels = levels_for_action(&room, target).await?;
-    if !levels.user_can_kick_user(room.own_user_id(), target) {
-        return Err("You aren't allowed to remove this person from the room".into());
-    }
-    room.kick_user(target, clean_reason(reason).as_deref())
-        .await
-        .map_err(err)
+    kick_in(&room, parse_user_id(&user_id)?, reason).await
 }
 
 /// Take back an invitation. Only for a person who is invited right now: the
@@ -471,6 +474,16 @@ pub async fn cancel_invitation(
 }
 
 /// Remove someone from the room and keep them out.
+async fn ban_in(room: &Room, target: &UserId, reason: Option<String>) -> CmdResult<()> {
+    let levels = levels_for_action(room, target).await?;
+    if !levels.user_can_ban_user(room.own_user_id(), target) {
+        return Err("You aren't allowed to ban this person".into());
+    }
+    room.ban_user(target, clean_reason(reason).as_deref())
+        .await
+        .map_err(err)
+}
+
 #[tauri::command]
 pub async fn ban_user(
     auth: State<'_, AppState>,
@@ -480,14 +493,7 @@ pub async fn ban_user(
 ) -> CmdResult<()> {
     let client = current_client(&auth).await?;
     let room = get_room(&client, &room_id)?;
-    let target = parse_user_id(&user_id)?;
-    let levels = levels_for_action(&room, target).await?;
-    if !levels.user_can_ban_user(room.own_user_id(), target) {
-        return Err("You aren't allowed to ban this person".into());
-    }
-    room.ban_user(target, clean_reason(reason).as_deref())
-        .await
-        .map_err(err)
+    ban_in(&room, parse_user_id(&user_id)?, reason).await
 }
 
 /// Let a banned person join again. Sent to someone who isn't banned, the
@@ -698,10 +704,7 @@ pub async fn set_user_ignored(
 
 /// Open the existing DM with this user, or create an encrypted one.
 /// Returns the room ID.
-#[tauri::command]
-pub async fn start_dm(auth: State<'_, AppState>, user_id: String) -> CmdResult<String> {
-    let client = current_client(&auth).await?;
-    let user_id = parse_user_id(&user_id)?;
+async fn start_dm_in(client: &Client, user_id: &UserId) -> CmdResult<String> {
     if client.user_id() == Some(user_id) {
         return Err("That's you! Pick someone else.".into());
     }
@@ -716,6 +719,12 @@ pub async fn start_dm(auth: State<'_, AppState>, user_id: String) -> CmdResult<S
         .await
         .map_err(|e| format!("Could not start the chat: {e}"))?;
     Ok(room.room_id().to_string())
+}
+
+#[tauri::command]
+pub async fn start_dm(auth: State<'_, AppState>, user_id: String) -> CmdResult<String> {
+    let client = current_client(&auth).await?;
+    start_dm_in(&client, parse_user_id(&user_id)?).await
 }
 
 /// Create a room, in a space if `placement` names one. The room is created
