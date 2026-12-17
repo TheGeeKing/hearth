@@ -1,5 +1,6 @@
 // Emoji, GIF and sticker pickers, and the composer panel that holds them.
 import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
+import { isNarrow } from "./lib/platform";
 import type { JSX } from "@solidjs/web";
 import { Async } from "./ui";
 import {
@@ -127,7 +128,8 @@ export function EmojiPicker(props: { onPick: (emoji: string) => void; autofocus?
       <div class="picker-search">
         <input
           ref={(el) => {
-            if (props.autofocus) queueMicrotask(() => el.focus());
+            // On a phone the keyboard would cover half the emoji: search is a tap away.
+            if (props.autofocus && !isNarrow()) queueMicrotask(() => el.focus());
           }}
           type="search"
           placeholder="Search emoji"

@@ -1895,6 +1895,43 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
   @keyframes sheet-up { from { transform: translateY(100%); } }
   @keyframes sheet-fade { from { opacity: 0; } }
 
+  /* Pickers and profile cards: sheets along the bottom too. */
+  .floating-picker {
+    left: 0 !important;
+    right: 0;
+    top: auto !important;
+    bottom: 0;
+    width: auto !important;
+    height: min(62dvh, 460px) !important;
+    padding-bottom: env(safe-area-inset-bottom);
+    border: none;
+    border-radius: 20px 20px 0 0;
+    box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.45);
+    animation: sheet-up 0.22s cubic-bezier(0.22, 0.8, 0.24, 1);
+  }
+  .expression-panel {
+    left: 8px;
+    right: 8px;
+    width: auto;
+    height: min(52dvh, 420px);
+    border-radius: 16px;
+  }
+  .profile-backdrop { background: rgb(0 0 0 / 0.45); animation: sheet-fade 0.18s ease-out; }
+  .profile-card {
+    left: 0 !important;
+    right: 0;
+    top: auto !important;
+    bottom: 0;
+    width: auto !important;
+    max-height: 88dvh;
+    overflow-y: auto;
+    padding-bottom: env(safe-area-inset-bottom);
+    border-radius: 20px 20px 0 0;
+    overscroll-behavior: contain;
+    animation: sheet-up 0.22s cubic-bezier(0.22, 0.8, 0.24, 1);
+  }
+  .profile-card .profile-actions button { min-height: 48px; font-size: 1rem; }
+
   /* Side panels (threads, members, search, pins) cover the conversation. */
   .timeline-split { position: relative; }
   .thread-panel { position: absolute; inset: 0; z-index: 5; width: auto; border-left: none; }

@@ -234,6 +234,20 @@ test.describe("phone layout", () => {
     await expect.poll(() => app.locator(".reaction").count()).toBeGreaterThanOrEqual(reactions);
   });
 
+  test("the reaction picker is a sheet along the bottom and leaves the keyboard closed", async ({ app }) => {
+    await openGeneral(app);
+    await app.locator(".message", { hasText: "bring the mint" }).dispatchEvent("contextmenu", { clientX: 200, clientY: 630 });
+    await app.locator(".context-menu.sheet").getByRole("button", { name: "Add reaction" }).click();
+    const picker = app.locator(".floating-picker");
+    await expect(picker).toBeVisible();
+    await app.waitForTimeout(300);
+    const box = (await picker.boundingBox())!;
+    expect(box.x).toBe(0);
+    expect(box.width).toBe(390);
+    expect(Math.round(box.y + box.height)).toBe(780);
+    await expect(picker.getByPlaceholder("Search emoji")).not.toBeFocused();
+  });
+
   test("tapping outside a sheet closes it without touching what is below", async ({ app }) => {
     await openApp(app);
     await app.getByRole("button", { name: "Garden Club", exact: true }).click();
