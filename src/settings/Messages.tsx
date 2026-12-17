@@ -1,14 +1,17 @@
-// Settings page: how messages show who read them, and the search index.
+// Settings page: how messages show who read them (with sample messages that show
+// it), and the search index.
 import { Show } from "solid-js";
 import { startSearchIndex } from "../lib/api";
 import { credentialStore } from "../lib/platform";
 import { prefs, setPref } from "../lib/prefs";
 import { showError } from "../lib/toast";
 import { Toggle } from "../ui";
+import ChatPreview from "./ChatPreview";
 
 export default function MessagesSettings() {
   return (
     <>
+      <ChatPreview />
       <label class="settings-field">
         <span>Seen by</span>
         <select

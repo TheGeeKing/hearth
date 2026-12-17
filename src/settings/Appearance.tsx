@@ -1,10 +1,13 @@
-// Settings page: theme, text size and density. They apply as they are chosen.
+// Settings page: theme, text size and density, with sample messages that show
+// them. They apply as they are chosen.
 import { prefs, setPref, type TextSize, type ThemeChoice } from "../lib/prefs";
 import { Toggle } from "../ui";
+import ChatPreview from "./ChatPreview";
 
 export default function AppearanceSettings() {
   return (
     <>
+      <ChatPreview />
       <label class="settings-field">
         <span>Theme</span>
         <select value={prefs().theme} onChange={(e) => setPref("theme", e.currentTarget.value as ThemeChoice)}>

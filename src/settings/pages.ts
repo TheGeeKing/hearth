@@ -119,7 +119,8 @@ const BLOCK = ".toggle-row, .settings-field, .settings-key, .profile-field";
  */
 export function revealSetting(root: Element, title: string): boolean {
   const texts = root.querySelectorAll<HTMLElement>("h2, h3, strong, legend, dt, button, label > span, .settings-field > span");
-  const found = [...texts].find((el) => el.textContent?.trim().startsWith(title));
+  // The sample messages of a preview are not settings.
+  const found = [...texts].find((el) => !el.closest("[inert]") && el.textContent?.trim().startsWith(title));
   if (!found) return false;
   const block = found.closest<HTMLElement>(BLOCK) ?? found;
   block.scrollIntoView({ block: "center" });

@@ -19,3 +19,8 @@
 .account-name .profile-field { flex: 1; min-width: 0; }
 .account-name button { flex-shrink: 0; height: 38px; }
 .password-form { max-width: 440px; }
+
+/* Sample messages above the settings that change how messages look. */
+.chat-preview { margin: 0 0 1rem; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); overflow: hidden; }
+.chat-preview figcaption { padding: 6px 12px 0; }
+.chat-preview .chat-preview-messages { padding: 0 0 12px; }

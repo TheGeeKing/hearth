@@ -52,9 +52,12 @@ const loadedRooms = new Set<string>();
 
 export const avatarOf = (userId: string): string | undefined => knownAvatars[userId];
 
+/** The made-up room of the settings preview: nothing is asked about it. */
+export const PREVIEW_ROOM = "!preview:hearth.invalid";
+
 /** Learn names and avatars of a room's members, once per room. */
 export function ensureRoomMembers(roomId: string) {
-  if (loadedRooms.has(roomId)) return;
+  if (roomId === PREVIEW_ROOM || loadedRooms.has(roomId)) return;
   loadedRooms.add(roomId);
   listRoomMembers(roomId).then(
     (r) => {

@@ -97,7 +97,7 @@ room setting", as do call and widget state events.
 | Desktop notifications | Yes | Follow the rules; text can be hidden; opening one opens the conversation, also of another account (`notifications.rs`, `on_click`). Incoming calls show a notification. |
 | Tray, unread count | Yes | `tray.rs`; closing to the tray is a setting. |
 | Updates | Partial | The Windows installer and the AppImage update themselves; `.deb` and `.rpm` do not (`updates.rs`). |
-| Themes and text | Partial | Light, dark or the system's; three text sizes; compact mode (`settings/Appearance.tsx`). No custom themes. |
+| Themes and text | Partial | Light, dark or the system's; four text sizes; compact mode; sample messages show each choice, and the "seen by" style (`settings/Appearance.tsx`, `settings/ChatPreview.tsx`). No custom themes. |
 | Language | No | English only. |
 
 ## Calls and integrations

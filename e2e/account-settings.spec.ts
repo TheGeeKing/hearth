@@ -322,7 +322,7 @@ test("preferences saved by an older version keep their values", async ({ app }) 
   await expect(app.getByRole("switch", { name: /Show link previews/ })).not.toBeChecked();
   await expect(app.getByRole("switch", { name: /Link previews in encrypted/ })).toBeChecked();
   await settings(app).getByRole("button", { name: "Messages & search" }).click();
-  await expect(app.getByLabel("Seen by")).toHaveValue("text");
+  await expect(app.getByRole("combobox", { name: /^Seen by/ })).toHaveValue("text");
   await settings(app).getByRole("button", { name: "Appearance" }).click();
   await app.getByRole("switch", { name: /Compact mode/ }).check();
   const now = await app.evaluate(() => JSON.parse(localStorage.getItem("prefs")!));
