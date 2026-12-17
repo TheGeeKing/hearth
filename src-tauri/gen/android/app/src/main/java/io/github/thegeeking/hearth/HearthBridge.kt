@@ -1,5 +1,11 @@
 package io.github.thegeeking.hearth
 
+import androidx.core.content.ContextCompat
+import androidx.core.app.ActivityCompat
+import android.media.MediaScannerConnection
+import android.content.pm.PackageManager
+import android.app.Activity
+import android.Manifest
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -110,8 +116,7 @@ object HearthBridge {
    */
   @JvmStatic
   fun saveToDownloads(context: Context, name: String, bytes: ByteArray): String {
-    // Before Android 10 this needs the storage permission, which we don't ask for.
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return "Saving files needs Android 10 or newer."
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return saveWithPermission(context, name, bytes)
     val resolver = context.contentResolver
     val values = ContentValues().apply {
       put(MediaStore.Downloads.DISPLAY_NAME, name)
@@ -131,6 +136,37 @@ object HearthBridge {
         throw e
       }
       // There is no file explorer to open on the file, so say where it went.
+      Handler(Looper.getMainLooper()).post {
+        Toast.makeText(context, "Saved to Downloads", Toast.LENGTH_SHORT).show()
+      }
+      ""
+    } catch (e: Exception) {
+      e.message ?: "Could not save the file."
+    }
+  }
+
+  /** Android 7 to 9: write into the shared folder, once the user has allowed it. */
+  @Suppress("DEPRECATION")
+  private fun saveWithPermission(context: Context, name: String, bytes: ByteArray): String {
+    val permission = Manifest.permission.WRITE_EXTERNAL_STORAGE
+    if (ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED) {
+      val activity = context as? Activity ?: return "Allow Hearth to use storage in the phone's settings."
+      activity.runOnUiThread { ActivityCompat.requestPermissions(activity, arrayOf(permission), 0) }
+      return "Allow access to storage, then save again."
+    }
+    return try {
+      val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+      dir.mkdirs()
+      // Never replace a file that is already there.
+      var file = File(dir, name)
+      var n = 1
+      while (!file.createNewFile()) {
+        val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
+        file = File(dir, "${name.substring(0, dot)} ($n)${name.substring(dot)}")
+        n++
+      }
+      file.writeBytes(bytes)
+      MediaScannerConnection.scanFile(context, arrayOf(file.path), null, null)
       Handler(Looper.getMainLooper()).post {
         Toast.makeText(context, "Saved to Downloads", Toast.LENGTH_SHORT).show()
       }
