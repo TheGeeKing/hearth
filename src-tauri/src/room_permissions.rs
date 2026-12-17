@@ -14,7 +14,6 @@ use matrix_sdk::{
         events::{
             StateEventType,
             room::{
-                MediaSource,
                 member::MembershipState,
                 power_levels::{
                     RoomPowerLevels, RoomPowerLevelsEventContent, RoomPowerLevelsSource,
@@ -304,7 +303,7 @@ async fn describe_ranked(room: &Room, levels: RoomPowerLevels) -> Vec<RankedMemb
             display_name: member.and_then(|m| m.display_name()).map(str::to_owned),
             avatar: member
                 .and_then(|m| m.avatar_url())
-                .and_then(|url| serde_json::to_string(&MediaSource::Plain(url.to_owned())).ok()),
+                .and_then(crate::media::plain_source),
             rank,
             assignable_ranks: assignable(&levels, me, &user),
             is_gone: known.is_ok()

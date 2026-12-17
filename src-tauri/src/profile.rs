@@ -17,7 +17,7 @@ use matrix_sdk::{
     ruma::{
         RoomId, UserId,
         api::client::profile::{AvatarUrl, DisplayName},
-        events::room::{MediaSource, member::MembershipState, power_levels::UserPowerLevel},
+        events::room::{member::MembershipState, power_levels::UserPowerLevel},
     },
 };
 use serde::{Deserialize, Serialize};
@@ -68,7 +68,7 @@ pub async fn get_user_profile(
 ) -> CmdResult<Profile> {
     let client = current_client(&auth).await?;
     let user_id = parse_user_id(&user_id)?;
-    let avatar_json = |url| serde_json::to_string(&MediaSource::Plain(url)).ok();
+    let avatar_json = |url: matrix_sdk::ruma::OwnedMxcUri| crate::media::plain_source(&url);
     let verified = client
         .encryption()
         .get_user_identity(user_id)
@@ -174,7 +174,7 @@ async fn members_of(room: &Room, with_invited: bool) -> CmdResult<Vec<RoomMember
             avatar: m
                 .avatar_url()
                 .map(|u| u.to_owned())
-                .and_then(|u| serde_json::to_string(&MediaSource::Plain(u)).ok()),
+                .and_then(|u| crate::media::plain_source(&u)),
             power_level: match m.power_level() {
                 UserPowerLevel::Int(n) => Some(i64::from(n)),
                 _ => None,

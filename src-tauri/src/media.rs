@@ -6,16 +6,23 @@
 //! `mime=<type>` sets the response content type.
 
 use std::{
+    future::Future,
     path::{Path, PathBuf},
+    pin::Pin,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use matrix_sdk::{
     Client,
     attachment::{AttachmentInfo, BaseFileInfo, BaseImageInfo},
-    media::{MediaFormat, MediaRequestParameters, MediaThumbnailSettings},
+    config::RequestConfig,
+    media::{
+        DefaultMediaFetcher, MediaFetcher, MediaFormat, MediaRequestParameters,
+        MediaThumbnailSettings,
+    },
     ruma::{
-        EventId, UInt,
+        EventId, MxcUri, UInt,
         events::room::{MediaSource, message::TextMessageEventContent},
     },
 };
@@ -70,6 +77,62 @@ async fn current_client(app: &AppHandle) -> Option<Client> {
     app.state::<AppState>().client.lock().await.clone()
 }
 
+/// Tries for one picture or file: the SDK's own default retries a 5xx for up to
+/// 15 minutes, which only keeps a dead remote server busy.
+const MEDIA_TRIES: usize = 3;
+
+/// The SDK's downloader, with [`MEDIA_TRIES`] tries instead of 15 minutes of them.
+#[derive(Debug)]
+pub(crate) struct FewRetries;
+
+impl MediaFetcher for FewRetries {
+    fn fetch_media_content<'a>(
+        &'a self,
+        client: &'a Client,
+        request: &'a MediaRequestParameters,
+    ) -> Pin<Box<dyn Future<Output = matrix_sdk::Result<Vec<u8>>> + Send + 'a>> {
+        // No timeout, as the SDK does: a file takes as long as the network needs.
+        let config = client
+            .request_config()
+            .timeout(Some(Duration::MAX))
+            .retry_limit(MEDIA_TRIES);
+        DefaultMediaFetcher.fetch_media_content_with_config(client, request, config)
+    }
+
+    fn fetch_media_content_with_config<'a>(
+        &'a self,
+        client: &'a Client,
+        request: &'a MediaRequestParameters,
+        config: RequestConfig,
+    ) -> Pin<Box<dyn Future<Output = matrix_sdk::Result<Vec<u8>>> + Send + 'a>> {
+        DefaultMediaFetcher.fetch_media_content_with_config(client, request, config)
+    }
+}
+
+/// JSON `MediaSource` for a picture named by its `mxc://` address, or `None`
+/// when the address is not one: events from other clients may hold any text.
+pub(crate) fn plain_source(url: &MxcUri) -> Option<String> {
+    url.is_valid()
+        .then(|| serde_json::to_string(&MediaSource::Plain(url.to_owned())).ok())
+        .flatten()
+}
+
+/// A source the media server can be asked for.
+fn askable(source: &MediaSource) -> bool {
+    match source {
+        MediaSource::Plain(url) => url.is_valid(),
+        MediaSource::Encrypted(file) => file.url.is_valid(),
+    }
+}
+
+/// The server answered that it can't make this thumbnail (a 4xx): the file may
+/// still come. Not when it is down or unreachable: the file would fail the same
+/// way.
+fn thumbnail_refused(e: &matrix_sdk::Error) -> bool {
+    e.as_client_api_error()
+        .is_some_and(|api| api.status_code.is_client_error())
+}
+
 async fn fetch(
     client: &Client,
     source: MediaSource,
@@ -89,7 +152,7 @@ async fn fetch(
     match client.media().get_media_content(&request, true).await {
         Ok(bytes) => Ok(bytes),
         // Some servers can't thumbnail some formats: fall back to the file.
-        Err(_) if matches!(request.format, MediaFormat::Thumbnail(_)) => {
+        Err(e) if matches!(request.format, MediaFormat::Thumbnail(_)) && thumbnail_refused(&e) => {
             let request = MediaRequestParameters {
                 source,
                 format: MediaFormat::File,
@@ -230,6 +293,9 @@ pub async fn serve(app: AppHandle, request: Request<Vec<u8>>) -> Response<Vec<u8
     let Ok(source) = serde_json::from_str::<MediaSource>(&json) else {
         return text_response(StatusCode::BAD_REQUEST, "invalid media source");
     };
+    if !askable(&source) {
+        return text_response(StatusCode::NOT_FOUND, "not a Matrix media address");
+    }
 
     let mut thumbnail = None;
     let mut mime = None;
@@ -791,6 +857,10 @@ pub async fn send_file_bytes(
 
 #[cfg(test)]
 mod tests {
+    use matrix_sdk::{ruma::media::Method, test_utils::mocks::MatrixMockServer};
+    use serde_json::json;
+    use wiremock::ResponseTemplate;
+
     use super::*;
 
     #[test]
@@ -951,5 +1021,63 @@ mod tests {
         let json = r#"{"url":"mxc://example.org/abc"}"#;
         let source: MediaSource = serde_json::from_str(json).unwrap();
         assert!(matches!(source, MediaSource::Plain(_)));
+    }
+
+    #[test]
+    fn only_mxc_addresses_are_asked_for() {
+        let web = <&MxcUri>::from("https://example.org/a.png");
+        let mxc = <&MxcUri>::from("mxc://example.org/abc");
+        assert_eq!(plain_source(web), None);
+        assert!(plain_source(mxc).is_some());
+        assert!(!askable(&MediaSource::Plain(web.to_owned())));
+        assert!(askable(&MediaSource::Plain(mxc.to_owned())));
+    }
+
+    /// The thumbnail endpoint answering `status` `tries` times, and the whole
+    /// file asked for `files` times.
+    async fn dead_thumbnail(
+        status: u16,
+        tries: u64,
+        files: u64,
+    ) -> (MatrixMockServer, Client, MediaSource) {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        server
+            .mock_authed_media_thumbnail(Method::Scale, 32, 32, false)
+            .respond_with(ResponseTemplate::new(status).set_body_json(json!({
+                "errcode": "M_UNKNOWN",
+                "error": "no thumbnail",
+            })))
+            .expect(tries)
+            .mount()
+            .await;
+        server
+            .mock_authed_media_download()
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(b"file".to_vec()))
+            .expect(files)
+            .mount()
+            .await;
+        let source = MediaSource::Plain(<&MxcUri>::from("mxc://example.org/abc").to_owned());
+        (server, client, source)
+    }
+
+    #[tokio::test]
+    async fn a_dead_server_is_not_asked_for_the_whole_file_too() {
+        let (_server, client, source) = dead_thumbnail(502, 1, 0).await;
+        assert!(fetch(&client, source, Some((32, 32))).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_refused_thumbnail_falls_back_to_the_file() {
+        let (_server, client, source) = dead_thumbnail(400, 1, 1).await;
+        let bytes = fetch(&client, source, Some((32, 32))).await.unwrap();
+        assert_eq!(bytes, b"file");
+    }
+
+    #[tokio::test]
+    async fn a_download_gives_up_after_a_few_tries() {
+        let (_server, client, source) = dead_thumbnail(502, MEDIA_TRIES as u64, 0).await;
+        client.set_media_fetcher(Arc::new(FewRetries)).await;
+        assert!(fetch(&client, source, Some((32, 32))).await.is_err());
     }
 }

@@ -1,6 +1,6 @@
 //! Sign-in, session restore and sign-out commands.
 
-use std::{collections::HashMap, time::Duration};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use matrix_sdk::{
     Client, SessionChange, SqliteStoreConfig,
@@ -145,7 +145,7 @@ async fn build_client(
         Server::UserInput(s) => Client::builder().server_name_or_homeserver_url(s.trim()),
         Server::Resolved(url) => Client::builder().homeserver_url(url),
     };
-    Ok(builder
+    let client = builder
         .with_encryption_settings(EncryptionSettings {
             // Brand-new accounts get a cross-signing identity right away.
             auto_enable_cross_signing: true,
@@ -163,7 +163,11 @@ async fn build_client(
         )
         .handle_refresh_tokens()
         .build()
-        .await?)
+        .await?;
+    client
+        .set_media_fetcher(Arc::new(crate::media::FewRetries))
+        .await;
+    Ok(client)
 }
 
 /// A client being signed in, with its own new account ID and store folder.

@@ -12,10 +12,7 @@ use matrix_sdk::{
     ruma::{
         OwnedMxcUri, OwnedUserId, RoomId, UserId,
         api::{client::user_directory::search_users, error::ErrorBody},
-        events::{
-            ignored_user_list::IgnoredUserListEventContent,
-            room::{MediaSource, member::MembershipState},
-        },
+        events::{ignored_user_list::IgnoredUserListEventContent, room::member::MembershipState},
     },
 };
 use serde::Serialize;
@@ -73,7 +70,7 @@ impl FoundPerson {
         Self {
             user_id: user_id.to_string(),
             display_name: name.map(str::to_owned),
-            avatar: avatar.and_then(|url| serde_json::to_string(&MediaSource::Plain(url)).ok()),
+            avatar: avatar.and_then(|url| crate::media::plain_source(&url)),
         }
     }
 }

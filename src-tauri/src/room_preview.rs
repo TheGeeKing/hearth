@@ -4,7 +4,6 @@ use matrix_sdk::{
     Client, RoomState,
     ruma::{
         OwnedServerName, RoomOrAliasId,
-        events::room::MediaSource,
         room::{JoinRuleSummary, RoomType},
     },
 };
@@ -68,7 +67,7 @@ async fn preview(client: &Client, target: &str, via: &[String]) -> CmdResult<Roo
         topic: found.topic.filter(|t| !t.trim().is_empty()),
         avatar: found
             .avatar_url
-            .and_then(|url| serde_json::to_string(&MediaSource::Plain(url)).ok()),
+            .and_then(|url| crate::media::plain_source(&url)),
         members: found.num_joined_members,
         is_space: found.room_type == Some(RoomType::Space),
         join_rule: match found.join_rule {

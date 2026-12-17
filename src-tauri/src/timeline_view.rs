@@ -368,7 +368,7 @@ fn profile_avatar(profile: &TimelineDetails<matrix_sdk_ui::timeline::Profile>) -
         TimelineDetails::Ready(profile) => profile
             .avatar_url
             .clone()
-            .map(|url| source_json(&MediaSource::Plain(url))),
+            .and_then(|url| crate::media::plain_source(&url)),
         _ => None,
     }
 }

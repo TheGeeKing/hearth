@@ -25,8 +25,7 @@ use matrix_sdk::{
         },
         events::{
             MessageLikeEventType, StateEventType, SyncStateEvent,
-            room::{MediaSource, power_levels::RoomPowerLevels},
-            space::child::SpaceChildEventContent,
+            room::power_levels::RoomPowerLevels, space::child::SpaceChildEventContent,
         },
     },
 };
@@ -189,7 +188,7 @@ impl RoomSummary {
         let dm_user = dm_user(room).await;
         let avatar = avatar_url(room, dm_user.as_deref(), label.former.as_ref())
             .await
-            .and_then(|url| serde_json::to_string(&MediaSource::Plain(url)).ok());
+            .and_then(|url| crate::media::plain_source(&url));
         let (encrypted, encryption_known) = encryption_flags(&room.encryption_state());
         Self {
             room_id: room.room_id().to_string(),

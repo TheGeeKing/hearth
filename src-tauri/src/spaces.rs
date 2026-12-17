@@ -18,7 +18,7 @@ use matrix_sdk::{
         },
         events::{
             AnyInitialStateEvent, InitialStateEvent, StateEventType,
-            room::{MediaSource, encryption::RoomEncryptionEventContent},
+            room::encryption::RoomEncryptionEventContent,
             space::{child::SpaceChildEventContent, parent::SpaceParentEventContent},
         },
         room::{JoinRuleSummary, RoomType},
@@ -212,7 +212,7 @@ fn child_view(client: &Client, room: &SpaceRoom) -> SpaceChildView {
         avatar: room
             .avatar_url
             .clone()
-            .and_then(|url| serde_json::to_string(&MediaSource::Plain(url)).ok()),
+            .and_then(|url| crate::media::plain_source(&url)),
         members: room.num_joined_members,
         is_space: room.room_type == Some(RoomType::Space),
         children_count: room.children_count,

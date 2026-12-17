@@ -15,7 +15,6 @@ use matrix_sdk::{
             StateEventType,
             ignored_user_list::IgnoredUserListEventContent,
             room::{
-                MediaSource,
                 member::MembershipState,
                 power_levels::{RoomPowerLevels, UserPowerLevel},
             },
@@ -540,9 +539,7 @@ async fn banned_in(room: &Room) -> CmdResult<Vec<BannedPerson>> {
         people.push(BannedPerson {
             user_id: m.user_id().to_string(),
             display_name: m.display_name().map(str::to_owned),
-            avatar: m
-                .avatar_url()
-                .and_then(|u| serde_json::to_string(&MediaSource::Plain(u.to_owned())).ok()),
+            avatar: m.avatar_url().and_then(crate::media::plain_source),
             reason: m
                 .event()
                 .reason()

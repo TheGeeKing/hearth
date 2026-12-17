@@ -112,7 +112,7 @@ pub async fn room_settings(auth: State<'_, AppState>, room_id: String) -> CmdRes
         topic: room.topic().unwrap_or_default(),
         avatar: room
             .avatar_url()
-            .and_then(|url| serde_json::to_string(&MediaSource::Plain(url)).ok()),
+            .and_then(|url| crate::media::plain_source(&url)),
         can_edit_name: can(StateEventType::RoomName),
         can_edit_topic: can(StateEventType::RoomTopic),
         can_edit_avatar: can(StateEventType::RoomAvatar),
