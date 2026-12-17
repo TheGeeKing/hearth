@@ -25,7 +25,7 @@ import PushSettingsPanel from "./PushSettings";
 import SessionsSettings from "./SessionsSettings";
 import EncryptionSettings from "./EncryptionSettings";
 import { checkForUpdate, installUpdate, RELEASES_URL, updateState } from "./lib/updater";
-import { isMobile, isNarrow } from "./lib/platform";
+import { isMobile, isNarrow, NARROW_QUERY } from "./lib/platform";
 import { closeOnBack } from "./lib/backClose";
 import { getVersion } from "@tauri-apps/api/app";
 
@@ -403,7 +403,7 @@ export default function SettingsDialog(props: {
 }) {
   const [page, setPage] = createSignal<PageId>("account");
   // A phone shows the list of sections first, then one section over it.
-  const narrow = isNarrow();
+  const [narrow, setNarrow] = createSignal(isNarrow());
   const [pageOpen, setPageOpen] = createSignal(false);
   const pageLabel = () => NAV.flatMap((g) => g.pages).find((p) => p.id === page())?.label ?? "";
   /** Lets the system back button close the open section first (phones). */
@@ -412,7 +412,7 @@ export default function SettingsDialog(props: {
 
   function openPage(id: PageId) {
     setPage(id);
-    if (!narrow) return;
+    if (!narrow()) return;
     setPageOpen(true);
     releasePage = closeOnBack(() => {
       releasePage = undefined;
@@ -426,18 +426,33 @@ export default function SettingsDialog(props: {
     setPageOpen(false);
   }
 
-  onSettled(() => closeOnBack(() => props.onClose()));
+  onSettled(() => {
+    let release = closeOnBack(() => props.onClose());
+    // The window can be resized, or the phone turned, while this is open.
+    const media = window.matchMedia?.(NARROW_QUERY);
+    const changed = () => {
+      closePage();
+      release();
+      release = closeOnBack(() => props.onClose());
+      setNarrow(isNarrow());
+    };
+    media?.addEventListener?.("change", changed);
+    return () => {
+      media?.removeEventListener?.("change", changed);
+      release();
+    };
+  });
   useEscape(() => props.onClose());
 
   return (
     <div
-      class={["settings-screen", { narrow, "page-open": pageOpen() }]}
+      class={["settings-screen", { narrow: narrow(), "page-open": pageOpen() }]}
       role="dialog"
       aria-modal="true"
       aria-label="Settings"
     >
       <nav class="settings-nav">
-        <Show when={narrow}>
+        <Show when={narrow()}>
           <header class="settings-phone-header">
             <h1>Settings</h1>
             <button class="icon-button" title="Close settings" aria-label="Close settings" onClick={() => props.onClose()}>
@@ -471,7 +486,7 @@ export default function SettingsDialog(props: {
       </nav>
 
       <main class="settings-content">
-        <Show when={narrow}>
+        <Show when={narrow()}>
           <header class="settings-phone-header">
             <button class="icon-button" title="Back to settings" aria-label="Back to settings" onClick={closePage}>
               <ArrowLeftIcon size={22} />
