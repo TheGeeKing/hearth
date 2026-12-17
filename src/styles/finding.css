@@ -35,7 +35,9 @@
 }
 
 /* The row of chips above the room list. */
-.list-filter { padding: 0 8px 6px; display: flex; flex-direction: column; gap: 6px; }
+.list-filter { padding: 8px 8px 0; display: flex; flex-direction: column; gap: 6px; }
+/* The row has its own space above; the list needs only a little more below it. */
+.list-filter ~ .room-list { padding-top: 4px; }
 .list-filter-row { display: flex; align-items: center; gap: 4px; }
 /* The chips scroll sideways rather than wrap: wrapping left the search button
    alone on an empty row. */
