@@ -397,6 +397,23 @@ pub fn private_receipts(app: &AppHandle) -> bool {
     load(app).private_receipts
 }
 
+/// Whether read receipts may be made private: the homeserver must know them,
+/// or rooms would stay unread. Going back to public asks nothing.
+async fn private_allowed(client: Option<&matrix_sdk::Client>, private: bool) -> CmdResult<()> {
+    if !private {
+        return Ok(());
+    }
+    let client = client.ok_or("Not signed in")?;
+    let supported = crate::receipts::private_supported(client)
+        .await
+        .map_err(|e| format!("Could not ask the homeserver: {e}"))?;
+    if supported {
+        Ok(())
+    } else {
+        Err("Your homeserver doesn't support private read receipts".into())
+    }
+}
+
 /// Send read receipts privately from now on, or publicly again. Applies to
 /// every account. Refused when the homeserver doesn't know private receipts:
 /// rooms would stay unread.
@@ -406,15 +423,8 @@ pub async fn set_private_receipts(
     auth: State<'_, AppState>,
     private: bool,
 ) -> CmdResult<SettingsView> {
-    if private {
-        let client = auth.client.lock().await.clone().ok_or("Not signed in")?;
-        let supported = crate::receipts::private_supported(&client)
-            .await
-            .map_err(|e| format!("Could not ask the homeserver: {e}"))?;
-        if !supported {
-            return Err("Your homeserver doesn't support private read receipts".into());
-        }
-    }
+    let client = auth.client.lock().await.clone();
+    private_allowed(client.as_ref(), private).await?;
     let settings = change(&app, |settings| settings.private_receipts = private)
         .map_err(|e| format!("{e:#}"))?;
     Ok(view(&settings))
