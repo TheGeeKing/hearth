@@ -1,11 +1,12 @@
-import { expect, type Locator, type Page } from "@playwright/test";
 import type { App } from "./app";
+import { expect } from "./expect";
 import { MatrixError, type Event, type Matrix } from "./server";
+import type { Loc, Ui } from "./ui-types";
 
 /** What a person does in the window, in the words the window has. */
 
 /** The row of a room in the sidebar. */
-export const roomRow = (page: Page, roomId: string): Locator => page.locator(`[data-room-id="${roomId}"]`);
+export const roomRow = (page: Ui, roomId: string): Loc => page.locator(`[data-room-id="${roomId}"]`);
 
 /** Open a room from the sidebar and wait for its composer. */
 export async function openRoom(app: App, roomId: string): Promise<void> {
@@ -17,10 +18,10 @@ export async function openRoom(app: App, roomId: string): Promise<void> {
   await expect(composer(app.page)).toBeVisible();
 }
 
-export const composer = (page: Page): Locator => page.getByPlaceholder(/^Message [#@]/);
+export const composer = (page: Ui): Loc => page.getByPlaceholder(/^Message [#@]/);
 
 /** A message of the timeline with this text. */
-export const message = (page: Page, text: string): Locator =>
+export const message = (page: Ui, text: string): Loc =>
   page.locator(".message", { has: page.locator(".message-body", { hasText: text }) });
 
 /** Type a message in the open room and send it with Enter. */
@@ -118,10 +119,10 @@ export async function muteInUi(app: App, roomId: string): Promise<void> {
 }
 
 /** The rail's button of a space. */
-export const spaceButton = (page: Page, spaceId: string): Locator => page.locator(`[data-space-id="${spaceId}"] button`);
+export const spaceButton = (page: Ui, spaceId: string): Loc => page.locator(`[data-space-id="${spaceId}"] button`);
 
 /** The row of a room in the home of the open space. */
-export const homeRow = (page: Page, name: string): Locator => page.locator(".space-room", { hasText: name });
+export const homeRow = (page: Ui, name: string): Loc => page.locator(".space-room", { hasText: name });
 
 /** Open a space from the rail, then its home (the rail shows the room the space was last on). */
 export async function openSpace(app: App, spaceId: string): Promise<void> {

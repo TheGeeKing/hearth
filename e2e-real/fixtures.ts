@@ -1,8 +1,9 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { test as base, expect, type TestInfo } from "@playwright/test";
-import { launch, signIn, type App } from "./app";
+import { test as base, type TestInfo } from "@playwright/test";
+import { homeOf, launch, signIn, type App } from "./app";
+import { expect } from "./expect";
 import { Proxy } from "./proxy";
 import { createUser, HOMESERVER, Matrix, type User } from "./server";
 
@@ -31,6 +32,7 @@ export async function removeRoot(root: string): Promise<void> {
   for (let i = 0; i < 40; i++) {
     try {
       rmSync(root, { recursive: true, force: true });
+      rmSync(homeOf(root), { recursive: true, force: true });
       return;
     } catch {
       await new Promise((done) => setTimeout(done, 500));

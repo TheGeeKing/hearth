@@ -1,17 +1,29 @@
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, expect, type Browser, type Page } from "@playwright/test";
+import { chromium, type Browser, type Page } from "@playwright/test";
 import { BAD } from "../e2e/fixtures";
+import { expect } from "./expect";
+import { appProcesses, killTree } from "./platform";
 import type { Proxy } from "./proxy";
 import type { User } from "./server";
+import type { Ui } from "./ui-types";
+import { Session, WebDriverUi } from "./webdriver";
+
+export { appProcesses };
 
 const REPO = fileURLToPath(new URL("..", import.meta.url));
 
-/** The binary `pnpm e2e:real` builds (`CARGO_TARGET_DIR=src-tauri/target/e2e`). */
-export const EXE = process.env.E2E_EXE ?? path.join(REPO, "src-tauri", "target", "e2e", "debug", "hearth.exe");
+/** The binary `pnpm e2e:real` builds (in `src-tauri/target/e2e`, or `E2E_TARGET_DIR`). */
+export const EXE =
+  process.env.E2E_EXE ??
+  path.join(
+    process.env.E2E_TARGET_DIR ?? path.join(REPO, "src-tauri", "target", "e2e"),
+    "debug",
+    process.platform === "win32" ? "hearth.exe" : "hearth",
+  );
 
 export type LaunchOptions = {
   /** An empty folder of this test's own: the app keeps everything in it. */
@@ -24,14 +36,14 @@ export type LaunchOptions = {
 
 export type App = {
   /** The window. Changes after `relaunch`. */
-  page: Page;
+  page: Ui;
   root: string;
   pid: number;
   /** What the page logged that means something is wrong (`BAD` of the browser tests). */
   problems: string[];
   /** The process's own output. */
   logs: () => string;
-  /** Quit as the tray's "Quit" does, and wait until the process and its WebView2 are gone. */
+  /** Quit as the tray's "Quit" does, and wait until the process and its web view are gone. */
   quit(): Promise<void>;
   /** End it as a crash would: this process and its children only. */
   kill(): Promise<void>;
@@ -52,31 +64,22 @@ const freePort = () =>
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-/** The command lines of the WebView2 processes whose profile is under `root`. */
-export function webviewProcesses(root: string): string[] {
-  const script =
-    "Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" | " +
-    "Where-Object { $_.CommandLine -and $_.CommandLine.ToLower().Contains($env:E2E_ROOT.ToLower()) } | " +
-    "ForEach-Object { $_.CommandLine }";
-  const out = execFileSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], {
-    env: { ...process.env, E2E_ROOT: root },
-    encoding: "utf8",
-  });
-  return out.split(/\r?\n/).filter(Boolean);
-}
-
 /** Make the root of a test: the folder, its marker, and the temporary folder the app is given. */
 export function prepareRoot(root: string): void {
   mkdirSync(path.join(root, "temp"), { recursive: true });
   writeFileSync(path.join(root, ".hearth-e2e"), "");
 }
 
-/** Start one instance and attach to its window. */
-export async function launch(options: LaunchOptions): Promise<App> {
+/** Start one instance and attach to its window: over CDP to WebView2 on Windows, through WebKitWebDriver on Linux. */
+export function launch(options: LaunchOptions): Promise<App> {
   // The run's own process number is part of the name: the app's single-instance lock is by name,
   // and a second run on the machine (another checkout, say) must not find the first one's "alice".
-  const instance = `${options.instance}-${process.pid.toString(36)}`;
-  const { root } = options;
+  const named = { ...options, instance: `${options.instance}-${process.pid.toString(36)}` };
+  return process.platform === "win32" ? launchWindows(named, options) : launchLinux(named, options);
+}
+
+async function launchWindows(options: LaunchOptions, asked: LaunchOptions): Promise<App> {
+  const { root, instance } = options;
   prepareRoot(root);
   const port = await freePort();
   const temp = path.join(root, "temp");
@@ -136,7 +139,7 @@ export async function launch(options: LaunchOptions): Promise<App> {
   const gone = async (timeout: number) => {
     const until = Date.now() + timeout;
     while (Date.now() < until) {
-      if (exited && webviewProcesses(root).length === 0) return true;
+      if (exited && appProcesses(root).length === 0) return true;
       await sleep(250);
     }
     return false;
@@ -160,11 +163,146 @@ export async function launch(options: LaunchOptions): Promise<App> {
       await browser?.close().catch(() => {});
       if (!exited && child.pid) {
         // Only the process this run started, and what it started.
-        execFileSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+        killTree(child.pid, root);
       }
       expect(await gone(30_000), `Hearth ${instance} did not stop`).toBe(true);
     },
-    relaunch: () => launch(options),
+    relaunch: () => launch(asked),
+  };
+  return app;
+}
+
+/** A string as one word of a shell script. */
+const sh = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+
+/**
+ * The home folder an instance on Linux is given, outside its root and gone with it (`removeRoot`): the
+ * app must keep its files under the root, so nothing it makes in its home is expected, and the
+ * isolation test looks.
+ */
+export const homeOf = (root: string) => `${root}-home`;
+
+/**
+ * Start one instance on Linux and attach to its window through WebKitWebDriver. The driver starts the
+ * app through a script of the instance's own: the environment, the log and the process id do not
+ * depend on what the driver passes on.
+ */
+async function launchLinux(options: LaunchOptions, asked: LaunchOptions): Promise<App> {
+  const { root, instance } = options;
+  prepareRoot(root);
+  const home = homeOf(root);
+  mkdirSync(home, { recursive: true });
+  const files = {
+    script: path.join(root, "launch.sh"),
+    pid: path.join(root, "hearth.pid"),
+    log: path.join(root, "app.log"),
+    driver: path.join(root, "driver.log"),
+    problems: path.join(root, "problems.log"),
+  };
+  // The window is never given the focus (so pop-ups show, as they do for a person elsewhere),
+  // but the page behaves as the focused one. `exec` keeps the process id the script wrote.
+  writeFileSync(
+    files.script,
+    [
+      "#!/bin/sh",
+      `export HEARTH_E2E_ROOT=${sh(root)} HEARTH_E2E_INSTANCE=${sh(instance)}`,
+      `export TMPDIR=${sh(path.join(root, "temp"))} HOME=${sh(home)}`,
+      "export TAURI_WEBVIEW_AUTOMATION=true HEARTH_E2E_PAGE_SCRIPT=1 NO_AT_BRIDGE=1 GDK_BACKEND=x11",
+      `echo $ > ${sh(files.pid)}`,
+      `exec ${sh(EXE)} "$@" >> ${sh(files.log)} 2>&1`,
+      "",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+
+  const port = await freePort();
+  const driver: ChildProcess = spawn("WebKitWebDriver", [`--port=${port}`, "--host=127.0.0.1"], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const driverOutput: string[] = [];
+  driver.stdout?.on("data", (d) => driverOutput.push(String(d)));
+  driver.stderr?.on("data", (d) => driverOutput.push(String(d)));
+  let driverExited = false;
+  driver.on("exit", () => (driverExited = true));
+  const read = (file: string) => (existsSync(file) ? readFileSync(file, "utf8") : "");
+  const logs = () => `${read(files.log)}${driverOutput.length ? `\n--- WebKitWebDriver ---\n${driverOutput.join("")}` : ""}`;
+  const stopDriver = () => {
+    if (!driverExited) driver.kill("SIGKILL");
+  };
+
+  let session: Session;
+  try {
+    for (let i = 0; i < 100; i++) {
+      if (driverExited) throw new Error("WebKitWebDriver exited");
+      if (await fetch(`http://127.0.0.1:${port}/status`).then((r) => r.ok, () => false)) break;
+      await sleep(100);
+    }
+    session = await Session.start(port, files.script);
+    for (let i = 0; i < 120; i++) {
+      const ready = await session
+        .execute<boolean>("return document.readyState === 'complete' && !!document.body && !!window.__TAURI_INTERNALS__")
+        .catch(() => false);
+      if (ready) break;
+      await sleep(500);
+    }
+  } catch (e) {
+    killTree(driverExited ? undefined : driver.pid, root);
+    stopDriver();
+    throw new Error(`could not attach to the window of ${instance}: ${e instanceof Error ? e.message : e}\n${logs()}`);
+  }
+
+  const gone = async (timeout: number) => {
+    const until = Date.now() + timeout;
+    while (Date.now() < until) {
+      if (appProcesses(root).length === 0) return true;
+      await sleep(250);
+    }
+    return false;
+  };
+
+  // What the page reported (see `e2e::plugin`): the errors, and the messages `BAD` takes for wrong.
+  const problems = (): string[] =>
+    read(files.problems)
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as { kind: string; text: string })
+      .flatMap(({ kind, text }) => {
+        if (kind === "pageerror") return [`pageerror: ${text.split("\n")[0]}`];
+        return BAD.test(text) ? [`${kind}: ${text.split("\n")[0].slice(0, 200)}`] : [];
+      });
+
+  const app: App = {
+    page: new WebDriverUi(session),
+    root,
+    pid: Number(read(files.pid)) || 0,
+    get problems() {
+      return problems();
+    },
+    logs,
+    invoke: async (command, args) => {
+      const answer = await session.executeAsync<{ value?: unknown; error?: string }>(
+        "const [c, a, done] = arguments; window.__TAURI_INTERNALS__.invoke(c, a).then((value) => done({ value }), (e) => done({ error: String((e && e.message) || e) }));",
+        [command, args ?? {}],
+      );
+      if (answer.error !== undefined) throw new Error(answer.error);
+      return answer.value as never;
+    },
+    async quit() {
+      // The page dies with the process, so the call may never answer.
+      await session
+        .executeAsync("const done = arguments[arguments.length - 1]; window.__TAURI_INTERNALS__.invoke('e2e_quit').then(() => done(null), () => done(null));", [], 5_000)
+        .catch(() => {});
+      const quit = await gone(30_000);
+      await session.close();
+      stopDriver();
+      expect(quit, `Hearth ${instance} did not quit, or left processes behind`).toBe(true);
+    },
+    async kill() {
+      killTree(driverExited ? undefined : driver.pid, root);
+      stopDriver();
+      expect(await gone(30_000), `Hearth ${instance} did not stop`).toBe(true);
+    },
+    relaunch: () => launch(asked),
   };
   return app;
 }
@@ -177,7 +315,7 @@ const LOGIN = {
 };
 
 /** What shows when a session is signed in: the user panel's settings button. */
-export const signedIn = (page: Page) => page.getByTitle("Settings");
+export const signedIn = (page: Ui) => page.getByTitle("Settings");
 
 /** Sign in through the login form, with the proxy's address as the homeserver. */
 export async function signIn(app: App, proxy: Proxy, user: User): Promise<void> {

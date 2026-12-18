@@ -2,9 +2,10 @@ import { signedIn, type App } from "./app";
 import { expect, test, type Person } from "./fixtures";
 import type { Matrix } from "./server";
 import { homeRow, makeSpace, openSpace, openSpaceMenu, roomRow, spaceButton } from "./ui";
+import type { Ui } from "./ui-types";
 
 /** Invite a person to the open space from its home, by their ID. */
-async function inviteToSpace(page: import("@playwright/test").Page, userId: string) {
+async function inviteToSpace(page: Ui, userId: string) {
   await page.locator(".space-home").getByRole("button", { name: "Invite" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Search people").fill(userId);

@@ -1,4 +1,4 @@
-import { launch, prepareRoot, signedIn, signIn, webviewProcesses } from "./app";
+import { appProcesses, launch, prepareRoot, signedIn, signIn } from "./app";
 import { expect, freshRoot, removeRoot, test } from "./fixtures";
 import { Proxy } from "./proxy";
 import { HOMESERVER } from "./server";
@@ -21,9 +21,9 @@ test("[smoke] sign in through the proxy, quit, and come back signed in", async (
     await expect.poll(() => proxy.syncs, { message: "sync traffic through the proxy" }).toBeGreaterThan(0);
     expect(await app.invoke("list_accounts")).toHaveLength(1);
 
-    // e2e_quit ends the process and leaves no WebView2 of this root behind.
+    // e2e_quit ends the process and leaves no web view of this root behind.
     await app.quit();
-    expect(webviewProcesses(root)).toEqual([]);
+    expect(appProcesses(root)).toEqual([]);
 
     // The session comes back from the file credential store.
     expect(readdirSync(path.join(root, "credentials")).length).toBeGreaterThan(0);
