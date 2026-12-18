@@ -275,7 +275,11 @@ pub fn e2e_to_screen(app: AppHandle) -> Option<i64> {
     let _ = window.set_focus();
     // The window in front is not enough: the web view inside it must hold the keyboard.
     let _ = AsRef::<tauri::Webview>::as_ref(&window).set_focus();
-    window.hwnd().ok().map(|h| h.0 as i64)
+    #[cfg(windows)]
+    return window.hwnd().ok().map(|h| h.0 as i64);
+    // Only Windows has a handle to give (the key-typing test is Windows only).
+    #[cfg(not(windows))]
+    None
 }
 
 /// Send the window back out of sight after `e2e_to_screen`.
