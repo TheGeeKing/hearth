@@ -73,7 +73,10 @@ export function prepareRoot(root: string): void {
 
 /** Start one instance and attach to its window. */
 export async function launch(options: LaunchOptions): Promise<App> {
-  const { root, instance } = options;
+  // The run's own process number is part of the name: the app's single-instance lock is by name,
+  // and a second run on the machine (another checkout, say) must not find the first one's "alice".
+  const instance = `${options.instance}-${process.pid.toString(36)}`;
+  const { root } = options;
   prepareRoot(root);
   const port = await freePort();
   const temp = path.join(root, "temp");
