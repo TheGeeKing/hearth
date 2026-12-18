@@ -107,3 +107,12 @@ export async function waitForEvents(
     .toBe(count);
   return found;
 }
+
+/** Mute a room until it is turned back on, from its row's menu. */
+export async function muteInUi(app: App, roomId: string): Promise<void> {
+  await roomRow(app.page, roomId).click({ button: "right" });
+  await app.page.getByRole("menuitem", { name: /^Notifications/ }).click();
+  await app.page.getByRole("menuitem", { name: /^Mute for/ }).click();
+  await app.page.getByRole("menuitem", { name: "Until I turn it back on" }).click();
+  await expect(app.page.getByRole("menu")).toHaveCount(0);
+}

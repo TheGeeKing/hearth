@@ -80,6 +80,10 @@ export class Matrix {
     return this.call("POST", `/join/${encodeURIComponent(roomIdOrAlias)}`, {});
   }
 
+  leave(roomId: string) {
+    return this.call("POST", `/rooms/${encodeURIComponent(roomId)}/leave`, {});
+  }
+
   /** Returns the event's ID. */
   async send(roomId: string, body: string, txnId = `t${Date.now()}${counter++}`): Promise<string> {
     const path = `/rooms/${encodeURIComponent(roomId)}/send/m.room.message/${txnId}`;
@@ -115,6 +119,28 @@ export class Matrix {
       from = page.end;
     }
     return all.reverse();
+  }
+
+  /**
+   * The event this user's read receipt points at in the room, or null. Read from a sync of the
+   * user's own, so it is what the homeserver tells clients.
+   */
+  async readReceipt(roomId: string, userId = this.user.userId): Promise<string | null> {
+    const filter = JSON.stringify({
+      presence: { not_types: ["*"] },
+      account_data: { not_types: ["*"] },
+      room: { rooms: [roomId], timeline: { limit: 0 }, state: { not_types: ["*"] }, account_data: { not_types: ["*"] } },
+    });
+    const sync = await this.call<{
+      rooms?: { join?: Record<string, { ephemeral?: { events: { type: string; content: Record<string, Record<string, Record<string, unknown>>> }[] } }> };
+    }>("GET", `/sync?timeout=0&filter=${encodeURIComponent(filter)}`);
+    for (const e of sync.rooms?.join?.[roomId]?.ephemeral?.events ?? []) {
+      if (e.type !== "m.receipt") continue;
+      for (const [eventId, kinds] of Object.entries(e.content)) {
+        if (kinds["m.read"]?.[userId]) return eventId;
+      }
+    }
+    return null;
   }
 
   /** The rooms a space lists as children: `m.space.child` events that still have a `via`. */
