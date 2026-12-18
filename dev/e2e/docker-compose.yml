@@ -1,0 +1,54 @@
+# A throwaway homeserver for the end-to-end tests of the real app
+# (`pnpm e2e:real`). Everything it stores is in memory and goes with it.
+name: hearth-e2e
+
+services:
+  synapse:
+    # Pinned by digest so a test run never changes with a new release.
+    image: matrixdotorg/synapse:v1.167.1@sha256:7349ce7195d8154b9aa1ba683cbae695d94b8eae172819bd3b372b94f2eb0550
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        python -m synapse.app.homeserver -c /conf/homeserver.yaml --generate-keys
+        && exec python -m synapse.app.homeserver -c /conf/homeserver.yaml
+    tmpfs:
+      - /data
+    volumes:
+      - ./homeserver.yaml:/conf/homeserver.yaml:ro
+    ports:
+      - "127.0.0.1:${E2E_SYNAPSE_PORT:-18008}:8008"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8008/health"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+      start_period: 5s
+
+  # The real-app tests on Linux (`pnpm e2e:real:linux`): builds Hearth and runs the suite
+  # against the homeserver above, over the compose network.
+  linux:
+    profiles: ["linux"]
+    build: ../e2e-linux
+    image: hearth-e2e-linux
+    working_dir: /src
+    depends_on:
+      synapse:
+        condition: service_healthy
+    environment:
+      E2E_HOMESERVER: http://synapse:8008
+      E2E_TARGET_DIR: /target/e2e
+      E2E_SKIP_BUILD: ${E2E_SKIP_BUILD:-}
+      E2E_TRACE: ${E2E_TRACE:-}
+    volumes:
+      - ../..:/src
+      # What the host has (Windows binaries) must not be used: the Linux ones live in volumes.
+      - node_modules:/src/node_modules
+      - target:/target
+      - cargo-registry:/usr/local/cargo/registry
+      - pnpm-store:/pnpm-store
+
+volumes:
+  node_modules:
+  target:
+  cargo-registry:
+  pnpm-store:

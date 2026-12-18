@@ -35,7 +35,7 @@ function Picker(props: { source: Source; rooms: RoomSummary[]; onClose: () => vo
   const candidates = createMemo(() => {
     const q = query().trim().toLowerCase();
     return props.rooms
-      .filter((r) => !r.is_invite && !r.is_space)
+      .filter((r) => !r.is_invite && !r.is_knocked && !r.is_space)
       .filter((r) => !q || roomName(r).toLowerCase().includes(q))
       .sort((a, b) => (b.last_activity ?? 0) - (a.last_activity ?? 0));
   });

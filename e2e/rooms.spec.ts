@@ -129,3 +129,26 @@ test("dragging a space with the mouse reorders the rail", async ({ app }) => {
   // The drop is not a click on the space.
   await expect(app.locator(".sidebar-header h1")).toHaveText("Direct Messages");
 });
+
+test("a video room has a camera and joins its call from the room", async ({ app }) => {
+  await openApp(app);
+  await fake.setTimeline(app, "!video:x", []);
+  await app.evaluate(() => {
+    const f = (window as any).__fake;
+    f.rooms.push({ ...f.rooms[1], room_id: "!video:x", name: "hangout", is_video_room: true });
+    f.emit("room-list", [{ op: "reset", values: f.rooms }]);
+  });
+  await app.getByRole("button", { name: "Rooms", exact: true }).click();
+  const row = app.locator(".room-item", { hasText: "hangout" });
+  await expect(row.getByRole("img", { name: "Video room" })).toBeVisible();
+  await row.click();
+  await expect(app.getByText("This is a video room. Its call is always open.")).toBeVisible();
+  expect(await fake.calls(app, "start_call")).toEqual([]);
+  await app.getByRole("button", { name: "Join the call" }).last().click();
+  const call = app.getByRole("dialog", { name: "Call" });
+  await expect(call).toBeVisible();
+  expect(await fake.calls(app, "start_call")).toEqual([expect.objectContaining({ roomId: "!video:x", intent: "join" })]);
+  await call.getByRole("button", { name: "Leave" }).click();
+  await expect(call).toHaveCount(0);
+  expect((await fake.calls(app, "stop_call")).length).toBeGreaterThan(0);
+});

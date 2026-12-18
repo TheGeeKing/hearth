@@ -5,7 +5,7 @@ import { $, mount, settle } from "./test/mount";
 
 const actions = {
   roomId: "!r:hs.org",
-  permissions: () => ({ can_pin: false, can_redact_others: false }),
+  permissions: () => ({ can_pin: false, can_redact_others: false, can_send: true, can_react: true, can_invite: false }),
   pinned: () => [],
 } as unknown as MessageActions;
 

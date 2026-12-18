@@ -165,7 +165,7 @@ test.describe("phone layout", () => {
   test("the extra header actions are in a sheet", async ({ app }) => {
     await openGeneral(app);
     await expect(app.getByRole("button", { name: "Pinned messages" })).toBeHidden();
-    await app.getByRole("button", { name: "More" }).click();
+    await app.getByRole("button", { name: "Room actions" }).click();
     await expect(app.getByRole("button", { name: "Pinned messages" })).toBeVisible();
     await app.screenshot({ path: "test-results/mobile-sheet.png" });
     await app.locator(".more-backdrop").click({ position: { x: 20, y: 20 } });
@@ -213,7 +213,7 @@ test.describe("phone layout", () => {
     await openApp(app);
     await app.getByRole("button", { name: "Garden Club", exact: true }).click();
     await app.getByRole("button", { name: "Sort rooms" }).click();
-    await app.getByRole("menuitem", { name: /Custom/ }).click();
+    await app.getByRole("menuitemcheckbox", { name: /Custom/ }).click();
     const names = () => app.locator(".room-item .room-name").allTextContents();
     await expect.poll(names).toEqual(["general", "photos"]);
     const [a, b] = await app.locator(".room-item").evaluateAll((els) =>
@@ -235,10 +235,10 @@ test.describe("phone layout", () => {
     await longPress();
     const sheet = app.locator(".context-menu.sheet");
     await expect(sheet).toBeVisible();
-    for (const name of ["Reply", "Edit", "Copy message", "Forward"]) {
+    for (const name of ["Reply", "Edit", "Copy text", "Forward"]) {
       await expect(sheet.getByRole("menuitem", { name, exact: true })).toBeVisible();
     }
-    await expect(sheet.getByRole("button", { name: "Add reaction" })).toBeVisible();
+    await expect(sheet.getByRole("group", { name: "React" }).locator('[aria-label="More reactions"]')).toBeVisible();
     // A follow-up message shows no time in the list: the sheet says when it was sent.
     await expect(sheet).toContainText(/\d{1,2}:\d{2}/);
     await sheet.getByRole("menuitem", { name: "Reply", exact: true }).click();
@@ -248,7 +248,7 @@ test.describe("phone layout", () => {
     // Reacting from the sheet.
     await longPress();
     const before = (await fake.calls(app, "toggle_reaction")).length;
-    await sheet.locator(".context-menu-reactions button").first().click();
+    await sheet.getByRole("group", { name: "React" }).locator("button").first().click();
     await expect(sheet).toBeHidden();
     await expect.poll(async () => (await fake.calls(app, "toggle_reaction")).length).toBe(before + 1);
   });
@@ -256,7 +256,7 @@ test.describe("phone layout", () => {
   test("the reaction picker is a sheet along the bottom and leaves the keyboard closed", async ({ app }) => {
     await openGeneral(app);
     await app.locator(".message", { hasText: "bring the mint" }).dispatchEvent("contextmenu", { clientX: 200, clientY: 630 });
-    await app.locator(".context-menu.sheet").getByRole("button", { name: "Add reaction" }).click();
+    await app.locator(".context-menu.sheet").getByRole("group", { name: "React" }).locator('[aria-label="More reactions"]').click();
     const picker = app.locator(".floating-picker");
     await expect(picker).toBeVisible();
     await app.waitForTimeout(300);
@@ -364,14 +364,13 @@ test.describe("the phone's back button", () => {
 
   test("back closes the More sheet and then the member list, not the room", async ({ app }) => {
     await openGeneral(app);
-    await app.getByRole("button", { name: "More" }).click();
+    await app.getByRole("button", { name: "Room actions" }).click();
     await expect(app.locator(".header-actions.more-open")).toBeVisible();
     await app.goBack();
     await expect(app.locator(".header-actions.more-open")).toHaveCount(0);
     await expect(app.getByText("I'll bring the mint.")).toBeVisible();
 
-    await app.getByRole("button", { name: "More" }).click();
-    await app.locator(".header-actions").getByRole("button", { name: "Member list" }).click();
+    await app.getByRole("button", { name: /^Member list/ }).click();
     await expect(app.locator('.thread-panel[aria-label="Members"]')).toBeVisible();
     await app.goBack();
     await expect(app.locator('.thread-panel[aria-label="Members"]')).toHaveCount(0);
@@ -393,7 +392,7 @@ test.describe("the phone's back button", () => {
 
   test("closes a dialog, and one closed by its button leaves no step behind", async ({ app }) => {
     await openGeneral(app);
-    await app.getByRole("button", { name: "More" }).click();
+    await app.getByRole("button", { name: "Room actions" }).click();
     await app.locator(".header-actions").getByRole("button", { name: "Invite people" }).click();
     const dialog = app.getByRole("dialog");
     await expect(dialog).toBeVisible();
@@ -401,7 +400,7 @@ test.describe("the phone's back button", () => {
     await expect(dialog).toBeHidden();
     await expect(app.getByText("I'll bring the mint.")).toBeVisible();
 
-    await app.getByRole("button", { name: "More" }).click();
+    await app.getByRole("button", { name: "Room actions" }).click();
     await app.locator(".header-actions").getByRole("button", { name: "Invite people" }).click();
     await expect(dialog).toBeVisible();
     await dialog.getByRole("button", { name: "Done" }).click();
@@ -416,7 +415,7 @@ test.describe("the phone's back button", () => {
     await app.getByRole("button", { name: "Garden Club", exact: true }).click();
     await app.locator(".room-item", { hasText: "general" }).first().click();
     await expect(app.getByText("I'll bring the mint.")).toBeVisible();
-    await app.getByRole("button", { name: "More" }).click();
+    await app.getByRole("button", { name: "Room actions" }).click();
     await app.locator(".header-actions").getByRole("button", { name: "Room settings" }).click();
     const dialog = app.getByRole("dialog");
     await expect(dialog).toBeVisible();

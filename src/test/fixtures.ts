@@ -25,6 +25,7 @@ export function eventItem(over: { body?: string } & Partial<Omit<EventItem, "con
     },
     edited: false,
     send_state: "sent",
+    send_error: null,
     reactions: [],
     in_reply_to: null,
     thread: null,
@@ -42,23 +43,32 @@ export const member = (user_id: string, display_name: string | null = null, avat
   user_id,
   display_name,
   avatar,
+  power_level: 0,
+  membership: "joined",
 });
 
 export function roomSummary(over: Partial<RoomSummary> = {}): RoomSummary {
   return {
     room_id: "!r:hs.org",
     name: "Room",
+    is_empty: false,
     is_dm: false,
     dm_user: null,
+    former_user: null,
     is_invite: false,
     is_knocked: false,
     is_space: false,
+    is_video_room: false,
     encrypted: false,
+    encryption_known: true,
+    topic: null,
+    member_count: 2,
     unread_messages: 0,
     unread_notifications: 0,
     unread_mentions: 0,
     avatar: null,
     children: [],
+    aliases: [],
     ...over,
   } as RoomSummary;
 }

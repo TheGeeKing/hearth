@@ -1,6 +1,6 @@
 // Settings page listing the account's sessions (devices), with rename, verify and remote sign-out.
 import { createMemo, createSignal, For, refresh, Show } from "solid-js";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openLink } from "./lib/share";
 import {
   listDevices,
   renameDevice,
@@ -170,7 +170,7 @@ export default function SessionsSettings() {
               <p class="muted small">
                 This account signs in through your provider, which also manages its sessions.
               </p>
-              <button type="button" onClick={() => openUrl(data().management_url!)}>
+              <button type="button" onClick={() => openLink(data().management_url!)}>
                 Manage sessions on your account page
               </button>
             </Show>

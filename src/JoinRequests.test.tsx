@@ -2,7 +2,9 @@ import { createSignal, Show } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import JoinRequests from "./JoinRequests";
 import type { KnockList } from "./lib/api";
-import { backend, callsTo } from "./test/backend";
+import { loadUserNotes, resetPeople } from "./lib/people";
+import { backend, callsTo, fire, listenerCount } from "./test/backend";
+import { listenKnocks } from "./lib/knocks";
 import { $, $$, byText, click, mount, settle } from "./test/mount";
 
 const list = (names: string[], can_answer = true): KnockList => ({
@@ -10,7 +12,10 @@ const list = (names: string[], can_answer = true): KnockList => ({
   requests: names.map((n) => ({ user_id: `@${n}:hs.org`, display_name: n === "nameless" ? null : n.toUpperCase(), reason: null })),
 });
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  resetPeople();
+});
 
 describe("JoinRequests", () => {
   it("shows nothing when nobody is asking", async () => {
@@ -18,6 +23,15 @@ describe("JoinRequests", () => {
     const host = mount(() => <JoinRequests roomId="!r:hs.org" />);
     await settle();
     expect(host.textContent).toBe("");
+  });
+
+  it("names people by the private alias", async () => {
+    backend({ knock_requests: list(["amy"]), get_user_notes: { "@amy:hs.org": { alias: "Sis" } } });
+    await loadUserNotes();
+    const host = mount(() => <JoinRequests roomId="!r:hs.org" />);
+    await settle();
+    await click(byText(host, "Review", "button"));
+    expect($(host, ".join-request-who strong")!.textContent).toBe("Sis");
   });
 
   it("shows nothing to someone who may not answer", async () => {
@@ -102,9 +116,10 @@ describe("JoinRequests", () => {
     expect($$(host, ".join-request-list li")).toHaveLength(1);
   });
 
-  it("looks again every 30 seconds, and stops once the room view is gone", async () => {
+  it("reloads when the backend says its room changed, not on a timer, and stops once the room view is gone", async () => {
     vi.useFakeTimers();
     backend({ knock_requests: list([]) });
+    const unlisten = await listenKnocks();
     const [show, setShow] = createSignal(true);
     mount(() => (
       <Show when={show()}>
@@ -113,25 +128,40 @@ describe("JoinRequests", () => {
     ));
     await vi.advanceTimersByTimeAsync(0);
     expect(callsTo("knock_requests")).toHaveLength(1);
-    await vi.advanceTimersByTimeAsync(30_000);
+    // No timer any more.
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(callsTo("knock_requests")).toHaveLength(1);
+
+    // Another room is not ours.
+    fire("knocks-changed", "!other:hs.org");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(callsTo("knock_requests")).toHaveLength(1);
+    fire("knocks-changed", "!r:hs.org");
+    await vi.advanceTimersByTimeAsync(0);
     expect(callsTo("knock_requests")).toHaveLength(2);
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(callsTo("knock_requests")).toHaveLength(3);
 
     setShow(false);
     await vi.advanceTimersByTimeAsync(0);
-    await vi.advanceTimersByTimeAsync(120_000);
-    expect(callsTo("knock_requests")).toHaveLength(3);
+    fire("knocks-changed", "!r:hs.org");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(callsTo("knock_requests")).toHaveLength(2);
+    unlisten();
+    expect(listenerCount("knocks-changed")).toBe(0);
   });
 
-  it("does not poll while the window is hidden", async () => {
+  it("looks once when the window becomes visible again, not while it is hidden", async () => {
     vi.useFakeTimers();
     backend({ knock_requests: list([]) });
     mount(() => <JoinRequests roomId="!r:hs.org" />);
     await vi.advanceTimersByTimeAsync(0);
-    vi.spyOn(document, "hidden", "get").mockReturnValue(true);
-    await vi.advanceTimersByTimeAsync(90_000);
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(0);
     expect(callsTo("knock_requests")).toHaveLength(1);
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(callsTo("knock_requests")).toHaveLength(2);
   });
 
   it("loads the new room's requests when the room changes", async () => {

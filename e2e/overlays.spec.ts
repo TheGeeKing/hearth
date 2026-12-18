@@ -31,9 +31,15 @@ test.beforeEach(async ({ app }) => {
 
 /** Every dialog window: how it opens, and the button that closes it. */
 const DIALOGS: { name: string; close: string; open: (page: Page) => Promise<void> }[] = [
-  { name: "Room settings", close: "Close", open: (p) => headerButton(p, "Room settings") },
   { name: "Invite to general", close: "Done", open: (p) => headerButton(p, "Invite people") },
-  { name: "Leave general?", close: "Cancel", open: (p) => headerButton(p, "Leave room") },
+  {
+    name: "Leave general?",
+    close: "Cancel",
+    open: async (p) => {
+      await p.locator(".room-item", { hasText: "general" }).first().click({ button: "right" });
+      await p.getByRole("menuitem", { name: "Leave room" }).click();
+    },
+  },
   { name: "New room", close: "Cancel", open: (p) => p.locator(".sidebar").getByTitle("Create a room").click() },
   { name: "Join or explore rooms", close: "Close", open: (p) => p.getByRole("button", { name: "Explore public rooms" }).click() },
   { name: "Sticker packs", close: "Close", open: (p) => p.getByRole("button", { name: "Sticker & emoji packs" }).click() },
@@ -79,7 +85,7 @@ test.describe("dialogs", () => {
       () => clickOutside(app),
     ]) {
       await app.getByTitle("Start a chat").click();
-      await expect(app.getByPlaceholder("@name:server.org")).toBeFocused();
+      await expect(app.getByRole("combobox", { name: "Search people" })).toBeFocused();
       await leave();
       await expect(dialog).toHaveCount(0);
     }
@@ -87,14 +93,15 @@ test.describe("dialogs", () => {
 
   test("a reopened dialog starts fresh: no old text, no old error", async ({ app }) => {
     const dialog = app.getByRole("dialog", { name: "Invite to general" });
-    await fake.fail(app, "invite_user", "user not found");
+    const box = dialog.getByRole("combobox", { name: "Search people" });
+    await fake.fail(app, "invite_users", "user not found");
     await headerButton(app, "Invite people");
-    await dialog.getByPlaceholder("@name:server.org").fill("@nobody:x");
-    await dialog.getByRole("button", { name: "Invite" }).click();
+    await box.fill("@nobody:x");
+    await dialog.getByRole("button", { name: "Invite", exact: true }).click();
     await expect(dialog.getByText("user not found")).toBeVisible();
     await dialog.getByRole("button", { name: "Done" }).click();
     await headerButton(app, "Invite people");
-    await expect(dialog.getByPlaceholder("@name:server.org")).toHaveValue("");
+    await expect(box).toHaveValue("");
     await expect(dialog.getByText("user not found")).toHaveCount(0);
   });
 
@@ -149,27 +156,29 @@ test.describe("menus", () => {
     const general = app.locator(".room-item", { hasText: "general" });
     const menu = app.locator("body > .context-menu");
     await general.click({ button: "right" });
-    await app.getByRole("menuitem", { name: /Mute general/ }).click();
-    await expect(menu.locator(".context-menu-submenu")).toBeVisible();
+    await app.getByRole("menuitem", { name: "Notifications" }).click();
+    await app.getByRole("menuitem", { name: "Mute for…" }).click();
+    await expect(menu.locator(".context-menu-submenu")).toHaveCount(2);
     await app.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
     await general.click({ button: "right" });
-    await expect(app.getByRole("menuitem", { name: /Mute general/ })).toBeVisible();
+    await expect(app.getByRole("menuitem", { name: "Notifications" })).toBeVisible();
     await expect(menu.locator(".context-menu-submenu")).toHaveCount(0);
     await app.locator(".timeline-header h2").click();
     await expect(menu).toHaveCount(0);
     await app.locator(".room-item", { hasText: "photos" }).click({ button: "right" });
-    await expect(app.getByRole("menuitem", { name: /Mute photos/ })).toBeVisible();
+    await expect(menu.getByText("photos")).toBeVisible();
     await expect(menu).toHaveCount(1);
   });
 
   test("the sort menu keeps the choice and closes", async ({ app }) => {
-    const az = app.getByRole("menuitem", { name: "A–Z" });
+    const az = app.getByRole("menuitemcheckbox", { name: "A–Z" });
     await app.getByTitle("Sort rooms").click();
     await az.click();
     await expect(app.getByRole("menu")).toHaveCount(0);
     await app.getByTitle("Sort rooms").click();
-    await expect(az.locator(".radio")).toHaveClass(/checked/);
+    await expect(az).toBeChecked();
+    await expect(app.getByRole("menuitemcheckbox", { checked: true })).toHaveCount(1);
     await app.keyboard.press("Escape");
     await expect(app.getByRole("menu")).toHaveCount(0);
   });
@@ -222,29 +231,40 @@ test.describe("one thing on top of another: Escape closes only the top one", () 
     await expect(app.locator(".composer-context")).toBeVisible();
   });
 
-  test("a kick confirmation over a profile card", async ({ app }) => {
+  test("a window too short for the profile card scrolls it to the last action", async ({ app }) => {
+    await app.setViewportSize({ width: 1280, height: 420 });
     await row(app, SWAP).locator(".sender").click();
-    await card(app).getByRole("button", { name: "Kick from room" }).click();
-    const confirm = app.getByRole("dialog", { name: "Kick from room" });
+    const last = card(app).getByRole("button", { name: "Remove from room" });
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport();
+    const box = (await card(app).boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(420);
+  });
+
+  test("a removal confirmation over a profile card", async ({ app }) => {
+    await row(app, SWAP).locator(".sender").click();
+    await card(app).getByRole("button", { name: "Remove from room" }).click();
+    const confirm = app.getByRole("dialog", { name: "Remove from room" });
     await confirm.getByRole("textbox").fill("being rude");
     await app.keyboard.press("Escape");
     await expect(confirm).toHaveCount(0);
     await expect(card(app)).toBeVisible();
-    await expect(card(app).getByRole("button", { name: "Kick from room" })).toBeFocused();
+    await expect(card(app).getByRole("button", { name: "Remove from room" })).toBeFocused();
     await app.keyboard.press("Escape");
     await expect(card(app)).toHaveCount(0);
     expect(await fake.calls(app, "kick_user")).toHaveLength(0);
   });
 
-  test("the kick confirmation over a profile card takes clicks, and both close when it is done", async ({ app }) => {
+  test("the removal confirmation over a profile card takes clicks, and both close when it is done", async ({ app }) => {
     await fake.answer(app, "kick_user", undefined);
     await row(app, SWAP).locator(".sender").click();
-    await card(app).getByRole("button", { name: "Kick from room" }).click();
-    const confirm = app.getByRole("dialog", { name: "Kick from room" });
+    await card(app).getByRole("button", { name: "Remove from room" }).click();
+    const confirm = app.getByRole("dialog", { name: "Remove from room" });
     await confirm.getByRole("button", { name: "Cancel" }).click();
     await expect(confirm).toHaveCount(0);
-    await card(app).getByRole("button", { name: "Kick from room" }).click();
-    await confirm.getByRole("button", { name: "Kick", exact: true }).click();
+    await card(app).getByRole("button", { name: "Remove from room" }).click();
+    await confirm.getByRole("button", { name: "Remove", exact: true }).click();
     await expect(app.getByRole("dialog")).toHaveCount(0);
     expect(await fake.calls(app, "kick_user")).toHaveLength(1);
   });

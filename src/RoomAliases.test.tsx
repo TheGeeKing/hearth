@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import RoomAliasesSection from "./RoomAliases";
+import RoomAliasesSection, { addressHint } from "./RoomAliases";
 import type { RoomAliases } from "./lib/api";
 import { backend, callsTo, deferred } from "./test/backend";
 import { $, $$, byText, click, mount, settle, type } from "./test/mount";
@@ -112,5 +112,46 @@ describe("RoomAliasesSection", () => {
     await settle();
     expect(listed(host)).toEqual(["#second:hs.org", "#elsewhere:other.org"]);
     expect($$<HTMLButtonElement>(host, ".alias-list button").some((b) => b.disabled)).toBe(false);
+  });
+});
+
+describe("what an address is worth", () => {
+  type Rule = "invite" | "knock" | "restricted" | "knock_restricted" | "public" | "other";
+  const hint = async (rule?: () => Rule, noun?: string) => {
+    backend({ room_aliases: aliases() });
+    const host = mount(() => <RoomAliasesSection roomId="!r:hs.org" rule={rule} noun={noun} />);
+    await settle();
+    return $$(host, ".muted.small").map((e) => e.textContent).join(" ");
+  };
+
+  it("says people can join with it only where anyone can", async () => {
+    expect(await hint(() => "public")).toContain("People can join this room with an address.");
+    expect(await hint(() => "public", "space")).toContain("People can join this space with an address.");
+    for (const rule of ["invite", "knock", "restricted", "knock_restricted"] as const) {
+      expect(await hint(() => rule), rule).not.toContain("People can join");
+    }
+  });
+
+  it("says they also need an invitation, or can ask where the room is for asking", async () => {
+    expect(await hint(() => "invite")).toContain("also need an invitation.");
+    expect(await hint(() => "knock")).toContain("also need an invitation, or can ask to join");
+    expect(await hint(() => "restricted")).toContain("Members of the chosen spaces can join");
+    expect(await hint(() => "restricted")).toContain("Everyone else also needs an invitation.");
+    expect(await hint(() => "knock_restricted")).toContain("Everyone else also needs an invitation, or can ask to join");
+  });
+
+  it("makes no claim about joining when the rule is unknown or could not be read", async () => {
+    const failing = (): Rule => {
+      throw "offline";
+    };
+    for (const text of [await hint(() => "other"), await hint(), await hint(failing)]) {
+      expect(text).toContain("Changes here apply immediately.");
+      expect(text).not.toMatch(/join|invitation/);
+    }
+  });
+
+  it("describes the unknown case as the plain line", () => {
+    expect(addressHint("invite", "room")).toMatch(/invitation/);
+    expect(addressHint(undefined, "room")).toBe("Changes here apply immediately.");
   });
 });

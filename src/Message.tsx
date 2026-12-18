@@ -1,15 +1,17 @@
-import { createEffect, createMemo, createSignal, deep, For, Loading, Match, onCleanup, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, deep, For, Loading, Match, onCleanup, Show, Switch, untrack } from "solid-js";
 import { isNarrow, isTouch } from "./lib/platform";
 import { swipe } from "./lib/swipe";
 import { Portal } from "@solidjs/web";
 import { prefs } from "./lib/prefs";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   endPoll,
   isAnimatable,
   mediaUrl,
+  messageLink,
+  openMedia,
   saveMedia,
   retryDecryption,
+  retrySend,
   votePoll,
   type EventItem,
   type Media,
@@ -18,28 +20,30 @@ import {
   type RoomPermissions,
 } from "./lib/api";
 import {
-  avatarColor,
   formatDay,
   formatSize,
   formatStamp,
   formatTime,
-  initials,
 } from "./lib/format";
-import { avatarOf, ensureRoomMembers, notes, userName } from "./lib/people";
+import { aliasOf, ensureRoomMembers, notes, userName } from "./lib/people";
 import { formatPoint, mapUrl } from "./lib/geo";
 import { highlightHtml, splitFences } from "./lib/code";
 import { frequentEmoji } from "./lib/emoji";
+import { UserAvatar } from "./Avatar";
+import { useAction } from "./ui";
 import { LinkPreviewCard } from "./LinkPreview";
-import { openContextMenu, type MenuItem } from "./ContextMenu";
+import { menuPoint, openContextMenu, openContextMenuAt, type MenuAction, type MenuItem } from "./ContextMenu";
 import { openUserMenu } from "./UserActions";
 import ReportDialog from "./ReportDialog";
 import { FORWARDABLE_KINDS, openForward } from "./Forward";
 import { openSource } from "./ViewSource";
 import { renderMath } from "./lib/math";
 import { hrefOf, splitLinks } from "./lib/links";
+import { parseMatrixLink } from "./lib/matrixLink";
+import { openRoomLink, roomLinkLabel, roomLinkTitle } from "./lib/roomLinks";
 import { describeAgo } from "./lib/presence";
-import { copyText, messageLink } from "./lib/share";
-import { AlertIcon, CodeIcon, CopyIcon, EyeOffIcon, ForwardIcon, LinkIcon, PencilIcon, PinIcon, MapPinIcon, ReplyIcon, ShareIcon, ShieldAlertIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
+import { copyAndSay, copyText, openLink } from "./lib/share";
+import { AlertIcon, CodeIcon, CopyIcon, DownloadIcon, EyeOffIcon, ForwardIcon, LinkIcon, MapPinIcon, MoreIcon, OpenOutsideIcon, PencilIcon, PinIcon, ReplyIcon, RetryIcon, ShareIcon, ShieldAlertIcon, SmileIcon, ThreadIcon, TrashIcon } from "./icons";
 
 export type MessageActions = {
   /** What we may do in the room. */
@@ -54,6 +58,8 @@ export type MessageActions = {
   onMarkUnread?: (ev: EventItem) => void;
   /** Set inside a thread panel. */
   threadId?: string;
+  /** Over old messages: no reaction or vote, the live timeline may not have them. */
+  readOnly?: boolean;
   /** Absent inside a thread. */
   onReply?: (ev: EventItem) => void;
   onEdit: (ev: EventItem) => void;
@@ -65,11 +71,19 @@ export type MessageActions = {
   onPickReaction: (ev: EventItem, anchor: DOMRect) => void;
   /** Open the profile card of `userId` next to the clicked element. */
   onOpenProfile: (userId: string, anchor: Element) => void;
-  /** Scroll to the message with this event ID, if it is loaded. */
+  /** Scroll to the message with this event ID, loading history until it turns up. */
   onJumpToEvent: (eventId: string) => void;
   /** Open (or start) the thread of this message. Absent inside a thread. */
   onOpenThread?: (ev: EventItem) => void;
 };
+
+/** Light a message up for a moment, after jumping to it. */
+export function flashMessage(el: HTMLElement) {
+  el.classList.remove("flash");
+  void el.offsetWidth; // restart the animation if it is already running
+  el.classList.add("flash");
+  setTimeout(() => el.classList.remove("flash"), 2000);
+}
 
 export function displayName(ev: {
   sender: string;
@@ -103,10 +117,10 @@ function splitMentions(body: string, mentions: EventItem["mentions"]): Piece[] {
   return out;
 }
 
-/** The first few distinct links of a message, the ones that get a preview card. */
+/** The first few distinct web links of a message, the ones that get a preview card. */
 export function firstLinks(body: string): string[] {
   const urls = splitLinks(body).flatMap((p) => (typeof p === "string" ? [] : [p.url]));
-  return [...new Set(urls.map(hrefOf))].slice(0, 2);
+  return [...new Set(urls.map(hrefOf))].filter((url) => !parseMatrixLink(url)).slice(0, 2);
 }
 
 /** A fenced code block: monospace, highlighted when the language is known, copyable. */
@@ -152,7 +166,7 @@ function LocationCard(props: { place: GeoPoint; title: string }) {
         <strong>{props.title}</strong>
         <span class="muted small">{formatPoint(props.place)}</span>
         <span class="location-actions">
-          <button type="button" class="link" onClick={() => openUrl(mapUrl(props.place)).catch(() => {})}>
+          <button type="button" class="link" onClick={() => openLink(mapUrl(props.place))}>
             Open in OpenStreetMap
           </button>
           <button
@@ -203,7 +217,7 @@ function LiveLocationCard(props: {
                 {props.live.updated_at ? ` · updated ${describeAgo(Date.now() - props.live.updated_at)}` : ""}
               </span>
               <span class="location-actions">
-                <button type="button" class="link" onClick={() => openUrl(mapUrl(p())).catch(() => {})}>
+                <button type="button" class="link" onClick={() => openLink(mapUrl(p()))}>
                   Open in OpenStreetMap
                 </button>
               </span>
@@ -241,13 +255,46 @@ function RetryDecryption(props: { roomId: string }) {
   );
 }
 
+/** Under a message that could not be sent: why, and what can be done about it. */
+function NotSent(props: { event: EventItem; actions: MessageActions }) {
+  const { busy, error, run } = useAction();
+  return (
+    <div class="not-sent small" role="status">
+      <span class="error" title={props.event.send_error ?? undefined}>
+        Not sent
+      </span>
+      {" · "}
+      <button
+        type="button"
+        class="link small"
+        disabled={busy()}
+        onClick={() =>
+          // Once retried, the message itself says how it goes.
+          run(() => retrySend(props.actions.roomId, props.event.item_ref!, props.actions.threadId ?? null))
+        }
+      >
+        {busy() ? "Retrying…" : "Retry"}
+      </button>
+      <Show when={props.actions.onDelete}>
+        {" · "}
+        <button type="button" class="link small" onClick={() => props.actions.onDelete?.(props.event)}>
+          Delete
+        </button>
+      </Show>
+      <Show when={error()}>
+        <span class="error"> Could not retry: {error()}</span>
+      </Show>
+    </div>
+  );
+}
+
 function PollCard(props: { poll: Poll; eventId: string | null; isOwn: boolean; actions: MessageActions }) {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
   const mine = () => props.poll.answers.filter((a) => a.mine).map((a) => a.id);
   const total = () => props.poll.answers.reduce((n, a) => n + a.votes, 0);
   const top = () => Math.max(0, ...props.poll.answers.map((a) => a.votes));
-  const open = () => !props.poll.ended && !!props.eventId;
+  const open = () => !props.poll.ended && !!props.eventId && !props.actions.readOnly && props.actions.permissions().can_send;
 
   async function run(task: () => Promise<void>) {
     setBusy(true);
@@ -343,16 +390,6 @@ function readBySummary(ids: string[]): string {
   return `${names[0]}, ${names[1]} and ${names.length - 2} other${names.length === 3 ? "" : "s"}`;
 }
 
-function ReadByAvatar(props: { userId: string }) {
-  return (
-    <span class="avatar read-by-avatar" style={{ background: avatarColor(props.userId) }}>
-      <Show when={avatarOf(props.userId)} fallback={initials(userName(props.userId))}>
-        {(src) => <img class="avatar-fill" src={mediaUrl(src(), { thumb: 32 })} alt="" />}
-      </Show>
-    </span>
-  );
-}
-
 /** A compact stack of avatars; hover or click lists everyone who has read up to here. */
 function ReadBy(props: { roomId: string; ids: string[] }) {
   createEffect(
@@ -383,10 +420,7 @@ function ReadBy(props: { roomId: string; ids: string[] }) {
   };
 
   return (
-    <div
-      class={["read-by", { text: prefs().readByStyle === "text" }]}
-      style={{ "--read-by-size": `${prefs().readByAvatarSize}px` }}
-    >
+    <div class={["read-by", { text: prefs().readByStyle === "text" }]}>
       <button
         ref={button}
         type="button"
@@ -401,10 +435,15 @@ function ReadBy(props: { roomId: string; ids: string[] }) {
           fallback={<span class="muted small">Seen by {readBySummary(props.ids)}</span>}
         >
           <For each={props.ids.slice(0, props.ids.length > MAX_READ_AVATARS ? MAX_READ_AVATARS - 1 : MAX_READ_AVATARS)}>
-            {(id) => <ReadByAvatar userId={id} />}
+            {(id) => <UserAvatar userId={id} size={prefs().readByAvatarSize} class="read-by-avatar" />}
           </For>
           <Show when={props.ids.length > MAX_READ_AVATARS}>
-            <span class="avatar read-by-avatar read-by-more">+{props.ids.length - (MAX_READ_AVATARS - 1)}</span>
+            <span
+              class="avatar read-by-avatar read-by-more"
+              style={{ "--avatar-size": `${prefs().readByAvatarSize}px` }}
+            >
+              +{props.ids.length - (MAX_READ_AVATARS - 1)}
+            </span>
           </Show>
         </Show>
       </button>
@@ -422,7 +461,7 @@ function ReadBy(props: { roomId: string; ids: string[] }) {
               <For each={props.ids}>
                 {(id) => (
                   <div class="read-by-row">
-                    <ReadByAvatar userId={id} />
+                    <UserAvatar userId={id} size={20} />
                     <span>{userName(id)}</span>
                   </div>
                 )}
@@ -435,44 +474,80 @@ function ReadBy(props: { roomId: string; ids: string[] }) {
   );
 }
 
-/** `https://matrix.to/#/@user:server` -> `@user:server`, else null. */
-function matrixToUser(href: string | null): string | null {
-  const m = href?.match(/^https:\/\/matrix\.to\/#\/(@[^?]+)/);
-  if (!m) return null;
-  try {
-    return decodeURIComponent(m[1]);
-  } catch {
-    return null;
+/**
+ * Follow a link of a message: people and rooms open here, the rest in the
+ * system browser.
+ */
+function followLink(href: string, anchor: Element, onOpenProfile: MessageActions["onOpenProfile"]) {
+  const link = parseMatrixLink(href);
+  if (!link) openLink(href);
+  else if (link.kind === "user") onOpenProfile(link.userId, anchor);
+  else openRoomLink(link);
+}
+
+/** What a link shows instead of the text its sender chose, if anything, and where it really goes. */
+function describeLink(
+  href: string,
+  text: string,
+  known?: ReadonlyMap<string, KnownPerson>,
+): { title: string; pill: string | null } {
+  const link = parseMatrixLink(href);
+  if (!link) return { title: href, pill: null };
+  if (link.kind === "user") {
+    const shown = text.replace(/^@/, "");
+    // With `known`, the names were read where the caller can follow their changes.
+    const person = known?.get(link.userId);
+    const name = person ? (person.alias ?? shown) || person.name : userName(link.userId, shown);
+    return { title: link.userId, pill: `@${name}` };
   }
+  return { title: roomLinkTitle(link), pill: roomLinkLabel(link) };
+}
+
+/** What is known of a person linked in a message: their private alias, and the name that stands in for the link's own text. */
+type KnownPerson = { alias: string | undefined; name: string };
+
+/** The people linked in some HTML, with their names as of now: they change with the aliases and the room's members. */
+function linkedPeople(html: string): Map<string, KnownPerson> {
+  const people = new Map<string, KnownPerson>();
+  for (const href of html.match(/(?:https:\/\/matrix\.to\/#\/|matrix:)[^\s"<>]+/gi) ?? []) {
+    const link = parseMatrixLink(href.replace(/&amp;/g, "&"));
+    if (link?.kind === "user" && !people.has(link.userId)) {
+      people.set(link.userId, { alias: aliasOf(link.userId), name: userName(link.userId) });
+    }
+  }
+  return people;
+}
+
+/** The names of the rooms linked in some HTML: they change with the room list. */
+function linkedRoomNames(html: string): string {
+  const hrefs = html.match(/(?:https:\/\/matrix\.to\/#\/|matrix:)[^\s"<>]+/gi) ?? [];
+  return hrefs
+    .map((href) => {
+      const link = parseMatrixLink(href.replace(/&amp;/g, "&"));
+      return link?.kind === "room" ? roomLinkLabel(link) : "";
+    })
+    .join("\n");
 }
 
 /**
  * A message's formatted body. The HTML is sanitized by the backend (no images,
- * scripts or styles); here people become pills, code gets highlighted and
- * links open in the system browser.
+ * scripts or styles); here people and rooms become pills, code gets highlighted
+ * and links open in the system browser.
  */
 function FormattedBody(props: { html: string; onOpenProfile: MessageActions["onOpenProfile"] }) {
   let el!: HTMLDivElement;
-  // Rebuilt when the text changes, and when an alias does (pills show aliases).
+  // A memo: the room list changes all the time, the names in it hardly ever.
+  const rooms = createMemo(() => linkedRoomNames(props.html));
+  // Rebuilt when the text changes, and when an alias, a name or a room name does (pills show them).
+  // Everything reactive is read here: the part that builds the page only uses what this returns.
   createEffect(
     () => {
       deep(notes);
-      return props.html;
+      rooms();
+      return { html: props.html, people: linkedPeople(props.html) };
     },
-    (html) => {
+    ({ html, people }) => {
     el.innerHTML = html;
-    for (const a of el.querySelectorAll<HTMLAnchorElement>("a[href]")) {
-      const user = matrixToUser(a.getAttribute("href"));
-      if (!user) {
-        // The sender chose the text: hovering shows where the link really goes.
-        a.title = a.href;
-        continue;
-      }
-      a.dataset.user = user;
-      a.title = user;
-      a.className = "mention-pill user-link";
-      a.textContent = `@${userName(user, (a.textContent ?? "").replace(/^@/, ""))}`;
-    }
     // Markdown doesn't link bare URLs: do it in the text outside links, code and maths.
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
       acceptNode: (n) =>
@@ -492,12 +567,19 @@ function FormattedBody(props: { html: string; onOpenProfile: MessageActions["onO
         } else {
           const a = document.createElement("a");
           a.href = hrefOf(part.url);
-          a.title = a.href;
           a.textContent = part.url;
           frag.append(a);
         }
       }
       node.replaceWith(frag);
+    }
+    for (const a of el.querySelectorAll<HTMLAnchorElement>("a[href]")) {
+      // The sender chose the text: hovering shows where the link really goes.
+      const { title, pill } = untrack(() => describeLink(a.href, a.textContent ?? "", people));
+      a.title = title;
+      if (pill === null) continue;
+      a.className = "mention-pill user-link";
+      a.textContent = pill;
     }
     // Maths: the LaTeX is drawn in place; the fallback text stays if it can't be.
     for (const m of el.querySelectorAll<HTMLElement>("[data-mx-maths]")) {
@@ -549,8 +631,7 @@ function FormattedBody(props: { html: string; onOpenProfile: MessageActions["onO
         const a = (e.target as Element).closest<HTMLAnchorElement>("a[href]");
         if (!a) return;
         e.preventDefault();
-        if (a.dataset.user) props.onOpenProfile(a.dataset.user, a);
-        else openUrl(a.href).catch(() => {});
+        followLink(a.href, a, props.onOpenProfile);
       }}
     />
   );
@@ -592,6 +673,25 @@ function PlainText(props: {
   );
 }
 
+/** A link written as such in the text. */
+export function BareLink(props: { url: string; onOpenProfile: MessageActions["onOpenProfile"] }) {
+  const href = () => hrefOf(props.url);
+  const look = createMemo(() => describeLink(href(), ""));
+  return (
+    <a
+      class={look().pill === null ? undefined : "mention-pill user-link"}
+      href={href()}
+      title={look().title}
+      onClick={(e) => {
+        e.preventDefault();
+        followLink(href(), e.currentTarget, props.onOpenProfile);
+      }}
+    >
+      {look().pill ?? props.url}
+    </a>
+  );
+}
+
 /** Prose; tagged people show as clickable pills, as the viewer names them. */
 function MessageProse(props: {
   body: string;
@@ -607,16 +707,7 @@ function MessageProse(props: {
               typeof part === "string" ? (
                 part
               ) : (
-                <a
-                  href={hrefOf(part.url)}
-                  title={hrefOf(part.url)}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    openUrl(hrefOf(part.url)).catch(() => {});
-                  }}
-                >
-                  {part.url}
-                </a>
+                <BareLink url={part.url} onOpenProfile={props.onOpenProfile} />
               )
             }
           </For>
@@ -633,6 +724,14 @@ function MessageProse(props: {
       }
     </For>
   );
+}
+
+/** The selected text, if some of it is in this message. */
+function selectedIn(message: Element): string {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || !selection.containsNode(message, true)) return "";
+  const text = selection.toString();
+  return text.trim() ? text : "";
 }
 
 const MEDIA_KINDS = ["image", "sticker", "video", "audio", "file"];
@@ -871,9 +970,14 @@ export default function Message(props: {
   const canReport = () =>
     !ev().is_own && !!ev().event_id && !["redacted", "state"].includes(kind());
   const [reporting, setReporting] = createSignal(false);
+  const may = () => props.actions.permissions();
   const canReact = () =>
-    !!ev().item_ref && !["redacted", "utd"].includes(kind());
+    !props.actions.readOnly && may().can_react && !!ev().item_ref && !["redacted", "utd"].includes(kind());
+  const canReply = () => may().can_send && ev().can_reply && !!props.actions.onReply;
+  const canEdit = () => may().can_send && ev().can_edit;
   const canThread = () =>
+    // One that exists can still be read.
+    (may().can_send || !!ev().thread) &&
     !!props.actions.onOpenThread &&
     !!ev().event_id &&
     !["redacted", "utd", "state"].includes(kind());
@@ -889,111 +993,142 @@ export default function Message(props: {
     !!ev().event_id &&
     !["redacted", "utd", "state"].includes(kind());
 
-  /** Right-click on the message: what can be done with it. */
-  function onContextMenu(e: MouseEvent) {
-    const link = (e.target as Element).closest<HTMLAnchorElement>("a[href]");
-    // Selected text keeps the webview's own menu (Copy), except on a link.
-    if (!link && window.getSelection()?.toString()) return;
-    const items: MenuItem[] = [];
-    // A phone has no action bar to hover: its actions come first in the long-press sheet.
-    if (isNarrow() || isTouch()) {
-      const target = e.currentTarget as HTMLElement;
-      // The time under the pointer elsewhere: a follow-up message shows none.
-      items.push({ heading: `${formatDay(ev().timestamp)}, ${formatTime(ev().timestamp)}` });
-      if (canReact()) {
-        items.push({
-          reactions: frequentEmoji(5),
-          onReact: (key) => props.actions.onReact(ev(), key),
-          onMore: () => props.actions.onPickReaction(ev(), target.getBoundingClientRect()),
-        });
-      }
-      if (ev().can_reply && props.actions.onReply) {
-        items.push({ label: "Reply", icon: () => <ReplyIcon size={18} />, onClick: () => props.actions.onReply?.(ev()) });
-      }
-      if (canThread()) {
-        items.push({
-          label: ev().thread ? "Open thread" : "Reply in thread",
-          icon: () => <ThreadIcon size={18} />,
-          onClick: () => props.actions.onOpenThread?.(ev()),
-        });
-      }
-      if (ev().can_edit) {
-        items.push({ label: "Edit", icon: () => <PencilIcon size={18} />, onClick: () => props.actions.onEdit(ev()) });
-      }
-    }
-    if (link) {
-      items.push({
-        label: "Copy link",
-        icon: () => <LinkIcon size={18} />,
-        onClick: () => copyText(link.href).catch(() => {}),
-      });
-    }
-    const body = ev().content.body;
-    if (body && COPYABLE_KINDS.includes(kind())) {
-      items.push({
-        label: "Copy message",
-        icon: () => <CopyIcon size={18} />,
-        onClick: () => copyText(body).catch(() => {}),
-      });
-    }
-    if (items.length > 0) items.push("separator");
-    if (canPin()) {
-      items.push(
-        {
+  const failed = () => ev().send_state === "failed";
+  /** The server has it: it can be linked to, forwarded and looked up. */
+  const sent = () => !!ev().event_id && ev().send_state !== "sending" && !failed();
+  const react = (key: string): MenuAction => ({
+    label: `React with ${key}`,
+    icon: () => key,
+    checked: ev().reactions.some((r) => r.key === key && r.mine),
+    onClick: () => props.actions.onReact(ev(), key),
+  });
+
+  /**
+   * What can be done with the message, in groups. `at` is where the menu goes,
+   * for the emoji picker; `link` and `selection` are what is under the pointer.
+   */
+  function menuItems(at: DOMRect, link: string | null = null, selection = ""): MenuItem[] {
+    const { actions } = props;
+    const { body, media } = ev().content;
+    const entry = (on: boolean, Icon: typeof LinkIcon, item: MenuAction): MenuItem[] =>
+      on ? [{ icon: () => <Icon size={18} />, ...item }] : [];
+    const copy = "Could not copy";
+    const groups: MenuItem[][] = [
+      canReact()
+        ? [
+            {
+              row: "React",
+              entries: [
+                ...frequentEmoji(5).map(react),
+                { label: "More reactions", icon: () => <SmileIcon size={18} />, onClick: () => actions.onPickReaction(ev(), at) },
+              ],
+            },
+          ]
+        : [],
+      [
+        ...entry(failed(), RetryIcon, {
+          label: "Retry",
+          failed: "Could not retry",
+          onClick: () => retrySend(actions.roomId, ev().item_ref!, actions.threadId ?? null),
+        }),
+        ...entry(canReply(), ReplyIcon, { label: "Reply", onClick: () => actions.onReply?.(ev()) }),
+        ...entry(canThread(), ThreadIcon, { label: "Reply in thread", onClick: () => actions.onOpenThread?.(ev()) }),
+        ...entry(canEdit(), PencilIcon, { label: "Edit", onClick: () => actions.onEdit(ev()) }),
+      ],
+      [
+        ...entry(!!selection, CopyIcon, {
+          label: "Copy selection",
+          failed: copy,
+          onClick: () => copyAndSay(selection, "Selection copied"),
+        }),
+        ...entry(!selection && !!body && COPYABLE_KINDS.includes(kind()), CopyIcon, {
+          label: "Copy text",
+          failed: copy,
+          onClick: () => copyAndSay(body, "Text copied"),
+        }),
+        ...entry(!!link, LinkIcon, {
+          label: "Copy link",
+          failed: copy,
+          onClick: () => copyAndSay(link!, "Link copied"),
+        }),
+        ...entry(sent(), ShareIcon, {
+          label: "Copy message link",
+          failed: "Could not copy the link",
+          onClick: () => messageLink(actions.roomId, ev().event_id!).then((url) => copyAndSay(url, "Link copied")),
+        }),
+      ],
+      [
+        ...entry(canPin(), PinIcon, {
           label: isPinned() ? "Unpin" : "Pin",
-          icon: () => <PinIcon size={18} />,
-          onClick: () => props.actions.onTogglePin(ev(), !isPinned()),
-        },
-        "separator",
-      );
-    }
-    if (ev().event_id && FORWARDABLE_KINDS.includes(kind())) {
-      items.push({
-        label: "Forward",
-        icon: () => <ForwardIcon size={18} />,
-        onClick: () => openForward(props.actions.roomId, ev(), props.actions.threadId ?? null),
-      });
-    }
-    if (ev().event_id) {
-      items.push({
-        label: "Share",
-        icon: () => <ShareIcon size={18} />,
-        onClick: () => copyText(messageLink(props.actions.roomId, ev().event_id!)).catch(() => {}),
-      });
-    }
-    if (props.actions.onMarkUnread && ev().event_id) {
-      items.push({
-        label: "Mark as unread",
-        icon: () => <EyeOffIcon size={18} />,
-        onClick: () => props.actions.onMarkUnread?.(ev()),
-      });
-    }
-    if (ev().event_id && ev().send_state !== "sending" && ev().send_state !== "failed") {
-      items.push({
-        label: "View source",
-        icon: () => <CodeIcon size={18} />,
-        onClick: () => openSource(props.actions.roomId, ev().event_id!, props.actions.threadId ?? null),
-      });
-    }
-    if (canReport()) {
-      items.push({
-        label: "Report",
-        icon: () => <AlertIcon size={18} />,
-        onClick: () => setReporting(true),
-      });
-    }
-    if (canDelete() && props.actions.onDelete) {
-      if (items.length > 0) items.push("separator");
-      items.push({
+          onClick: () => actions.onTogglePin(ev(), !isPinned()),
+        }),
+        ...entry(sent() && FORWARDABLE_KINDS.includes(kind()), ForwardIcon, {
+          label: "Forward",
+          onClick: () => openForward(actions.roomId, ev(), actions.threadId ?? null),
+        }),
+        ...entry(sent() && !!actions.onMarkUnread, EyeOffIcon, {
+          label: "Mark as unread",
+          onClick: () => actions.onMarkUnread?.(ev()),
+        }),
+      ],
+      media && MEDIA_KINDS.includes(kind())
+        ? [
+            ...entry(true, DownloadIcon, {
+              label: kind() === "image" || kind() === "sticker" ? "Save image" : "Save file",
+              failed: "Could not save it",
+              onClick: () => saveMedia(media.src, media.filename),
+            }),
+            ...entry(true, OpenOutsideIcon, {
+              label: "Open externally",
+              failed: "Could not open it",
+              onClick: () => openMedia(media.src, media.filename),
+            }),
+          ]
+        : [],
+      [
+        ...entry(sent(), CodeIcon, {
+          label: "View source",
+          onClick: () => openSource(actions.roomId, ev().event_id!, actions.threadId ?? null),
+        }),
+        ...entry(canReport(), AlertIcon, { label: "Report", onClick: () => setReporting(true) }),
+      ],
+      entry(canDelete() && !!actions.onDelete, TrashIcon, {
         label: "Delete",
-        icon: () => <TrashIcon size={18} />,
         danger: true,
-        onClick: () => props.actions.onDelete?.(ev()),
-      });
-    }
-    // A separator with nothing after it would be a dangling line.
-    if (items[items.length - 1] === "separator") items.pop();
+        onClick: () => actions.onDelete?.(ev()),
+      }),
+    ];
+    return groups.filter((g) => g.length > 0).flatMap((g, i): MenuItem[] => (i > 0 ? ["separator", ...g] : g));
+  }
+
+  /** Right-click on the message. */
+  function onContextMenu(e: MouseEvent) {
+    const target = e.target as Element;
+    // The webview's own menu can do more in a text field, such as pasting.
+    if (target.closest("input, textarea, [contenteditable]")) return;
+    const link = target.closest<HTMLAnchorElement>("a[href]");
+    const { x, y } = menuPoint(e);
+    const items = menuItems(new DOMRect(x, y, 0, 0), link?.href ?? null, selectedIn(e.currentTarget as Element));
+    // No hover to show the time of a follow-up message: the sheet says when it was sent.
+    if (isNarrow() || isTouch()) items.unshift({ heading: `${formatDay(ev().timestamp)}, ${formatTime(ev().timestamp)}` });
+    if (isNarrow()) navigator.vibrate?.(10);
     openContextMenu(e, items);
+  }
+
+  /** The "More" button keeps the bar it is in on screen while its menu is open. */
+  const [menuOpen, setMenuOpen] = createSignal(false);
+  /**
+   * So does the keyboard, anywhere in the message. Not with CSS: between two
+   * elements nothing has the focus, and the bar would go before Tab gets to it.
+   */
+  const [keyboardIn, setKeyboardIn] = createSignal(false);
+  function openMore(e: MouseEvent & { currentTarget: HTMLElement }) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    setMenuOpen(true);
+    openContextMenuAt(rect.left, rect.bottom + 4, menuItems(rect), {
+      keyboard: e.detail === 0,
+      onClose: () => setMenuOpen(false),
+    });
   }
 
   /** Phones: drag a message sideways to reply to it. */
@@ -1027,8 +1162,13 @@ export default function Message(props: {
       <article
         ref={watchReplySwipe}
         class={["message", { "group-start": props.showSender, "mentions-me": ev().mentions_me, own: ev().is_own }]}
+        data-event-id={ev().event_id ?? undefined}
         onPointerEnter={() => setQuick(frequentEmoji(3))}
         onContextMenu={onContextMenu}
+        onFocusIn={(e) => e.target.matches(":focus-visible") && setKeyboardIn(true)}
+        onFocusOut={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setKeyboardIn(false);
+        }}
       >
         <Show when={ev().in_reply_to}>
           {(reply) => (
@@ -1049,8 +1189,7 @@ export default function Message(props: {
             }
           >
             <button
-              class="avatar message-avatar user-link"
-              style={{ background: avatarColor(ev().sender) }}
+              class="avatar-button message-avatar"
               title={ev().sender}
               onContextMenu={(e) => {
                 e.stopPropagation();
@@ -1060,9 +1199,7 @@ export default function Message(props: {
                 props.actions.onOpenProfile(ev().sender, e.currentTarget)
               }
             >
-              <Show when={ev().sender_avatar} fallback={initials(displayName(ev()))}>
-                {(src) => <img class="avatar-fill" src={mediaUrl(src(), { thumb: 40 })} alt="" />}
-              </Show>
+              <UserAvatar userId={ev().sender} name={ev().sender_name} src={ev().sender_avatar} size={40} />
             </button>
           </Show>
           <div class="message-content">
@@ -1159,7 +1296,7 @@ export default function Message(props: {
                 </For>
               </Show>
               <Show when={ev().send_state === "failed"}>
-                <span class="error small">Not sent</span>
+                <NotSent event={ev()} actions={props.actions} />
               </Show>
               <Show when={kind() === "utd"}>
                 <RetryDecryption roomId={props.actions.roomId} />
@@ -1199,6 +1336,7 @@ export default function Message(props: {
                   {(r) => (
                     <button
                       class={["reaction", { mine: r.mine }]}
+                      disabled={props.actions.readOnly || (!may().can_react && !r.mine)}
                       title={r.senders.map((id) => userName(id)).join(", ")}
                       onClick={() => props.actions.onReact(ev(), r.key)}
                     >
@@ -1225,7 +1363,7 @@ export default function Message(props: {
           </div>
         </div>
 
-        <div class="message-actions">
+        <div class={["message-actions", { open: menuOpen() || keyboardIn() }]}>
           <Show when={canReact()}>
             <For each={quick()}>
               {(key) => (
@@ -1258,12 +1396,12 @@ export default function Message(props: {
               <ThreadIcon />
             </button>
           </Show>
-          <Show when={ev().can_reply && props.actions.onReply}>
+          <Show when={canReply()}>
             <button title="Reply" onClick={() => props.actions.onReply?.(ev())}>
               <ReplyIcon />
             </button>
           </Show>
-          <Show when={ev().can_edit}>
+          <Show when={canEdit()}>
             <button title="Edit" onClick={() => props.actions.onEdit(ev())}>
               <PencilIcon />
             </button>
@@ -1277,6 +1415,9 @@ export default function Message(props: {
               <TrashIcon />
             </button>
           </Show>
+          <button title="More" aria-haspopup="menu" aria-expanded={menuOpen() ? "true" : "false"} onClick={openMore}>
+            <MoreIcon />
+          </button>
         </div>
         <Show when={reporting()}>
           <Portal>

@@ -11,4 +11,6 @@ pub fn on_window_event(_window: &Window, _event: &WindowEvent) {}
 
 /// The unread counts are only shown by the desktop tray and taskbar badge.
 #[tauri::command]
-pub fn set_tray_unread(_count: u64, _pings: u64) {}
+pub fn set_tray_unread(count: u64, pings: u64) {
+    let _ = (count, pings);
+}

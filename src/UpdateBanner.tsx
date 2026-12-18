@@ -1,6 +1,6 @@
 // Shown at the top of the window when a newer version is ready to install.
 import { Show } from "solid-js";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openLink } from "./lib/share";
 import { dismissUpdate, installUpdate, RELEASES_URL, updateState } from "./lib/updater";
 
 export default function UpdateBanner() {
@@ -39,7 +39,7 @@ export default function UpdateBanner() {
               release page.
             </span>
             <span class="banner-actions">
-              <button class="primary" onClick={() => openUrl(RELEASES_URL).catch(() => {})}>
+              <button class="primary" onClick={() => openLink(RELEASES_URL)}>
                 Release page
               </button>
               <button onClick={dismissUpdate}>Later</button>

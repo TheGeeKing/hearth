@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
-import { InviteView } from "./Rooms";
-import { backend, callsTo, deferred } from "./test/backend";
-import { roomSummary } from "./test/fixtures";
-import { $, byText, click, mount, settle } from "./test/mount";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { loadUserNotes, resetPeople } from "../lib/people";
+import { InviteView } from "./InviteView";
+import { backend, callsTo, deferred } from "../test/backend";
+import { roomSummary } from "../test/fixtures";
+import { $, byText, click, mount, settle } from "../test/mount";
 
 type Invite = {
   inviter_id: string | null;
@@ -11,6 +12,8 @@ type Invite = {
 };
 
 const room = roomSummary({ room_id: "!inv:hs.org", name: "Book club", is_invite: true });
+
+afterEach(resetPeople);
 
 describe("InviteView", () => {
   it("shows a loading line, then who invited you", async () => {
@@ -39,6 +42,20 @@ describe("InviteView", () => {
     const b = mount(() => <InviteView room={roomSummary({ room_id: "!other:hs.org" })} onDeclined={() => {}} />);
     await settle();
     expect($(b, "p strong")!.textContent).toBe("Someone");
+  });
+
+  it("names the inviter and the room by the private alias, and still shows the ID", async () => {
+    backend({
+      invite_details: { inviter_id: "@amy:hs.org", inviter_name: "Amy", is_dm: true },
+      get_user_notes: { "@amy:hs.org": { alias: "Sis" } },
+    });
+    await loadUserNotes();
+    const dm = roomSummary({ name: "Amy", is_invite: true, dm_user: "@amy:hs.org" });
+    const host = mount(() => <InviteView room={dm} onDeclined={() => {}} />);
+    await settle();
+    expect($(host, "p strong")!.textContent).toBe("Sis");
+    expect($(host, "h2")!.textContent).toBe("Sis");
+    expect($(host, ".small")!.textContent).toBe("@amy:hs.org");
   });
 
   it("Accept asks the backend to join", async () => {

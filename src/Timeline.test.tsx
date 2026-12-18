@@ -16,7 +16,6 @@ async function open(room = roomSummary({ room_id: ROOM, name: "Lounge" })) {
     <Timeline
       room={room}
       onInvite={() => {}}
-      onLeave={() => {}}
       onRoomSettings={() => {}}
       onOpenMessage={() => {}}
       onOpenSettings={() => {}}
@@ -34,12 +33,13 @@ beforeEach(() => {
   resetPresence();
   backend({
     open_room: undefined,
-    room_permissions: { can_redact_others: false, can_pin: false },
+    room_permissions: { can_redact_others: false, can_pin: false, can_send: true, can_react: true, can_invite: true },
     pinned_events: [],
     mark_read: undefined,
     user_presence: {},
     get_user_notes: {},
     list_room_members: { members: [], can_mention_room: false },
+    list_room_people: [],
     member_names: {},
     get_settings: {},
   });
@@ -160,7 +160,7 @@ describe("Timeline", () => {
   });
 
   it("the members button opens the member list in a side panel, and closes it again", async () => {
-    backend({ list_room_members: { members: [], can_mention_room: false } });
+    backend({ list_room_members: { members: [], can_mention_room: false }, list_room_people: [] });
     const host = await open();
     await click($(host, 'button[title="Member list"]'));
     expect($(host, 'aside[aria-label="Members"]')).not.toBeNull();
@@ -168,8 +168,26 @@ describe("Timeline", () => {
     expect($(host, 'aside[aria-label="Members"]')).toBeNull();
   });
 
+  it("in a room the member count is the one members button, and it opens and closes the list", async () => {
+    const host = await open();
+    const buttons = $$(host, 'button[title="Member list"]');
+    expect(buttons.length).toBe(1);
+    expect(buttons[0].textContent).toBe("2");
+    await click(buttons[0]);
+    expect($(host, 'aside[aria-label="Members"]')).not.toBeNull();
+    expect(buttons[0].getAttribute("aria-pressed")).toBe("true");
+    await click(buttons[0]);
+    expect($(host, 'aside[aria-label="Members"]')).toBeNull();
+  });
+
+  it("in a direct message the members button is among the header's actions", async () => {
+    const host = await open(roomSummary({ room_id: ROOM, name: "Maya", is_dm: true, dm_user: "@maya:hs.org" }));
+    expect($$(host, '.header-actions button[title="Member list"]').length).toBe(1);
+    expect($(host, ".header-members")).toBeNull();
+  });
+
   it("shows one side panel at a time: opening the member list closes the pinned messages", async () => {
-    backend({ list_room_members: { members: [], can_mention_room: false }, pinned_messages: [] });
+    backend({ list_room_members: { members: [], can_mention_room: false }, list_room_people: [], pinned_messages: [] });
     const host = await open();
     await click($(host, 'button[title="Pinned messages"]'));
     expect($(host, 'aside[aria-label="Pinned messages"]')).not.toBeNull();

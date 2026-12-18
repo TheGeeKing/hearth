@@ -24,7 +24,13 @@ light on memory.
 - Emoji, GIFs and stickers, with sticker and emoji packs you can add
 - End-to-end encryption with device verification and recovery keys
 - Invites, joining and exploring public rooms, direct messages
+- Spaces with sub-spaces, room settings and moderation (ranks, bans, who can join)
+- Threads, polls, shared locations, pinned messages and search of your own messages
+- Voice and video calls through Element Call
+- Notifications that follow your Matrix rules, for one or several accounts
 - Profile pictures, private aliases and notes
+
+What is there and what is missing compared with Element is in [docs/matrix-parity.md](docs/matrix-parity.md).
 
 ## Screenshots
 

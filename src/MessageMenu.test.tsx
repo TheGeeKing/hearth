@@ -6,7 +6,7 @@ import { $, $$, byText, click, mount, settle } from "./test/mount";
 
 const actions = {
   roomId: "!r:hs.org",
-  permissions: () => ({ can_pin: false, can_redact_others: false }),
+  permissions: () => ({ can_pin: false, can_redact_others: false, can_send: true, can_react: true, can_invite: false }),
   pinned: () => [],
 } as unknown as MessageActions;
 
@@ -39,13 +39,13 @@ describe("right-clicking a message", () => {
   it("copies its text", async () => {
     await rightClick(eventItem({ body: "see https://example.org/a now" }), ".message-body");
     expect(labels()).not.toContain("Copy link");
-    await click(item("Copy message"));
+    await click(item("Copy text"));
     expect(writeText).toHaveBeenCalledWith("see https://example.org/a now");
   });
 
   it("copies the link under the pointer", async () => {
     await rightClick(eventItem({ body: "see https://example.org/a now" }), ".message-body a");
-    expect(labels()).toContain("Copy message");
+    expect(labels()).toContain("Copy text");
     await click(item("Copy link"));
     expect(writeText).toHaveBeenCalledWith("https://example.org/a");
   });
@@ -54,6 +54,6 @@ describe("right-clicking a message", () => {
     const event = eventItem({ body: "Message deleted" });
     event.content.kind = "redacted";
     await rightClick(event, ".message-body");
-    expect(labels()).not.toContain("Copy message");
+    expect(labels()).not.toContain("Copy text");
   });
 });

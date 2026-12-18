@@ -1,14 +1,15 @@
 import { test, expect, openApp, openRoom, fake } from "./fixtures";
 
 test.describe("side panels and profile cards", () => {
-  test("the member list shows everyone, sorted by name, and closes", async ({ app }) => {
+  test("the member list shows everyone, by rank and then by name, and closes", async ({ app }) => {
     await openApp(app);
     await openRoom(app, "Garden Club", "general");
     await app.getByTitle("Member list").click();
     const panel = app.locator('aside[aria-label="Members"]');
     await expect(panel.getByText("Members — 5")).toBeVisible();
     const names = await panel.locator(".member-text strong").allInnerTexts();
-    expect(names).toEqual(["Alex", "Jules", "Maya", "Priya", "Sam"]);
+    // Alex is an admin and Maya a moderator: the others follow, by name.
+    expect(names).toEqual(["Alex", "Maya", "Jules", "Priya", "Sam"]);
     await panel.getByTitle("Close").click();
     await expect(panel).toHaveCount(0);
   });
@@ -51,7 +52,7 @@ test.describe("side panels and profile cards", () => {
   test("a member list that cannot be loaded says why, and the title falls back", async ({ app }) => {
     await openApp(app);
     await openRoom(app, "Garden Club", "general");
-    await fake.fail(app, "list_room_members", "forbidden");
+    await fake.fail(app, "list_room_people", "forbidden");
     await app.getByTitle("Member list").click();
     await expect(app.getByText("Couldn't load the member list: forbidden")).toBeVisible();
     await expect(app.locator(".thread-title")).toHaveText("Members");
@@ -94,14 +95,15 @@ test.describe("side panels and profile cards", () => {
     await expect(card.getByPlaceholder("Click to add a note")).toBeVisible();
   });
 
-  test("a moderator can change someone's rank from their card", async ({ app }) => {
+  test("a moderator can change someone's role from their card", async ({ app }) => {
     await openApp(app);
     await openRoom(app, "Garden Club", "general");
     await app.getByTitle("Member list").click();
     await app.locator(".member-item", { hasText: "Jules" }).click();
     const card = app.getByRole("dialog", { name: "Profile of @jules:matrix.org" });
     await fake.answer(app, "set_user_rank", undefined);
-    await card.getByRole("combobox").selectOption("50");
+    await card.getByRole("button", { name: "Role" }).click();
+    await app.getByRole("menuitemcheckbox", { name: "Moderator" }).click();
     await expect.poll(async () => (await fake.calls(app, "set_user_rank")).length).toBe(1);
     expect((await fake.calls(app, "set_user_rank"))[0]).toMatchObject({ roomId: "!general:x", userId: "@jules:matrix.org", rank: 50 });
   });

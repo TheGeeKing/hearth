@@ -3,6 +3,7 @@
 //! Updates flow to the frontend as Tauri events:
 //! - `room-list`: `Vec<ListDiff<RoomSummary>>`
 //! - `timeline`: `{ room_id, diffs: Vec<ListDiff<TimelineItemView>> }`
+//! - `thread-timeline`: the same for the open thread, with its `thread_id`
 
 use std::sync::{
     Arc,
@@ -14,8 +15,7 @@ use matrix_sdk::{
     Room, RoomState,
     room::{Receipts, edit::EditedContent},
     ruma::{
-        EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId,
-        api::client::receipt::create_receipt::v3::ReceiptType,
+        EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId,
         events::{
             Mentions,
             room::message::{
@@ -24,7 +24,8 @@ use matrix_sdk::{
             },
         },
         events::{
-            StateEventType, SyncStateEvent, room::MediaSource, space::child::SpaceChildEventContent,
+            MessageLikeEventType, StateEventType, SyncStateEvent,
+            room::power_levels::RoomPowerLevels, space::child::SpaceChildEventContent,
         },
     },
 };
@@ -43,6 +44,7 @@ use tokio::sync::Mutex;
 use crate::{
     auth::AppState,
     diff::ListDiff,
+    room_names::{FormerMember, RoomLabel, UNNAMED_ROOM, room_label},
     threads,
     timeline_view::{TimelineItemView, reply_needing_details, timeline_item_view},
 };
@@ -95,6 +97,8 @@ pub struct ChatState {
     /// Changes each time a thread is opened or closed, so that an opening that
     /// was overtaken meanwhile gives up.
     thread_turn: AtomicU64,
+    /// The old messages shown over the live ones, if any.
+    pub(crate) focused: crate::focused::Focused,
     /// Held while a room is being opened, so quick room switches run one
     /// after the other instead of interleaving.
     open_gate: Mutex<()>,
@@ -115,6 +119,7 @@ impl ChatState {
     /// Stop everything (used on sign-out).
     pub async fn shutdown(&self) {
         close_thread_inner(self).await;
+        self.focused.shutdown().await;
         if let Some(open) = self.open.lock().await.take() {
             open.task.abort();
             open.typing_task.abort();
@@ -134,17 +139,31 @@ impl ChatState {
 pub struct RoomSummary {
     room_id: String,
     name: String,
+    /// Nobody else is in the room. `name` is then who it was with, if known.
+    is_empty: bool,
     is_dm: bool,
-    /// For a DM with a single other person: their user ID.
+    /// For a DM with a single other person: their user ID. It stays set after
+    /// they leave.
     dm_user: Option<String>,
+    /// For an empty room that isn't marked as a DM: the one person it was with.
+    former_user: Option<String>,
     is_invite: bool,
     /// We asked to join and nobody has answered yet.
     is_knocked: bool,
     /// Spaces aren't chat rooms: the room list hides them.
     is_space: bool,
+    /// A video room (Element Call, MSC3417 `org.matrix.msc3417.call`): its call
+    /// is always open.
+    is_video_room: bool,
     /// Messages are end-to-end encrypted. Unknown counts as encrypted: the
     /// frontend uses this to avoid leaking what the room says.
     encrypted: bool,
+    /// `encrypted` is certain. A lock may only show when both are true.
+    encryption_known: bool,
+    /// The room topic, `None` when there is none or it is blank.
+    topic: Option<String>,
+    /// People in the room (joined only, invited ones left out).
+    member_count: u64,
     unread_messages: u64,
     unread_notifications: u64,
     unread_mentions: u64,
@@ -158,27 +177,38 @@ pub struct RoomSummary {
     avatar: Option<String>,
     /// For spaces: the room IDs listed in its `m.space.child` state.
     children: Vec<String>,
+    /// The addresses the room goes by (`#name:server`), the main one first.
+    aliases: Vec<String>,
 }
 
 impl RoomSummary {
     async fn from_room(room: &Room) -> Self {
-        let name = room
-            .cached_display_name()
-            .map(|n| n.to_string())
-            .or_else(|| room.name())
-            .unwrap_or_else(|| room.room_id().to_string());
+        let label = room_label(room).await.unwrap_or_else(|| RoomLabel {
+            name: UNNAMED_ROOM.to_owned(),
+            is_empty: false,
+            former: None,
+        });
+        let dm_user = dm_user(room).await;
+        let avatar = avatar_url(room, dm_user.as_deref(), label.former.as_ref())
+            .await
+            .and_then(|url| crate::media::plain_source(&url));
+        let (encrypted, encryption_known) = encryption_flags(&room.encryption_state());
         Self {
             room_id: room.room_id().to_string(),
-            name,
             is_dm: room.direct_targets_length() > 0,
-            dm_user: dm_user(room),
+            former_user: match (&dm_user, &label.former) {
+                (None, Some(former)) => Some(former.user_id.to_string()),
+                _ => None,
+            },
+            dm_user: dm_user.map(|id| id.to_string()),
             is_invite: room.state() == RoomState::Invited,
             is_knocked: room.state() == RoomState::Knocked,
             is_space: room.is_space(),
-            encrypted: !matches!(
-                room.encryption_state(),
-                matrix_sdk::EncryptionState::NotEncrypted
-            ),
+            is_video_room: room.is_call(),
+            encrypted,
+            encryption_known,
+            topic: room.topic().filter(|topic| !topic.trim().is_empty()),
+            member_count: room.joined_members_count(),
             unread_messages: room.num_unread_messages(),
             unread_notifications: room.num_unread_notifications(),
             unread_mentions: room.num_unread_mentions(),
@@ -186,35 +216,59 @@ impl RoomSummary {
             favourite: room.is_favourite(),
             low_priority: room.is_low_priority(),
             last_activity: room.latest_event_timestamp().map(|ts| u64::from(ts.0)),
-            avatar: avatar_url(room)
-                .await
-                .and_then(|url| serde_json::to_string(&MediaSource::Plain(url)).ok()),
+            avatar,
             children: if room.is_space() {
                 space_children(room).await
             } else {
                 Vec::new()
             },
+            aliases: room
+                .canonical_alias()
+                .into_iter()
+                .chain(room.alt_aliases())
+                .map(|alias| alias.to_string())
+                .collect(),
+            name: label.name,
+            is_empty: label.is_empty,
         }
     }
 }
 
-/// The room avatar, or for a DM without one, the other person's avatar.
-async fn avatar_url(room: &Room) -> Option<matrix_sdk::ruma::OwnedMxcUri> {
+/// `(encrypted, known)`: not knowing yet counts as encrypted, so nothing leaks,
+/// but then the lock must not show.
+fn encryption_flags(state: &matrix_sdk::EncryptionState) -> (bool, bool) {
+    use matrix_sdk::EncryptionState::NotEncrypted;
+    (
+        !matches!(state, NotEncrypted),
+        !matches!(state, matrix_sdk::EncryptionState::Unknown),
+    )
+}
+
+/// The room avatar, or for a DM without one, the other person's avatar. A room
+/// that person has left keeps it.
+async fn avatar_url(
+    room: &Room,
+    dm_user: Option<&UserId>,
+    former: Option<&FormerMember>,
+) -> Option<matrix_sdk::ruma::OwnedMxcUri> {
     if let Some(url) = room.avatar_url() {
         return Some(url);
     }
-    if room.direct_targets_length() == 0 {
-        return None;
-    }
-    let user_id = OwnedUserId::try_from(dm_user(room)?).ok()?;
-    let member = room.get_member_no_sync(&user_id).await.ok()??;
-    member.avatar_url().map(|url| url.to_owned())
+    let user_id = dm_user.or(former.map(|f| f.user_id.as_ref()))?.to_owned();
+    let member = room.get_member_no_sync(&user_id).await.ok().flatten();
+    member
+        .and_then(|m| m.avatar_url().map(ToOwned::to_owned))
+        .or_else(|| former.filter(|f| f.user_id == user_id)?.avatar.clone())
 }
 
-fn dm_user(room: &Room) -> Option<String> {
+/// The other person of a one-to-one DM. For an invitation to one, who sent it.
+pub(crate) async fn dm_user(room: &Room) -> Option<OwnedUserId> {
     let targets = room.direct_targets();
     match targets.len() {
-        1 => targets.iter().next()?.as_user_id().map(|id| id.to_string()),
+        0 if room.state() == RoomState::Invited && room.is_direct().await.unwrap_or(false) => {
+            Some(room.invite_details().await.ok()?.inviter_id)
+        }
+        1 => targets.iter().next()?.as_user_id().map(ToOwned::to_owned),
         _ => None,
     }
 }
@@ -315,7 +369,7 @@ async fn room_list_task(app: AppHandle, rooms: Arc<RoomListService>) {
 /// Builds the view of a timeline item and, when it is a reply whose parent is
 /// not loaded, asks the SDK to fetch it (once per event). The fetch updates the
 /// item, which comes back through the timeline stream with the parent filled in.
-fn view_with_reply_fetch(
+pub(crate) fn view_with_reply_fetch(
     timeline: &Arc<Timeline>,
     requested: &mut std::collections::HashSet<OwnedEventId>,
     item: &matrix_sdk_ui::timeline::TimelineItem,
@@ -859,7 +913,7 @@ pub async fn send_message(
 
 /// `item_ref` from the view: an event ID (`$...`), or a transaction ID for a
 /// local echo that hasn't been sent yet.
-fn item_id(item_ref: &str) -> CmdResult<TimelineEventItemId> {
+pub(crate) fn item_id(item_ref: &str) -> CmdResult<TimelineEventItemId> {
     if item_ref.starts_with('$') {
         Ok(TimelineEventItemId::EventId(
             EventId::parse(item_ref).map_err(err)?,
@@ -919,16 +973,16 @@ pub async fn forward_message(
     let client = current_client(&auth).await?;
     let timeline = timeline_in(&chat, &room_id, thread_id.as_deref()).await?;
     let event_id = EventId::parse(&event_id).map_err(err)?;
-    let item = timeline
-        .item_by_event_id(&event_id)
-        .await
-        .ok_or("That message is not loaded any more")?;
-    let msgtype = match item.content() {
-        TimelineItemContent::MsgLike(msg_like) => match &msg_like.kind {
-            MsgLikeKind::Message(msg) => msg.msgtype().clone(),
+    let msgtype = match timeline.item_by_event_id(&event_id).await {
+        Some(item) => match item.content() {
+            TimelineItemContent::MsgLike(msg_like) => match &msg_like.kind {
+                MsgLikeKind::Message(msg) => msg.msgtype().clone(),
+                _ => return Err("This kind of message can't be forwarded".into()),
+            },
             _ => return Err("This kind of message can't be forwarded".into()),
         },
-        _ => return Err("This kind of message can't be forwarded".into()),
+        // Scrolled out of the live timeline (the older-messages view).
+        None => older_msgtype(timeline.room(), &event_id).await?,
     };
     let target_id = RoomId::parse(&target_room_id).map_err(err)?;
     let target = client.get_room(&target_id).ok_or("Unknown room")?;
@@ -969,16 +1023,101 @@ pub async fn event_source(
 ) -> CmdResult<EventSource> {
     let timeline = timeline_in(&chat, &room_id, thread_id.as_deref()).await?;
     let event_id = EventId::parse(&event_id).map_err(err)?;
-    let item = timeline
-        .item_by_event_id(&event_id)
-        .await
-        .ok_or("That message is not loaded any more")?;
+    let Some(item) = timeline.item_by_event_id(&event_id).await else {
+        // Scrolled out of the live timeline (the older-messages view).
+        return older_source(timeline.room(), &event_id).await;
+    };
     let original = item
         .original_json()
         .ok_or("The server hasn't confirmed this message yet")?;
     Ok(EventSource {
         original: pretty(original),
         edit: item.latest_edit_json().map(pretty),
+    })
+}
+
+/// An event that is not in the live timeline, as the event cache or the
+/// server has it (decrypted, for an encrypted room), with its latest edit.
+async fn older_event(
+    room: &Room,
+    event_id: &EventId,
+) -> CmdResult<(
+    matrix_sdk::deserialized_responses::TimelineEvent,
+    Option<matrix_sdk::ruma::serde::Raw<matrix_sdk::ruma::events::AnySyncTimelineEvent>>,
+)> {
+    use matrix_sdk::ruma::events::{
+        AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent, relation::RelationType,
+    };
+
+    let (event, relations) = room
+        .load_or_fetch_event_with_relations(event_id, Some(vec![RelationType::Replacement]), None)
+        .await
+        .map_err(|e| format!("Could not load that message: {e}"))?;
+    let author = event
+        .raw()
+        .deserialize()
+        .ok()
+        .map(|e| e.sender().to_owned());
+    // Only the author may edit; the newest edit wins.
+    let edit = relations
+        .into_iter()
+        .filter_map(|relation| {
+            let AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
+                SyncMessageLikeEvent::Original(edit),
+            )) = relation.raw().deserialize().ok()?
+            else {
+                return None;
+            };
+            let is_edit = matches!(
+                edit.content.relates_to,
+                Some(matrix_sdk::ruma::events::room::message::Relation::Replacement(_))
+            );
+            (is_edit && Some(&edit.sender) == author.as_ref())
+                .then(|| (edit.origin_server_ts, relation.into_raw()))
+        })
+        .max_by_key(|(sent, _)| *sent)
+        .map(|(_, raw)| raw);
+    Ok((event, edit))
+}
+
+/// What to forward of a message that is not in the live timeline: its content
+/// as it is now (the latest edit, when there is one).
+async fn older_msgtype(room: &Room, event_id: &EventId) -> CmdResult<MessageType> {
+    use matrix_sdk::ruma::events::{
+        AnySyncMessageLikeEvent, AnySyncTimelineEvent, SyncMessageLikeEvent,
+        room::message::Relation,
+    };
+
+    let (event, edit) = older_event(room, event_id).await?;
+    let message = match event.raw().deserialize() {
+        Ok(AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
+            SyncMessageLikeEvent::Original(message),
+        ))) => message,
+        Ok(AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
+            SyncMessageLikeEvent::Redacted(_),
+        ))) => return Err("This message was deleted".into()),
+        Ok(AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomEncrypted(_))) => {
+            return Err("This message can't be decrypted, so it can't be forwarded".into());
+        }
+        _ => return Err("This kind of message can't be forwarded".into()),
+    };
+    if let Some(edit) = edit
+        && let Ok(AnySyncTimelineEvent::MessageLike(AnySyncMessageLikeEvent::RoomMessage(
+            SyncMessageLikeEvent::Original(edit),
+        ))) = edit.deserialize()
+        && let Some(Relation::Replacement(replacement)) = edit.content.relates_to
+    {
+        return Ok(replacement.new_content.msgtype);
+    }
+    Ok(message.content.msgtype)
+}
+
+/// "View source" for a message that is not in the live timeline.
+async fn older_source(room: &Room, event_id: &EventId) -> CmdResult<EventSource> {
+    let (event, edit) = older_event(room, event_id).await?;
+    Ok(EventSource {
+        original: pretty(event.raw()),
+        edit: edit.as_ref().map(pretty),
     })
 }
 
@@ -1099,6 +1238,10 @@ pub struct RoomPermissions {
     can_redact_others: bool,
     /// We may pin and unpin messages.
     can_pin: bool,
+    /// We may write messages.
+    can_send: bool,
+    can_react: bool,
+    can_invite: bool,
 }
 
 #[tauri::command]
@@ -1111,10 +1254,27 @@ pub async fn room_permissions(
     let room = client.get_room(&room_id).ok_or("Unknown room")?;
     let me = client.user_id().ok_or("Not signed in")?;
     let levels = room.power_levels().await.map_err(err)?;
-    Ok(RoomPermissions {
+    Ok(permissions_in(
+        &levels,
+        me,
+        room.encryption_state().is_encrypted(),
+    ))
+}
+
+fn permissions_in(levels: &RoomPowerLevels, me: &UserId, encrypted: bool) -> RoomPermissions {
+    // The type the server sees, and checks. Reactions are never encrypted.
+    let message = if encrypted {
+        MessageLikeEventType::RoomEncrypted
+    } else {
+        MessageLikeEventType::RoomMessage
+    };
+    RoomPermissions {
         can_redact_others: levels.user_can_redact_event_of_other(me),
         can_pin: levels.user_can_send_state(me, StateEventType::RoomPinnedEvents),
-    })
+        can_send: levels.user_can_send_message(me, message),
+        can_react: levels.user_can_send_message(me, MessageLikeEventType::Reaction),
+        can_invite: levels.user_can_invite(me),
+    }
 }
 
 /// Add our reaction with this key, or remove it if already there.
@@ -1221,6 +1381,7 @@ pub async fn retry_decryption(
 /// open or not.
 #[tauri::command]
 pub async fn set_room_unread(
+    app: AppHandle,
     auth: State<'_, AppState>,
     room_id: String,
     unread: bool,
@@ -1233,11 +1394,9 @@ pub async fn set_room_unread(
     }
     room.set_unread_flag(false).await.map_err(err)?;
     let timeline = room.timeline().await.map_err(err)?;
-    timeline
-        .mark_as_read(ReceiptType::Read)
+    crate::receipts::mark_read(&timeline, crate::settings::private_receipts(&app))
         .await
-        .map_err(err)?;
-    Ok(())
+        .map_err(err)
 }
 
 /// Mark a message and everything after it as unread: the fully-read marker
@@ -1265,22 +1424,494 @@ pub async fn mark_unread_from(
 /// when the newest message is on screen and the window is focused, or when the
 /// user asks for it with "Mark as read".
 #[tauri::command]
-pub async fn mark_read(chat: State<'_, ChatState>, room_id: String) -> CmdResult<()> {
+pub async fn mark_read(
+    app: AppHandle,
+    chat: State<'_, ChatState>,
+    room_id: String,
+) -> CmdResult<()> {
     let timeline = open_timeline(&chat, &room_id).await?;
-    timeline
-        .mark_as_read(ReceiptType::Read)
+    crate::receipts::mark_read(&timeline, crate::settings::private_receipts(&app))
         .await
-        .map_err(err)?;
-    // A read receipt does not move the fully-read marker, which is what the
-    // "N new messages since ..." bar is drawn from: without this it stays on
-    // the first message ever seen as unread. It also covers the case where the
-    // newest message is our own (the read receipt is then redirected to an
-    // older one and often not sent at all).
-    if let Some(latest) = timeline.latest_event_id().await {
-        timeline
-            .send_multiple_receipts(Receipts::new().fully_read_marker(latest))
-            .await
-            .map_err(err)?;
+        .map_err(err)
+}
+
+#[cfg(test)]
+mod tests {
+    use matrix_sdk::ruma::{
+        RoomVersionId,
+        events::{TimelineEventType, room::power_levels::RoomPowerLevelsEventContent},
+        int, room_id,
+        room_version_rules::AuthorizationRules,
+        user_id,
+    };
+    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+    use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
+
+    use super::*;
+
+    /// The topic, the member count and what is known about encryption.
+    #[tokio::test]
+    async fn a_summary_has_topic_member_count_and_encryption_knowledge() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let me = client.user_id().unwrap().to_owned();
+        let maya = user_id!("@maya:hs.org");
+        let (plain, locked, blank) = (
+            room_id!("!plain:hs.org"),
+            room_id!("!locked:hs.org"),
+            room_id!("!blank:hs.org"),
+        );
+        let f = EventFactory::new().room(plain);
+        let plain = server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(plain)
+                    .set_joined_members_count(2)
+                    .add_state_event(f.member(&me))
+                    .add_state_event(f.member(maya))
+                    .add_state_event(f.member(user_id!("@sam:hs.org")).invited(&me))
+                    .add_state_event(f.room_topic("Books and tea").sender(maya)),
+            )
+            .await;
+        let summary = RoomSummary::from_room(&plain).await;
+        assert_eq!(summary.topic.as_deref(), Some("Books and tea"));
+        assert_eq!(summary.member_count, 2, "the invited person is not counted");
+        // Nothing asked for the encryption event: not known, so encrypted.
+        assert!(summary.encrypted && !summary.encryption_known);
+
+        let f = EventFactory::new().room(locked);
+        let locked = server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(locked)
+                    .add_state_event(f.member(&me))
+                    .add_state_event(f.room_encryption().sender(&me)),
+            )
+            .await;
+        let summary = RoomSummary::from_room(&locked).await;
+        assert!(summary.encrypted && summary.encryption_known);
+        assert_eq!(summary.topic, None);
+
+        let f = EventFactory::new().room(blank);
+        let blank = server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(blank)
+                    .add_state_event(f.member(&me))
+                    .add_state_event(f.room_topic("   ").sender(&me)),
+            )
+            .await;
+        assert_eq!(RoomSummary::from_room(&blank).await.topic, None);
     }
-    Ok(())
+
+    /// An invitation to a space is a space, so the list can tell it apart.
+    #[tokio::test]
+    async fn an_invitation_to_a_space_is_a_space() {
+        use matrix_sdk::ruma::events::AnyStrippedStateEvent;
+        use matrix_sdk::ruma::serde::Raw;
+        use matrix_sdk_test::InvitedRoomBuilder;
+
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let stripped = |json: serde_json::Value| {
+            Raw::<AnyStrippedStateEvent>::from_json_string(json.to_string()).unwrap()
+        };
+        let me = client.user_id().unwrap().to_string();
+        let mut seen = Vec::new();
+        for (room_id, space) in [
+            (room_id!("!s:hs.org"), true),
+            (room_id!("!r:hs.org"), false),
+        ] {
+            let mut create = serde_json::json!({
+                "type": "m.room.create", "state_key": "", "sender": "@maya:hs.org",
+                "content": { "room_version": "11" },
+            });
+            if space {
+                create["content"]["type"] = "m.space".into();
+            }
+            let member = serde_json::json!({
+                "type": "m.room.member", "state_key": me, "sender": "@maya:hs.org",
+                "content": { "membership": "invite" },
+            });
+            let room = server
+                .sync_room(
+                    &client,
+                    InvitedRoomBuilder::new(room_id)
+                        .add_state_event(stripped(create))
+                        .add_state_event(stripped(member)),
+                )
+                .await;
+            let summary = RoomSummary::from_room(&room).await;
+            seen.push((summary.is_invite, summary.is_space));
+        }
+        assert_eq!(seen, [(true, true), (true, false)]);
+    }
+
+    /// A room whose encryption is not known yet counts as encrypted, but the
+    /// lock must not show.
+    #[test]
+    fn unknown_encryption_counts_as_encrypted_but_is_not_known() {
+        use matrix_sdk::EncryptionState::{Encrypted, NotEncrypted, Unknown};
+        assert_eq!(encryption_flags(&Encrypted), (true, true));
+        assert_eq!(encryption_flags(&NotEncrypted), (false, true));
+        assert_eq!(encryption_flags(&Unknown), (true, false));
+    }
+
+    /// A room where only admins write, anyone reacts, and encrypted messages
+    /// have a level of their own.
+    #[tokio::test]
+    async fn permissions_follow_the_levels_of_each_kind_of_event() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let room_id = room_id!("!a:hs.org");
+        let (admin, mod_, me) = (
+            user_id!("@admin:hs.org"),
+            user_id!("@mod:hs.org"),
+            user_id!("@me:hs.org"),
+        );
+        let mut content = RoomPowerLevelsEventContent::new(&AuthorizationRules::V1);
+        content.events_default = int!(100);
+        content.events.insert(TimelineEventType::Reaction, int!(0));
+        content
+            .events
+            .insert(TimelineEventType::RoomEncrypted, int!(50));
+        content.invite = int!(50);
+        content.users.insert(admin.to_owned(), int!(100));
+        content.users.insert(mod_.to_owned(), int!(50));
+        let f = EventFactory::new().room(room_id).sender(admin);
+        let room = server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(room_id)
+                    .add_state_event(f.create(admin, RoomVersionId::V10))
+                    .add_state_event(f.event(content).state_key("")),
+            )
+            .await;
+        let levels = room.power_levels().await.unwrap();
+
+        let p = permissions_in(&levels, me, false);
+        assert!(!p.can_send && p.can_react && !p.can_invite && !p.can_pin);
+        let p = permissions_in(&levels, mod_, false);
+        assert!(!p.can_send && p.can_react && p.can_invite);
+        assert!(permissions_in(&levels, mod_, true).can_send);
+        assert!(!permissions_in(&levels, me, true).can_send);
+        assert!(permissions_in(&levels, admin, false).can_send);
+    }
+
+    /// A message the live timeline no longer holds is read by ID: the same
+    /// content goes out as for a loaded one (latest edit, no relation).
+    async fn older_room(
+        server: &MatrixMockServer,
+    ) -> (matrix_sdk::Client, Room, OwnedEventId, OwnedEventId) {
+        let client = server.client_builder().build().await;
+        let room_id = room_id!("!old:hs.org");
+        let room = server
+            .sync_room(&client, JoinedRoomBuilder::new(room_id))
+            .await;
+        (
+            client,
+            room,
+            matrix_sdk::ruma::event_id!("$old:hs.org").to_owned(),
+            matrix_sdk::ruma::event_id!("$other:hs.org").to_owned(),
+        )
+    }
+
+    fn body_of(msgtype: &MessageType) -> &str {
+        match msgtype {
+            MessageType::Text(text) => &text.body,
+            other => panic!("not text: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn an_older_message_is_forwarded_as_its_latest_edit_without_relations() {
+        use matrix_sdk::test_utils::mocks::RoomRelationsResponseTemplate;
+
+        let server = MatrixMockServer::new().await;
+        let (_client, room, id, reply_id) = older_room(&server).await;
+        let maya = user_id!("@maya:hs.org");
+        let f = EventFactory::new().room(room.room_id());
+        server
+            .mock_room_event()
+            .match_event_id()
+            .ok(f
+                .text_msg("first draft")
+                .event_id(&id)
+                .sender(maya)
+                .reply_to(&reply_id)
+                .into_event())
+            .mount()
+            .await;
+        let edit = |text: &str, who: &matrix_sdk::ruma::UserId, ts: u64, edit_id: &str| {
+            f.text_msg(format!("* {text}"))
+                .edit(
+                    id.clone(),
+                    RoomMessageEventContentWithoutRelation::text_plain(text),
+                )
+                .sender(who)
+                .server_ts(ts)
+                .event_id(EventId::parse(edit_id).unwrap())
+        };
+        server
+            .mock_room_relations()
+            .ok(RoomRelationsResponseTemplate::default().events(vec![
+                edit("second", maya, 20, "$e2:hs.org"),
+                // Someone else's "edit" counts for nothing, and an older one is replaced.
+                edit("hijacked", user_id!("@eve:hs.org"), 30, "$e3:hs.org"),
+                edit("first edit", maya, 10, "$e1:hs.org"),
+            ]))
+            .mount()
+            .await;
+
+        let msgtype = older_msgtype(&room, &id).await.unwrap();
+        assert_eq!(body_of(&msgtype), "second");
+        // Only the content goes: nothing of the reply comes along.
+        let sent = RoomMessageEventContent::new(msgtype);
+        assert!(sent.relates_to.is_none());
+    }
+
+    #[tokio::test]
+    async fn an_older_message_without_edits_forwards_as_sent() {
+        let server = MatrixMockServer::new().await;
+        let (_client, room, id, _) = older_room(&server).await;
+        let f = EventFactory::new().room(room.room_id());
+        server
+            .mock_room_event()
+            .match_event_id()
+            .ok(f
+                .text_msg("plain")
+                .event_id(&id)
+                .sender(user_id!("@maya:hs.org"))
+                .into_event())
+            .mount()
+            .await;
+        let msgtype = older_msgtype(&room, &id).await.unwrap();
+        assert_eq!(body_of(&msgtype), "plain");
+    }
+
+    #[tokio::test]
+    async fn a_deleted_or_unreadable_older_message_is_not_forwarded() {
+        use matrix_sdk::ruma::events::room::message::RedactedRoomMessageEventContent;
+
+        let server = MatrixMockServer::new().await;
+        let (_client, room, id, other) = older_room(&server).await;
+        let maya = user_id!("@maya:hs.org");
+        let f = EventFactory::new().room(room.room_id());
+        server
+            .mock_room_event()
+            .match_event_id()
+            .ok(f
+                .redacted(maya, RedactedRoomMessageEventContent::new())
+                .event_id(&id)
+                .sender(maya)
+                .into_event())
+            .mount()
+            .await;
+        server
+            .mock_room_event()
+            .match_event_id()
+            .ok(f
+                .encrypted(
+                    "nonsense",
+                    "key",
+                    matrix_sdk::ruma::device_id!("DEV").to_owned(),
+                    "session",
+                )
+                .event_id(&other)
+                .sender(maya)
+                .into_event())
+            .mount()
+            .await;
+
+        let deleted = older_msgtype(&room, &id).await.unwrap_err();
+        assert!(deleted.contains("deleted"), "{deleted}");
+        let locked = older_msgtype(&room, &other).await.unwrap_err();
+        assert!(locked.contains("decrypted"), "{locked}");
+    }
+
+    #[tokio::test]
+    async fn an_older_message_that_the_server_does_not_have_is_an_error() {
+        let server = MatrixMockServer::new().await;
+        let (_client, room, id, _) = older_room(&server).await;
+        let error = older_msgtype(&room, &id).await.unwrap_err();
+        assert!(error.contains("Could not load"), "{error}");
+        assert!(older_source(&room, &id).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn the_source_of_an_older_message_has_the_event_and_its_edit() {
+        use matrix_sdk::test_utils::mocks::RoomRelationsResponseTemplate;
+
+        let server = MatrixMockServer::new().await;
+        let (_client, room, id, _) = older_room(&server).await;
+        let maya = user_id!("@maya:hs.org");
+        let f = EventFactory::new().room(room.room_id());
+        server
+            .mock_room_event()
+            .match_event_id()
+            .ok(f.text_msg("before").event_id(&id).sender(maya).into_event())
+            .mount()
+            .await;
+        server
+            .mock_room_relations()
+            .ok(RoomRelationsResponseTemplate::default().events(vec![
+                f.text_msg("* after")
+                    .edit(
+                        id.clone(),
+                        RoomMessageEventContentWithoutRelation::text_plain("after"),
+                    )
+                    .sender(maya)
+                    .event_id(matrix_sdk::ruma::event_id!("$edit:hs.org")),
+            ]))
+            .mount()
+            .await;
+
+        let source = older_source(&room, &id).await.unwrap();
+        assert!(
+            source.original.contains("\"before\""),
+            "{}",
+            source.original
+        );
+        assert!(source.original.contains("$old:hs.org"));
+        let edit = source.edit.expect("the edit is shown");
+        assert!(edit.contains("\"after\""), "{edit}");
+    }
+
+    /// Joined rooms with these people, and `m.direct` telling which of them are
+    /// chats with whom. A person who `left` is in the room as a former member.
+    async fn rooms_with(
+        server: &MatrixMockServer,
+        client: &matrix_sdk::Client,
+        rooms: &[(&RoomId, &[(&UserId, bool)])],
+        direct: serde_json::Value,
+    ) -> Vec<Room> {
+        let me = client.user_id().unwrap().to_owned();
+        let mut made = Vec::new();
+        for (id, people) in rooms {
+            let f = EventFactory::new().room(*id);
+            let mut builder = JoinedRoomBuilder::new(*id)
+                .add_state_event(f.member(&me))
+                .add_state_event(f.room_encryption().sender(&me));
+            let mut joined = 1;
+            for (person, left) in *people {
+                let member = f
+                    .member(*person)
+                    .sender(*person)
+                    .display_name("Maya")
+                    .avatar_url(matrix_sdk::ruma::mxc_uri!("mxc://hs.org/maya").to_owned());
+                if *left {
+                    builder = builder.add_state_event(member.leave());
+                } else {
+                    joined += 1;
+                    builder = builder.add_state_event(member);
+                }
+            }
+            made.push(
+                server
+                    .sync_room(client, builder.set_joined_members_count(joined))
+                    .await,
+            );
+        }
+        server
+            .mock_sync()
+            .ok_and_run(client, |sync| {
+                sync.add_custom_global_account_data(serde_json::json!({
+                    "type": "m.direct", "content": direct,
+                }));
+            })
+            .await;
+        made
+    }
+
+    #[tokio::test]
+    async fn a_chat_is_with_one_person_and_a_room_given_to_several_is_with_nobody() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let maya = user_id!("@maya:hs.org");
+        let sam = user_id!("@sam:hs.org");
+        let (one, two) = (room_id!("!one:hs.org"), room_id!("!two:hs.org"));
+        let rooms = rooms_with(
+            &server,
+            &client,
+            &[
+                (one, &[(maya, false)]),
+                (two, &[(maya, false), (sam, false)]),
+            ],
+            serde_json::json!({ maya.as_str(): [one, two], sam.as_str(): [two] }),
+        )
+        .await;
+        assert_eq!(dm_user(&rooms[0]).await, Some(maya.to_owned()));
+        assert_eq!(dm_user(&rooms[1]).await, None);
+        let summary = RoomSummary::from_room(&rooms[1]).await;
+        assert!(summary.is_dm, "still marked as a chat");
+        assert_eq!(summary.dm_user, None);
+    }
+
+    /// When the other person leaves, the chat keeps who it was with and their picture.
+    #[tokio::test]
+    async fn a_chat_keeps_its_person_and_picture_after_they_leave() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let maya = user_id!("@maya:hs.org");
+        let dm = room_id!("!dm:hs.org");
+        let rooms = rooms_with(
+            &server,
+            &client,
+            &[(dm, &[(maya, true)])],
+            serde_json::json!({ maya.as_str(): [dm] }),
+        )
+        .await;
+        let summary = RoomSummary::from_room(&rooms[0]).await;
+        assert!(summary.is_dm && summary.is_empty);
+        assert_eq!(summary.dm_user.as_deref(), Some(maya.as_str()));
+        assert_eq!(summary.former_user, None, "the chat knows its person");
+        let avatar = summary.avatar.expect("their picture stays");
+        assert!(avatar.contains("mxc://hs.org/maya"), "{avatar}");
+    }
+
+    /// An ordinary room left with one person who has gone says who it was with.
+    #[tokio::test]
+    async fn an_emptied_room_that_is_no_chat_names_who_it_was_with() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let maya = user_id!("@maya:hs.org");
+        let room = room_id!("!gone:hs.org");
+        let rooms = rooms_with(
+            &server,
+            &client,
+            &[(room, &[(maya, true)])],
+            serde_json::json!({}),
+        )
+        .await;
+        let summary = RoomSummary::from_room(&rooms[0]).await;
+        assert!(!summary.is_dm && summary.is_empty);
+        assert_eq!(summary.dm_user, None);
+        assert_eq!(summary.former_user.as_deref(), Some(maya.as_str()));
+        assert_eq!(summary.name, "Maya");
+    }
+
+    #[tokio::test]
+    async fn the_main_address_comes_first() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let me = client.user_id().unwrap().to_owned();
+        let id = room_id!("!addr:hs.org");
+        let f = EventFactory::new().room(id).sender(&me);
+        let alias = |a: &str| matrix_sdk::ruma::RoomAliasId::parse(a).unwrap();
+        let room = server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(id)
+                    .add_state_event(f.member(&me))
+                    .add_state_event(f.canonical_alias(
+                        Some(alias("#main:hs.org")),
+                        vec![alias("#zed:hs.org"), alias("#alt:hs.org")],
+                    )),
+            )
+            .await;
+        assert_eq!(
+            RoomSummary::from_room(&room).await.aliases,
+            ["#main:hs.org", "#zed:hs.org", "#alt:hs.org"]
+        );
+    }
 }

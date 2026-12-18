@@ -30,7 +30,7 @@
 
   const me = { account_id: "a1", user_id: "@alex:matrix.org", device_id: "HEARTH", homeserver: "https://matrix.org" };
   const room = (o) => ({
-    room_id: "", name: "", is_dm: false, dm_user: null, is_invite: false, is_space: false, encrypted: true,
+    room_id: "", name: "", is_empty: false, is_dm: false, dm_user: null, former_user: null, is_invite: false, is_space: false, encrypted: true, encryption_known: true, topic: null, member_count: 2,
     unread_messages: 0, unread_notifications: 0, unread_mentions: 0, marked_unread: false,
     last_activity: NOW, avatar: null, children: [], ...o,
   });
@@ -100,13 +100,14 @@
     open_room: ({ roomId }) => {
       setTimeout(() => emit("timeline", { room_id: roomId, diffs: [{ op: "reset", values: [...(timelines[roomId] || []), ] }] }), 50);
     },
-    get_settings: () => ({ gif_provider: "giphy", gif_send_mode: "upload", gif_rating: "g", has_giphy_key: true, has_klipy_key: false, notifications: true, close_to_tray: false }),
+    get_settings: () => ({ gif_provider: "giphy", gif_send_mode: "upload", gif_rating: "g", has_giphy_key: true, has_klipy_key: false, notifications: true, notification_text: "always", close_to_tray: false }),
     get_muted_rooms: () => ({}), get_muted_users: () => [], get_user_notes: () => ({}),
     get_user_profile: ({ userId }) => ({ user_id: userId, display_name: (people[userId] || [userId])[0], avatar: (people[userId] || [])[1] || null }),
     room_permissions: () => ({ can_redact_others: true, can_pin: true }),
     pinned_events: () => [],
     member_names: ({ userIds }) => Object.fromEntries(userIds.filter((u) => people[u]).map((u) => [u, people[u][0]])),
-    list_room_members: () => ({ members: Object.entries(people).map(([user_id, [display_name, avatar]]) => ({ user_id, display_name, avatar })), can_mention_room: true }),
+    list_room_members: () => ({ members: Object.entries(people).map(([user_id, [display_name, avatar]]) => ({ user_id, display_name, avatar, power_level: 0, membership: "joined" })), can_mention_room: true }),
+    list_room_people: () => Object.entries(people).map(([user_id, [display_name, avatar]]) => ({ user_id, display_name, avatar, power_level: 0, membership: "joined" })),
     sticker_packs: () => [{ id: "garden", name: "Garden friends", avatar: "st-sun", stickers }],
     search_gifs: () => ({ provider: "giphy", gifs: [1, 2, 3, 4, 5, 6].map((i) => gif(i, "celebrate")), next: null }),
     link_preview: () => null,

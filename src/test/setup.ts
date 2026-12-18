@@ -1,7 +1,7 @@
 // Every test runs against a fake Tauri backend: the real `lib/api.ts` wrappers
 // stay in play, only the `invoke` boundary is replaced (see `backend`).
-import { afterEach, beforeEach, vi } from "vitest";
-import { resetBackend, resetListeners } from "./backend";
+import { afterEach, beforeEach, expect, vi } from "vitest";
+import { contractProblems, resetBackend, resetListeners } from "./backend";
 import { unmountAll } from "./mount";
 
 vi.mock("@tauri-apps/api/core", async () => {
@@ -33,6 +33,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // A call the real backend would refuse fails the test, even if the component swallowed the error.
+  expect(contractProblems(), "calls the Rust side would refuse").toEqual([]);
   unmountAll();
   document.body.innerHTML = "";
   vi.useRealTimers();

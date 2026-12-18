@@ -1,17 +1,23 @@
 // People asking to join the open room, for those who may let them in.
 import { createMemo, createSignal, For, Loading, onSettled, refresh, Show } from "solid-js";
 import { answerKnock, knockRequests } from "./lib/api";
-import { localpart } from "./lib/people";
+import { watchKnocks } from "./lib/knocks";
+import { userName } from "./lib/people";
 import { useAction } from "./ui";
-
-const REFRESH_MS = 30_000;
 
 export default function JoinRequests(props: { roomId: string }) {
   const list = createMemo(() => knockRequests(props.roomId).catch(() => null));
   const refetch = () => refresh(list);
+  // The backend says when someone asks, or when a request goes away (see knocking.rs).
+  // After the window was hidden, one look in case something was missed meanwhile.
   onSettled(() => {
-    const timer = setInterval(() => !document.hidden && refetch(), REFRESH_MS);
-    return () => clearInterval(timer);
+    const stop = watchKnocks((roomId) => roomId === props.roomId && refetch());
+    const visible = () => !document.hidden && refetch();
+    document.addEventListener("visibilitychange", visible);
+    return () => {
+      stop();
+      document.removeEventListener("visibilitychange", visible);
+    };
   });
   const [open, setOpen] = createSignal(false);
   const { busy, error, run } = useAction();
@@ -37,7 +43,7 @@ export default function JoinRequests(props: { roomId: string }) {
               {(r) => (
                 <li>
                   <div class="join-request-who">
-                    <strong>{r.display_name ?? localpart(r.user_id)}</strong>
+                    <strong>{userName(r.user_id, r.display_name)}</strong>
                     <span class="muted small"> {r.user_id}</span>
                     <Show when={r.reason}>
                       <div class="small">“{r.reason}”</div>

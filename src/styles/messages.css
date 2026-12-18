@@ -1,0 +1,71 @@
+/* A message is being looked for in older history. */
+.jump-loading {
+  position: absolute;
+  left: 50%;
+  top: 44px;
+  transform: translateX(-50%);
+  z-index: 3;
+  padding: 6px 14px;
+  border-radius: 16px;
+  background: var(--floating);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 0 0 1px var(--border), var(--shadow);
+}
+
+/* The preview of a room we are not in. */
+.room-preview { display: flex; gap: 12px; align-items: flex-start; }
+.room-preview-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.room-preview-target { overflow-wrap: anywhere; user-select: text; color: var(--text); }
+.room-preview-topic { margin: 4px 0 0; max-height: 9em; overflow-y: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+
+.not-sent { color: var(--text-muted); }
+.not-sent .link { vertical-align: baseline; }
+
+/* Where the message box would be. */
+.read-only-notice {
+  margin: 0 16px 24px;
+  padding: 11px 16px;
+  border-radius: 8px;
+  background: var(--raised);
+  text-align: center;
+}
+
+/* A message is a stop for the keyboard: ↑ ↓ move between them. */
+.message:focus { outline: none; }
+.message:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 4px; }
+
+.message-actions button[aria-expanded="true"] { background: var(--hover-strong); color: var(--text); }
+
+/* The pale lilac of pills is for dark backgrounds. */
+@media (prefers-color-scheme: light) {
+  .mention-pill:not(:hover), .formatted a.mention-pill:not(:hover) { color: var(--accent-hover); }
+}
+
+/* Old messages, over the live ones. Hidden until they have loaded. */
+.focused-timeline {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  visibility: hidden;
+}
+.focused-timeline.ready { visibility: visible; }
+/* Scroll anchoring is done by hand (see FocusedTimeline.tsx). */
+.focused-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; padding-bottom: 16px; outline: none; }
+.focused-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 8px 16px 0;
+  padding: 6px 6px 6px 16px;
+  border-radius: 8px;
+  background: var(--raised);
+  color: var(--text-muted);
+}
+.focused-present { display: flex; align-items: center; gap: 6px; background: var(--accent); color: #fff; }
+.focused-present:hover { background: var(--accent-hover); }

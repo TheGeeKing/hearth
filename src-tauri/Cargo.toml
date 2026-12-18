@@ -19,6 +19,11 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+# Isolates a test instance of the app from the installed one (see src/e2e.rs).
+# Never enabled by default, and refused in release builds.
+[features]
+e2e = []
+
 [dependencies]
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-opener = "2"
@@ -89,6 +94,8 @@ windows-core = "0.62"
 [dev-dependencies]
 matrix-sdk = { version = "0.20.0", features = ["testing"] }
 matrix-sdk-test = "0.20.0"
+# The server behind it, for endpoints it has no ready-made answer for.
+wiremock = "0.6.5"
 
 # Dev builds: no optimization, and just enough debug info for backtraces,
 # which shrinks what the compiler and linker have to produce.

@@ -1,10 +1,25 @@
 import { test as base, expect, type Locator, type Page } from "@playwright/test";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { parseCommands, toTable } from "../src/test/contract";
 
 const FAKE = fileURLToPath(new URL("./fake-tauri.js", import.meta.url));
+const RUST = fileURLToPath(new URL("../src-tauri/src/", import.meta.url));
+
+/**
+ * The commands of the Rust side and their arguments, read from its source once,
+ * for the fake to hold every call to. The module only the e2e build has is left out.
+ */
+const CONTRACT = `window.__CONTRACT = ${JSON.stringify(
+  toTable(
+    readdirSync(RUST, { recursive: true, encoding: "utf8" })
+      .filter((f) => f.endsWith(".rs") && f !== "e2e.rs")
+      .flatMap((f) => parseCommands(readFileSync(RUST + f, "utf8"))),
+  ),
+)};`;
 
 /** What the page logged that means something is wrong: Solid's diagnostics, errors, crashes. */
-const BAD = /^\s*\[[A-Z][A-Z_]{5,}\]|Uncaught|TypeError|ReferenceError|unanswered backend command/;
+export const BAD = /^\s*\[[A-Z][A-Z_]{5,}\]|Uncaught|TypeError|ReferenceError|backend contract broken|unanswered backend command/;
 
 export type Fake = {
   answer(cmd: string, value: unknown): void;
@@ -17,6 +32,7 @@ export const test = base.extend<{ app: Page; problems: string[] }>({
     await use([]);
   },
   app: async ({ page, problems }, use) => {
+    await page.addInitScript({ content: CONTRACT });
     await page.addInitScript({ path: FAKE });
     page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
     page.on("console", (m) => {
@@ -56,11 +72,21 @@ export const fake = {
     page.evaluate(([e, p]) => (window as any).__fake.emit(e as string, p), [event, payload] as const),
   calls: (page: Page, cmd: string): Promise<Record<string, unknown>[]> =>
     page.evaluate((c) => (window as any).__fake.callsTo(c), cmd),
+  /** The headers of each call to `cmd` that sent a raw body (`send_file_bytes`, `set_room_avatar`), decoded, in order. */
+  callHeaders: (page: Page, cmd: string): Promise<Record<string, string>[]> =>
+    page.evaluate((c) => (window as any).__fake.callHeaders(c), cmd),
+  /** What is around a message too old to be loaded: its page, and more pages either way. */
+  setContext: (page: Page, eventId: string, context: { around: unknown[]; before?: unknown[][]; after?: unknown[][] }) =>
+    page.evaluate(([e, c]) => (window as any).__fake.setContext(e, c), [eventId, context] as const),
   listeners: (page: Page, event: string): Promise<number> =>
     page.evaluate((e) => (window as any).__fake.listenerCount(e), event),
   /** The names of the commands called so far, in order: only those in `cmds`. */
   order: (page: Page, cmds: string[]): Promise<string[]> =>
     page.evaluate((c) => (window as any).__fake.calls.map((x: any) => x.cmd).filter((x: string) => c.includes(x)), cmds),
+  // --- Spaces ---
+  /** The rooms the home of a space lists, a page at a time. */
+  setSpaceHome: (page: Page, spaceId: string, pages: unknown[][]) =>
+    page.evaluate(([id, p]) => (window as any).__fake.setSpaceHome(id, p), [spaceId, pages] as const),
   /** Undo `answer` and `fail`. */
   restore: (page: Page, cmd: string) => page.evaluate((c) => (window as any).__fake.restore(c), cmd),
   /** Make every later call to `cmd` wait for `release` or `unhold`. */

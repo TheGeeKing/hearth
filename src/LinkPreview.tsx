@@ -1,5 +1,5 @@
 import { createMemo, createSignal, Loading, Show } from "solid-js";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openLink } from "./lib/share";
 import { linkPreview, mediaUrl, type LinkPreview } from "./lib/api";
 import { CloseIcon } from "./icons";
 
@@ -68,7 +68,7 @@ export function LinkPreviewCard(props: { url: string; eventKey: string }) {
               href={props.url}
               onClick={(e) => {
                 e.preventDefault();
-                openUrl(props.url).catch(() => {});
+                openLink(props.url);
               }}
             >
               {p().title}

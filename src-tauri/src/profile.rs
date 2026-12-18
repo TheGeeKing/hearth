@@ -13,11 +13,11 @@ use std::{collections::BTreeMap, path::PathBuf};
 use anyhow::{Context, Result};
 use futures_util::future::join_all;
 use matrix_sdk::{
-    Client,
+    Client, Room, RoomMemberships,
     ruma::{
         RoomId, UserId,
         api::client::profile::{AvatarUrl, DisplayName},
-        events::room::MediaSource,
+        events::room::{member::MembershipState, power_levels::UserPowerLevel},
     },
 };
 use serde::{Deserialize, Serialize};
@@ -68,7 +68,7 @@ pub async fn get_user_profile(
 ) -> CmdResult<Profile> {
     let client = current_client(&auth).await?;
     let user_id = parse_user_id(&user_id)?;
-    let avatar_json = |url| serde_json::to_string(&MediaSource::Plain(url)).ok();
+    let avatar_json = |url: matrix_sdk::ruma::OwnedMxcUri| crate::media::plain_source(&url);
     let verified = client
         .encryption()
         .get_user_identity(user_id)
@@ -134,11 +134,21 @@ pub async fn member_names(
     Ok(join_all(lookups).await.into_iter().flatten().collect())
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug, PartialEq)]
 pub struct RoomMemberView {
     user_id: String,
     display_name: Option<String>,
     avatar: Option<String>,
+    /// `None` is a power above everyone's: the creator of a room of version 12.
+    power_level: Option<i64>,
+    membership: Membership,
+}
+
+#[derive(Serialize, Debug, PartialEq, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum Membership {
+    Joined,
+    Invited,
 }
 
 #[derive(Serialize)]
@@ -146,6 +156,36 @@ pub struct RoomMembers {
     members: Vec<RoomMemberView>,
     /// We may ping everybody with `@room`.
     can_mention_room: bool,
+}
+
+/// The members of a room that are joined or, when asked, invited too.
+async fn members_of(room: &Room, with_invited: bool) -> CmdResult<Vec<RoomMemberView>> {
+    let memberships = if with_invited {
+        RoomMemberships::JOIN | RoomMemberships::INVITE
+    } else {
+        RoomMemberships::JOIN
+    };
+    let members = room.members(memberships).await.map_err(err)?;
+    Ok(members
+        .iter()
+        .map(|m| RoomMemberView {
+            user_id: m.user_id().to_string(),
+            display_name: m.display_name().map(str::to_owned),
+            avatar: m
+                .avatar_url()
+                .map(|u| u.to_owned())
+                .and_then(|u| crate::media::plain_source(&u)),
+            power_level: match m.power_level() {
+                UserPowerLevel::Int(n) => Some(i64::from(n)),
+                _ => None,
+            },
+            membership: if *m.membership() == MembershipState::Invite {
+                Membership::Invited
+            } else {
+                Membership::Joined
+            },
+        })
+        .collect())
 }
 
 /// Joined members of a room, for the `@` autocomplete.
@@ -157,21 +197,7 @@ pub async fn list_room_members(
     let client = current_client(&auth).await?;
     let room_id = RoomId::parse(&room_id).map_err(err)?;
     let room = client.get_room(&room_id).ok_or("Unknown room")?;
-    let joined = room
-        .members(matrix_sdk::RoomMemberships::JOIN)
-        .await
-        .map_err(err)?;
-    let members = joined
-        .iter()
-        .map(|m| RoomMemberView {
-            user_id: m.user_id().to_string(),
-            display_name: m.display_name().map(str::to_owned),
-            avatar: m
-                .avatar_url()
-                .map(|u| u.to_owned())
-                .and_then(|u| serde_json::to_string(&MediaSource::Plain(u)).ok()),
-        })
-        .collect();
+    let members = members_of(&room, false).await?;
     let can_mention_room = match client.user_id() {
         Some(me) => room
             .power_levels()
@@ -184,6 +210,18 @@ pub async fn list_room_members(
         members,
         can_mention_room,
     })
+}
+
+/// Joined and invited people of a room, for the members panel.
+#[tauri::command]
+pub async fn list_room_people(
+    auth: State<'_, AppState>,
+    room_id: String,
+) -> CmdResult<Vec<RoomMemberView>> {
+    let client = current_client(&auth).await?;
+    let room_id = RoomId::parse(&room_id).map_err(err)?;
+    let room = client.get_room(&room_id).ok_or("Unknown room")?;
+    members_of(&room, true).await
 }
 
 // ---------------------------------------------------------------------------
@@ -326,4 +364,71 @@ pub async fn set_user_note(
     }
     save_notes(&app, &file).map_err(|e| format!("{e:#}"))?;
     Ok(file.remove(&me).unwrap_or_default())
+}
+
+#[cfg(test)]
+mod tests {
+    use matrix_sdk::{
+        ruma::{RoomVersionId, int, room_id, user_id},
+        test_utils::mocks::MatrixMockServer,
+    };
+    use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
+
+    use super::*;
+
+    /// A room with its creator (power above everyone's), an admin, a plain
+    /// member and an invited person.
+    #[tokio::test]
+    async fn people_are_joined_and_invited_but_members_only_joined() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let me = client.user_id().unwrap().to_owned();
+        let (maya, sam) = (user_id!("@maya:hs.org"), user_id!("@sam:hs.org"));
+        let room_id = room_id!("!r:hs.org");
+        let f = EventFactory::new().room(room_id).sender(&me);
+        server
+            .mock_get_members()
+            .ok(vec![
+                f.member(&me).into_raw(),
+                f.member(maya).display_name("Maya").into_raw(),
+                f.member(sam).invited(sam).into_raw(),
+            ])
+            .mount()
+            .await;
+        let room = server
+            .sync_room(
+                &client,
+                JoinedRoomBuilder::new(room_id)
+                    .add_state_event(f.create(&me, RoomVersionId::V12))
+                    .add_state_event(f.power_levels().set_users([(maya.to_owned(), int!(100))])),
+            )
+            .await;
+
+        let mut joined = members_of(&room, false).await.unwrap();
+        joined.sort_by(|a, b| a.user_id.cmp(&b.user_id));
+        let summary = |list: &[RoomMemberView]| {
+            list.iter()
+                .map(|m| (m.user_id.clone(), m.power_level, m.membership))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            summary(&joined),
+            vec![
+                (me.to_string(), None, Membership::Joined),
+                (maya.to_string(), Some(100), Membership::Joined),
+            ]
+        );
+
+        let mut people = members_of(&room, true).await.unwrap();
+        people.sort_by(|a, b| a.user_id.cmp(&b.user_id));
+        assert_eq!(
+            summary(&people),
+            vec![
+                (me.to_string(), None, Membership::Joined),
+                (maya.to_string(), Some(100), Membership::Joined),
+                (sam.to_string(), Some(0), Membership::Invited),
+            ]
+        );
+        assert_eq!(people[1].display_name.as_deref(), Some("Maya"));
+    }
 }

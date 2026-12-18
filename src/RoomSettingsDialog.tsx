@@ -1,206 +1,138 @@
-import { createMemo, createSignal, For, refresh, Show } from "solid-js";
-import {
-  mediaUrl,
-  removeRoomAvatar,
-  roomSettings,
-  setRoomAvatar,
-  updateRoomSettings,
-  type RoomSettings,
-  type RoomSummary,
-} from "./lib/api";
-import { avatarColor, initials } from "./lib/format";
-import { Async, Modal, useAction } from "./ui";
-import RoomAliasesSection from "./RoomAliases";
-import RoomPermissionsSection from "./RoomPermissions";
-import RoomUpgradeSection from "./RoomUpgrade";
+// The settings of a room, a space or a conversation: full screen, with tabs.
+import { createSignal, For, onCleanup, onSettled, Show } from "solid-js";
+import { dynamic, type JSX } from "@solidjs/web";
+import type { RoomSummary } from "./lib/api";
+import { roomName } from "./lib/people";
+import { RoomAvatar } from "./Avatar";
+import { CloseIcon } from "./icons";
+import Advanced from "./room-settings/Advanced";
+import Banned from "./room-settings/Banned";
+import General from "./room-settings/General";
+import Notifications from "./room-settings/Notifications";
+import Roles from "./room-settings/Roles";
+import Security from "./room-settings/Security";
+import { ErrorLine } from "./room-settings/parts";
+import { createRoomSettings, type RoomSettingsState } from "./room-settings/state";
+import { BackCloses, keepTabInside, Modal, useEscape } from "./ui";
+import "./styles/room-settings.css";
 
-const JOIN_RULES: [RoomSettings["join_rule"], string][] = [
-  ["invite", "Invited people only"],
-  ["public", "Anyone who finds the room"],
+/** To add a tab, add a line. */
+const TABS: { label: string; view: (props: { s: RoomSettingsState }) => JSX.Element }[] = [
+  { label: "General", view: General },
+  { label: "Security & privacy", view: Security },
+  { label: "Roles & permissions", view: Roles },
+  { label: "Banned", view: Banned },
+  { label: "Notifications", view: Notifications },
+  { label: "Advanced", view: Advanced },
 ];
 
-const HISTORY: [RoomSettings["history"], string][] = [
-  ["shared", "Members, including what was said before they joined"],
-  ["joined", "Members, from when they joined"],
-  ["invited", "Members, from when they were invited"],
-  ["world_readable", "Anyone, even without joining"],
-];
-
-/** Edit a room's picture, name, topic and who can join or read it. */
 export default function RoomSettingsDialog(props: {
   room: RoomSummary;
+  /** Every room of the list, for the spaces among them. */
+  rooms: RoomSummary[];
   onClose: () => void;
   /** The room was upgraded: open the new one. */
   onUpgraded: (roomId: string) => void;
 }) {
-  const roomId = () => props.room.room_id;
-  const settings = createMemo(() => roomSettings(roomId()));
-  const refetch = () => refresh(settings);
-  const { busy, error, setError, run } = useAction();
-  const [name, setName] = createSignal<string | null>(null);
-  const [topic, setTopic] = createSignal<string | null>(null);
-  const [joinRule, setJoinRule] = createSignal<string | null>(null);
-  const [history, setHistory] = createSignal<string | null>(null);
-  let picker!: HTMLInputElement;
+  const [tab, setTab] = createSignal(TABS[0]);
+  const View = dynamic(() => tab().view);
+  /** What to do once it is clear that unsaved changes can go. */
+  const [leaving, setLeaving] = createSignal<{ next: () => void } | null>(null);
+  const leaveBy = (next: () => void) => {
+    if (s.unsaved()) setLeaving({ next });
+    else next();
+  };
+  const s = createRoomSettings({
+    room: () => props.room,
+    rooms: () => props.rooms,
+    leaveBy,
+    onUpgraded: (id) => props.onUpgraded(id),
+  });
+  const close = () => leaveBy(() => props.onClose());
+  const title = () => (s.isSpace() ? "Space settings" : s.isDm() ? "Conversation settings" : "Room settings");
 
-  const dirty = () => name() !== null || topic() !== null || joinRule() !== null || history() !== null;
-
-  async function save() {
-    const change: Parameters<typeof updateRoomSettings>[1] = {};
-    if (name() !== null) change.name = name()!;
-    if (topic() !== null) change.topic = topic()!;
-    if (joinRule() !== null) change.join_rule = joinRule() as RoomSettings["join_rule"];
-    if (history() !== null) change.history = history() as RoomSettings["history"];
-    const done = await run(async () => {
-      await updateRoomSettings(roomId(), change);
-      return true;
-    });
-    if (done) props.onClose();
-  }
-
-  async function changePicture(file: File | undefined) {
-    if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      setError("Pick an image file.");
-      return;
-    }
-    await run(() => setRoomAvatar(roomId(), file));
-    if (!error()) refetch();
-  }
-
-  async function removePicture() {
-    await run(() => removeRoomAvatar(roomId()));
-    if (!error()) refetch();
-  }
+  // Like any window: it takes the keyboard, and gives it back where it was.
+  let screen!: HTMLDivElement;
+  const before = document.activeElement;
+  onSettled(() => screen.focus());
+  onCleanup(() =>
+    queueMicrotask(() => {
+      const lost = !document.activeElement || document.activeElement === document.body;
+      if (lost && before instanceof HTMLElement && before.isConnected) before.focus();
+    }),
+  );
+  useEscape(close);
 
   return (
-    <Modal title="Room settings" onClose={props.onClose}>
-      <Async failed="Could not load the settings">
-      <Show when={settings()}>
-        {(s) => (
-          <>
-            <div class="room-settings-picture">
-              <Show
-                when={s().avatar}
-                fallback={
-                  <span class="avatar large" style={{ background: avatarColor(roomId()) }}>
-                    {initials(props.room.name)}
-                  </span>
-                }
+    <>
+    <BackCloses onClose={close} />
+    <div class="settings-screen" role="dialog" aria-modal="true" aria-label={title()} tabindex={-1} ref={screen} onKeyDown={(e) => keepTabInside(e, screen)}>
+      <nav class="settings-nav" aria-label={title()}>
+        <div class="settings-nav-inner">
+          <div class="room-settings-head">
+            <RoomAvatar room={props.room} size={32} />
+            <strong title={roomName(props.room)}>{roomName(props.room)}</strong>
+          </div>
+          <For each={TABS}>
+            {(t) => (
+              <button
+                class={["settings-nav-item", { active: tab() === t }]}
+                aria-current={tab() === t ? "page" : undefined}
+                onClick={() => setTab(t)}
               >
-                {(src) => <img class="avatar large avatar-img" src={mediaUrl(src(), { thumb: 96 })} alt="" />}
-              </Show>
-              <Show when={s().can_edit_avatar}>
-                <div class="room-settings-picture-actions">
-                  <input
-                    ref={picker}
-                    type="file"
-                    accept="image/*"
-                    hidden
-                    onChange={(e) => {
-                      changePicture(e.currentTarget.files?.[0]);
-                      e.currentTarget.value = "";
-                    }}
-                  />
-                  <button type="button" disabled={busy()} onClick={() => picker.click()}>
-                    Change picture
-                  </button>
-                  <Show when={s().avatar}>
-                    <button type="button" class="link" disabled={busy()} onClick={removePicture}>
-                      Remove
-                    </button>
-                  </Show>
-                </div>
-              </Show>
-            </div>
+                {t.label}
+              </button>
+            )}
+          </For>
+        </div>
+      </nav>
 
-            <label class="profile-field">
-              <span class="profile-label">Name</span>
-              <input
-                value={name() ?? s().name}
-                maxlength={255}
-                disabled={!s().can_edit_name || busy()}
-                onInput={(e) => setName(e.currentTarget.value === s().name ? null : e.currentTarget.value)}
-              />
-            </label>
-            <label class="profile-field">
-              <span class="profile-label">Topic</span>
-              <textarea
-                rows={3}
-                value={topic() ?? s().topic}
-                disabled={!s().can_edit_topic || busy()}
-                onInput={(e) => setTopic(e.currentTarget.value === s().topic ? null : e.currentTarget.value)}
-              />
-            </label>
-            <label class="profile-field">
-              <span class="profile-label">Who can join</span>
-              <select
-                disabled={!s().can_edit_join_rule || busy()}
-                onChange={(e) => setJoinRule(e.currentTarget.value === s().join_rule ? null : e.currentTarget.value)}
-              >
-                <Show when={s().join_rule === "other"}>
-                  <option value="other" selected>
-                    Set up elsewhere (spaces or requests)
-                  </option>
-                </Show>
-                <For each={JOIN_RULES}>
-                  {([value, label]) => (
-                    <option value={value} selected={s().join_rule === value}>
-                      {label}
-                    </option>
-                  )}
-                </For>
-              </select>
-            </label>
-            <label class="profile-field">
-              <span class="profile-label">Who can read the history</span>
-              <select
-                disabled={!s().can_edit_history || busy()}
-                onChange={(e) => setHistory(e.currentTarget.value === s().history ? null : e.currentTarget.value)}
-              >
-                <Show when={s().history === "other"}>
-                  <option value="other" selected>
-                    Custom
-                  </option>
-                </Show>
-                <For each={HISTORY}>
-                  {([value, label]) => (
-                    <option value={value} selected={s().history === value}>
-                      {label}
-                    </option>
-                  )}
-                </For>
-              </select>
-            </label>
-            <RoomAliasesSection roomId={roomId()} />
-            <RoomPermissionsSection roomId={roomId()} />
-            <RoomUpgradeSection roomId={roomId()} onUpgraded={props.onUpgraded} />
-            <Show
-              when={
-                !s().can_edit_name &&
-                !s().can_edit_topic &&
-                !s().can_edit_avatar &&
-                !s().can_edit_join_rule &&
-                !s().can_edit_history
-              }
-            >
-              <p class="muted small">You don't have permission to change this room's settings.</p>
-            </Show>
-          </>
+      <main class="settings-content">
+        <div class="settings-content-inner">
+          <section class="settings-page room-settings-page">
+            <h2>{tab().label}</h2>
+            <View s={s} />
+          </section>
+          <Show when={s.textsChanged()}>
+            <div class="unsaved" role="region" aria-label="Unsaved changes">
+              <ErrorLine text={s.saveError()} />
+              <div class="unsaved-row">
+                <span>Unsaved changes</span>
+                <button class="link" disabled={s.saving()} onClick={s.reset}>
+                  Reset
+                </button>
+                <button class="primary" disabled={s.saving()} onClick={s.save}>
+                  {s.saving() ? "Saving…" : "Save"}
+                </button>
+              </div>
+            </div>
+          </Show>
+        </div>
+
+        <button class="settings-close" title="Close (Esc)" aria-label="Close settings" onClick={close}>
+          <span class="settings-close-circle">
+            <CloseIcon size={18} />
+          </span>
+          <span class="settings-close-label">ESC</span>
+        </button>
+      </main>
+
+      <Show when={leaving()} keyed>
+        {({ next }) => (
+          <Modal title="Discard your changes?" onClose={() => setLeaving(null)}>
+            <p>You changed something here without saving it.</p>
+            <div class="modal-actions">
+              <button class="link" autofocus onClick={() => setLeaving(null)}>
+                Keep editing
+              </button>
+              <button class="danger" onClick={next}>
+                Discard
+              </button>
+            </div>
+          </Modal>
         )}
       </Show>
-      </Async>
-      <Show when={error()}>
-        <p class="error small">{error()}</p>
-      </Show>
-      <div class="modal-actions">
-        <button class="link" onClick={() => props.onClose()} disabled={busy()}>
-          {dirty() ? "Cancel" : "Close"}
-        </button>
-        <button onClick={save} disabled={busy() || !dirty()}>
-          {busy() ? "Saving…" : "Save"}
-        </button>
-      </div>
-    </Modal>
+    </div>
+    </>
   );
 }

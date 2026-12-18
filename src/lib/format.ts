@@ -1,16 +1,50 @@
-/** Up to two letters for an avatar placeholder. */
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const DRAWABLE = /[\p{L}\p{N}\p{Extended_Pictographic}\p{Regional_Indicator}]/u;
+
+/**
+ * Up to two letters for an avatar placeholder. An emoji or an accented letter
+ * counts as one, however many code points it has; punctuation doesn't count.
+ */
 export function initials(name: string): string {
-  const clean = name.replace(/^[#@!]/, "").trim();
-  const words = clean.split(/\s+/).filter(Boolean);
-  const letters = words.length > 1 ? words[0][0] + words[1][0] : clean.slice(0, 2);
-  return letters.toUpperCase() || "?";
+  const words = name
+    .split(/\s+/)
+    .map((word) => [...graphemes.segment(word)].map((g) => g.segment).filter((g) => DRAWABLE.test(g)))
+    .filter((word) => word.length > 0);
+  const letters = words.length > 1 ? [words[0][0], words[1][0]] : (words[0]?.slice(0, 2) ?? []);
+  return letters.join("").toUpperCase() || "?";
 }
 
 /** Stable color derived from an ID, so a user or room keeps the same color. */
 export function avatarColor(id: string): string {
   let hash = 0;
   for (const ch of id) hash = (hash * 31 + ch.charCodeAt(0)) | 0;
-  return `hsl(${Math.abs(hash) % 360} 55% 45%)`;
+  const hue = Math.abs(hash) % 360;
+  return `hsl(${hue} ${SATURATION}% ${lightnessFor(hue)}%)`;
+}
+
+const SATURATION = 55;
+
+/** Relative luminance of an HSL colour, as WCAG defines it. */
+function luminance(hue: number, saturation: number, lightness: number): number {
+  const s = saturation / 100;
+  const l = lightness / 100;
+  const a = s * Math.min(l, 1 - l);
+  const channel = (n: number) => {
+    const k = (n + hue / 30) % 12;
+    const v = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(0) + 0.7152 * channel(8) + 0.0722 * channel(4);
+}
+
+/**
+ * The lightest colour of this hue that the white initials on it can still be read
+ * on (4.5 to 1): a yellow or a green is far lighter than a blue at the same lightness.
+ */
+function lightnessFor(hue: number): number {
+  let lightness = 45;
+  while (lightness > 28 && 1.05 / (luminance(hue, SATURATION, lightness) + 0.05) < 4.5) lightness--;
+  return lightness;
 }
 
 /**

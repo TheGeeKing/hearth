@@ -6,6 +6,8 @@ import UpdateBanner from "./UpdateBanner";
 import { logout, restoreSession, switchAccount, type UserInfo } from "./lib/api";
 import { checkForUpdate } from "./lib/updater";
 import { onSettledAsync } from "./lib/lifecycle";
+import { listenKnocks } from "./lib/knocks";
+import { startOpenRequests } from "./lib/openRequest";
 import { clearAccountUnread, listenAccountUnread } from "./lib/accounts";
 import { clearDrafts, setDraftOwner } from "./lib/drafts";
 // Bundled colour emoji, so emoji the OS font lacks still render.
@@ -59,6 +61,16 @@ function App() {
     });
     cleanup(unlistenExpired);
 
+    cleanup(await listenKnocks());
+
+    // A click on a desktop notification, also one made before the app was ready.
+    cleanup(
+      startOpenRequests({
+        activeAccount: () => signedInUser()?.account_id ?? null,
+        switchTo,
+      }),
+    );
+
     // Release builds only: the dev server has no signed update feed.
     if (import.meta.env.PROD) {
       void checkForUpdate(true);
@@ -87,18 +99,21 @@ function App() {
     }
   }
 
-  async function switchTo(accountId: string) {
+  /** Resolves to whether the account is now on screen. */
+  async function switchTo(accountId: string): Promise<boolean> {
     setNotice("");
     setScreen({ kind: "loading" });
     try {
       const user = await switchAccount(accountId);
       clearAccountUnread(user.account_id);
       setScreen({ kind: "signed-in", user });
+      return true;
     } catch (e) {
       // The previous account stays the saved one: reopen it.
       const back = await restoreSession().catch(() => null);
       setScreen(back ? { kind: "signed-in", user: back } : { kind: "signed-out" });
       setNotice(`Could not switch account: ${e}`);
+      return false;
     }
   }
 
