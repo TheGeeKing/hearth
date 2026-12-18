@@ -315,6 +315,20 @@ test.describe("switching rooms", () => {
     await app.getByRole("button", { name: "Decline" }).click();
     await expect(app.getByText("Pick a conversation on the left.")).toBeVisible();
   });
+
+  test("a declined invitation closes when the list drops it before the answer arrives", async ({ app }) => {
+    await openApp(app);
+    await app.getByRole("button", { name: "Direct messages", exact: true }).click();
+    await pickRoom(app, "Book club");
+    await fake.hold(app, "decline_invite");
+    await app.getByRole("button", { name: "Decline" }).click();
+    await fake.waiting(app, "decline_invite");
+    // The sync reports the room gone before the call returns.
+    await updateRooms(app, null, "!invited:x");
+    await fake.release(app, "decline_invite");
+    await expect(app.getByText("Pick a conversation on the left.")).toBeVisible();
+    await expect(app.getByRole("heading", { name: "You are no longer in this room" })).toHaveCount(0);
+  });
 });
 
 test.describe("moving around a long room", () => {

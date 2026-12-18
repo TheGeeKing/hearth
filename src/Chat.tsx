@@ -674,12 +674,13 @@ export default function Chat(props: {
                 <Show
                   when={!room().is_invite && !room().is_knocked}
                   fallback={
+                    // By the ID the view is keyed on: the answer can come after the list dropped the room.
                     room().is_knocked ? (
-                      <KnockedView room={room()} onCancelled={() => closeRoom(room().room_id)} />
+                      <KnockedView room={room()} onCancelled={() => closeRoom(_id)} />
                     ) : (
                       <InviteView
                         room={room()}
-                        onDeclined={() => closeRoom(room().room_id)}
+                        onDeclined={() => closeRoom(_id)}
                         onAccepted={(joined) => joined.is_space && openSpaceHome(joined.room_id)}
                       />
                     )
