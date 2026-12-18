@@ -114,6 +114,17 @@ export class Matrix {
     return this.call("POST", `/knock/${encodeURIComponent(roomIdOrAlias)}`, { reason });
   }
 
+  /** Remove (redact) an event. */
+  redact(roomId: string, eventId: string, txnId = `r${Date.now()}${counter++}`) {
+    return this.call("PUT", `/rooms/${encodeURIComponent(roomId)}/redact/${encodeURIComponent(eventId)}/${txnId}`, {});
+  }
+
+  /** Give somebody a power level, keeping the rest of the room's levels. */
+  async setPowerLevel(roomId: string, userId: string, level: number): Promise<void> {
+    const levels = (await this.state(roomId, "m.room.power_levels")) ?? {};
+    await this.setState(roomId, "m.room.power_levels", "", { ...levels, users: { ...(levels.users as Json | undefined), [userId]: level } });
+  }
+
   /** The `m.room.power_levels` users entry of somebody, or null when they have none of their own. */
   async powerLevel(roomId: string, userId: string): Promise<number | null> {
     const levels = await this.state(roomId, "m.room.power_levels");
