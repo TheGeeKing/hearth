@@ -5,7 +5,8 @@ import { defineConfig } from "@playwright/test";
 // (e2e-real/webdriver.ts). `pnpm e2e:real` builds and runs them, `pnpm e2e:real:linux` does so in Docker.
 export default defineConfig({
   testDir: "e2e-real",
-  timeout: 120_000,
+  // A slow start (E2E_ATTACH_TIMEOUT) must fit in the test's time.
+  timeout: 120_000 + Math.max(0, Number(process.env.E2E_ATTACH_TIMEOUT) || 0) * 1000,
   expect: { timeout: 20_000 },
   workers: 1,
   fullyParallel: false,
