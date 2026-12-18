@@ -1,9 +1,10 @@
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import type { App } from "./app";
-import { composer, makeRoom, messageEvents, openRoom, roomRow } from "./ui";
+import { composer, makeRoom, openRoom, waitForEvents, roomRow } from "./ui";
 
 // Real key presses of the operating system, with the keyboard of a French person. The browser's
 // own key events (the driver's) have no AltGraph, so only this proves it. The window is brought
@@ -13,12 +14,22 @@ const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "altgr.ps
 const OS_INPUT = process.env.HEARTH_E2E_OS_INPUT === "1";
 
 /** Type keys into the window of the app. Throws (typing nothing more) if it is not in front. */
-function type(app: App, hwnd: number, keys: string) {
-  execFileSync(
+function type(app: App, hwnd: number, keys: string, click?: { x: number; y: number }) {
+  const done = spawnSync(
     "powershell",
-    ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", SCRIPT, "-ProcessId", String(app.pid), "-Window", String(hwnd), "-Keys", keys],
-    { stdio: "pipe", timeout: 60_000 },
+    ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", SCRIPT, "-ProcessId", String(app.pid), "-Window", String(hwnd), "-Keys", keys, ...(click ? ["-ClickX", String(click.x), "-ClickY", String(click.y)] : [])],
+    { encoding: "utf8", timeout: 60_000 },
   );
+  // Where the keyboard was, as the script saw it.
+  if (done.stderr) console.log(done.stderr.trim());
+  if (done.status !== 0) throw new Error(`altgr.ps1 stopped (${done.status}): ${done.stderr}`);
+}
+
+/** The middle of an element, in device pixels from the top left of the page. */
+async function middleOf(page: Page, target: Locator) {
+  const at = (await target.boundingBox())!;
+  const ratio = await page.evaluate(() => window.devicePixelRatio);
+  return { x: Math.round((at.x + at.width / 2) * ratio), y: Math.round((at.y + at.height / 2) * ratio) };
 }
 
 test.describe("[5] AltGr", () => {
@@ -42,23 +53,23 @@ test.describe("[5] AltGr", () => {
       // AltGr + 0 3 4 5 6 8 type @ # { [ | \, AltGr + 2 is the dead key of ~, which Space finishes.
       const box = composer(page);
       await box.click();
-      type(alice.app, hwnd!, "altgr+0,altgr+3,altgr+4,altgr+5,altgr+6,altgr+8,altgr+2,space");
+      type(alice.app, hwnd!, "altgr+0,altgr+3,altgr+4,altgr+5,altgr+6,altgr+8,altgr+2,space", await middleOf(page, box));
       await expect(box).toHaveValue("@#{[|\\~");
       // No window opened, and the room is the same.
       await expect(page.getByRole("dialog")).toHaveCount(0);
       expect(await heading.first().innerText()).toBe(named);
       await box.press("Enter");
-      const sent = (await messageEvents(alice.matrix, first)).filter((e) => e.sender === alice.user.userId);
-      expect(sent.map((e) => e.content.body)).toEqual(["@#{[|\\~"]);
+      const [sent] = await waitForEvents(alice.matrix, first, alice.user.userId, 1);
+      expect(sent.content.body).toBe("@#{[|\\~");
 
       // The same keys with the left Alt do change the room (Alt+Down: the next one); AltGr+Down does not.
       await box.click();
-      type(alice.app, hwnd!, "lalt+down");
+      type(alice.app, hwnd!, "lalt+down", await middleOf(page, box));
       await expect.poll(async () => heading.first().innerText()).not.toBe(named);
       await roomRow(page, first).click();
       await expect.poll(async () => heading.first().innerText()).toBe(named);
       await composer(page).click();
-      type(alice.app, hwnd!, "altgr+down");
+      type(alice.app, hwnd!, "altgr+down", await middleOf(page, composer(page)));
       await page.waitForTimeout(500);
       expect(await heading.first().innerText()).toBe(named);
       expect(second).toBeTruthy();

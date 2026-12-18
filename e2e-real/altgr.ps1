@@ -12,7 +12,13 @@ param(
   [Parameter(Mandatory)][int]$ProcessId,
   [Parameter(Mandatory)][long]$Window,
   [Parameter(Mandatory)][string]$Keys,
-  [string]$Layout = "0000040C"
+  [string]$Layout = "0000040C",
+  # Only say where the focus is: no key is sent.
+  [switch]$Probe,
+  # A real click, at this place of the page (device pixels from the page's top left), before any
+  # key: the page takes the keyboard from the click, as it does for a person.
+  [int]$ClickX = -1,
+  [int]$ClickY = -1
 )
 $ErrorActionPreference = "Stop"
 
@@ -32,10 +38,40 @@ public static class Native {
   [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
   [DllImport("user32.dll")] public static extern IntPtr GetKeyboardLayout(uint thread);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr LoadKeyboardLayoutW(string id, uint flags);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int l, t, r, b; }
+  [StructLayout(LayoutKind.Sequential)] public struct GUITHREADINFO { public int cbSize; public uint flags; public IntPtr hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret; public RECT rcCaret; }
+  [DllImport("user32.dll")] public static extern bool GetGUIThreadInfo(uint thread, ref GUITHREADINFO info);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(IntPtr h, System.Text.StringBuilder s, int n);
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr parent, EnumProc proc, IntPtr l);
+  [DllImport("user32.dll")] public static extern IntPtr SetFocus(IntPtr h);
+  public static string ClassOf(IntPtr h) { var b = new System.Text.StringBuilder(256); GetClassNameW(h, b, 256); return b.ToString(); }
+  // The deepest child of the window that draws the page, or zero.
+  public static IntPtr FindPage(IntPtr top) {
+    IntPtr found = IntPtr.Zero;
+    EnumChildWindows(top, (h, l) => { if (ClassOf(h) == "Chrome_RenderWidgetHostHWND") { found = h; return false; } return true; }, IntPtr.Zero);
+    return found;
+  }
+  // The structs are filled here: from PowerShell a nested struct is a copy, and what is set on it is lost.
+  public static uint Key(ushort scan, uint flags) {
+    var i = new INPUT(); i.type = 1; i.u.ki.wScan = scan; i.u.ki.dwFlags = flags;
+    return SendInput(1, new INPUT[] { i }, Marshal.SizeOf(typeof(INPUT)));
+  }
+  public static uint Mouse(uint flags) {
+    var i = new INPUT(); i.type = 0; i.u.mi.dwFlags = flags;
+    return SendInput(1, new INPUT[] { i }, Marshal.SizeOf(typeof(INPUT)));
+  }
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int x, y; }
   [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
 }
 "@
 
+# Real pixels in every number below, as the page's device pixels are.
+[void][Native]::SetProcessDPIAware()
 $KEYEVENTF_EXTENDEDKEY = 0x1
 $KEYEVENTF_KEYUP = 0x2
 $KEYEVENTF_SCANCODE = 0x8
@@ -56,11 +92,7 @@ function Send-Scan([int]$code, [bool]$extended, [bool]$up) {
   $flags = $KEYEVENTF_SCANCODE
   if ($extended) { $flags = $flags -bor $KEYEVENTF_EXTENDEDKEY }
   if ($up) { $flags = $flags -bor $KEYEVENTF_KEYUP }
-  $input = New-Object Native+INPUT
-  $input.type = 1
-  $input.u.ki.wScan = [uint16]$code
-  $input.u.ki.dwFlags = [uint32]$flags
-  $sent = [Native]::SendInput(1, @($input), [Runtime.InteropServices.Marshal]::SizeOf($input))
+  $sent = [Native]::Key([uint16]$code, [uint32]$flags)
   if ($sent -ne 1) { throw "SendInput sent nothing" }
 }
 
@@ -94,11 +126,55 @@ function Bring-Front {
 }
 
 $thread = [Native]::GetWindowThreadProcessId($hwnd, [ref]([uint32]0))
+
+# Where the keyboard is, as the window's own thread sees it.
+function Describe-Focus {
+  $info = New-Object Native+GUITHREADINFO
+  $info.cbSize = [Runtime.InteropServices.Marshal]::SizeOf($info)
+  [void][Native]::GetGUIThreadInfo($thread, [ref]$info)
+  $page = [Native]::FindPage($hwnd)
+  "top=$($hwnd) active=$($info.hwndActive) focus=$($info.hwndFocus) focusClass=$([Native]::ClassOf($info.hwndFocus)) page=$page front=$([Native]::GetForegroundWindow())"
+}
+
+# The page's own window must hold the keyboard, not only the window around it. Attaching to the
+# window's thread lets this process move the focus inside that window; no key is sent.
+function Focus-Page {
+  $page = [Native]::FindPage($hwnd)
+  if ($page -eq [IntPtr]::Zero) { return }
+  $me = [Native]::GetCurrentThreadId()
+  [void][Native]::AttachThreadInput($me, $thread, $true)
+  [void][Native]::SetFocus($page)
+  [void][Native]::AttachThreadInput($me, $thread, $false)
+}
 $before = [Native]::GetKeyboardLayout($thread)
 try {
   Bring-Front
   Start-Sleep -Milliseconds 300
   Assert-Front
+  [Console]::Error.WriteLine("before: " + (Describe-Focus))
+  Focus-Page
+  Start-Sleep -Milliseconds 200
+  [Console]::Error.WriteLine("after: " + (Describe-Focus))
+  if ($ClickX -ge 0) {
+    $r = New-Object Native+RECT
+    [void][Native]::GetWindowRect([Native]::FindPage($hwnd), [ref]$r)
+    $x = $r.l + $ClickX; $y = $r.t + $ClickY
+    [Console]::Error.WriteLine("page rect $($r.l),$($r.t),$($r.r),$($r.b) click $x,$y")
+    if ($x -lt $r.l -or $x -ge $r.r -or $y -lt $r.t -or $y -ge $r.b) { [Console]::Error.WriteLine("the click is outside the page"); exit 5 }
+    Assert-Front
+    $was = New-Object Native+POINT
+    [void][Native]::GetCursorPos([ref]$was)
+    [void][Native]::SetCursorPos($x, $y)
+    Start-Sleep -Milliseconds 100
+    Assert-Front
+    foreach ($flag in 0x2, 0x4) {
+      if ([Native]::Mouse([uint32]$flag) -ne 1) { throw "SendInput sent no click" }
+    }
+    Start-Sleep -Milliseconds 200
+    [void][Native]::SetCursorPos($was.x, $was.y)
+    [Console]::Error.WriteLine("clicked: " + (Describe-Focus))
+  }
+  if ($Probe) { Write-Output "probe"; exit 0 }
   # The layout of the test window only (the input language is kept by window, not by the machine).
   $wanted = [Native]::LoadKeyboardLayoutW($Layout, 0)
   [void][Native]::PostMessageW($hwnd, $WM_INPUTLANGCHANGEREQUEST, [IntPtr]::Zero, $wanted)
