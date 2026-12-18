@@ -114,7 +114,8 @@ for (const encrypted of [false, true]) {
     proxy.mode = "lose-send-replies";
     await sendMessage(app, "reply lost");
     await expect(notSent(app, "reply lost")).toBeVisible({ timeout: 60_000 });
-    expect(await mine("reply lost")).toHaveLength(1);
+    // The homeserver has it by now, or soon: the app's "Not sent" does not say when it arrived.
+    await wait(1, "reply lost");
     expect(proxy.sends[from]?.forwarded).toBe(true);
     expect(proxy.sends[from]?.status).toBe(200);
 
