@@ -203,6 +203,26 @@ describe("MembersPanel", () => {
     expect(names()).toEqual(["Amy", "Bea"]);
   });
 
+  it("reads the banned again when the member count changes: a ban shows once the sync brought it", async () => {
+    const banned = { user_id: "@troll:hs.org", display_name: "Troll", avatar: null, reason: null, banned_by: "@amy:hs.org", banned_by_name: "Amy" };
+    let bans: unknown[] = [];
+    backend({
+      list_room_people: [at("Amy", 0), at("Troll", 0)],
+      list_banned: () => bans,
+      user_permissions: { rank: 0, can_kick: false, can_ban: false, can_unban: true, assignable_ranks: [], ignored: false },
+    });
+    const { host } = setup();
+    await settle();
+    expect($(host, ".members-banned")).toBeNull();
+    // The ban is in the room's state only after the member count dropped.
+    bans = [banned];
+    fire("room-list", [{ op: "set", index: 0, value: { room_id: "!a:hs.org", member_count: 1 } }]);
+    await settle();
+    fire("room-list", [{ op: "set", index: 0, value: { room_id: "!a:hs.org", member_count: 0 } }]);
+    await settle();
+    expect($(host, ".members-banned")!.textContent).toBe("Banned (1)");
+  });
+
   it("draws only the rows that can be seen, however many people there are", async () => {
     backend({
       list_room_people: Array.from({ length: 5000 }, (_, i) => at(`P${String(i).padStart(4, "0")}`, 0)),

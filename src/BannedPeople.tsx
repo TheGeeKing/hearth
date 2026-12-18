@@ -8,9 +8,12 @@ import { askModeration, memberChanges } from "./UserActions";
 import { Async } from "./ui";
 
 /** The banned of a room, read again after anything changed who is in it. */
-export function createBanned(roomId: () => string) {
+export function createBanned(roomId: () => string, alsoWhen: () => unknown = () => 0) {
   const banned = createMemo(() => {
     memberChanges();
+    // Something the app did is read right away, before the sync brought it: the room's own news
+    // (its member count changing) reads it again.
+    alsoWhen();
     return listBanned(roomId());
   });
   // Everyone is judged by the same levels: the first person stands for all.

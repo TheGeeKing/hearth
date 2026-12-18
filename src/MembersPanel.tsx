@@ -48,7 +48,7 @@ export default function MembersPanel(props: {
     return listRoomPeople(props.roomId);
   });
   const perms = createMemo(() => roomPermissions(props.roomId).catch(() => null));
-  const { banned, mayUnban } = createBanned(() => props.roomId);
+  const { banned, mayUnban } = createBanned(() => props.roomId, reloads);
   const bannedCount = createMemo(() => banned().length);
 
   // The room's member count changes: somebody joined, left or was removed.
