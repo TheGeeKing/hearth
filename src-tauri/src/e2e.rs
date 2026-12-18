@@ -79,6 +79,28 @@ fn read(
     Ok(Isolation { root, instance })
 }
 
+/// Extra arguments for the web view (Windows), from the test run. WebView2 reads
+/// `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` itself, but not on every machine (a CI runner ignored it),
+/// so the window is also given them through its configuration.
+const BROWSER_ARGS_ENV: &str = "HEARTH_E2E_BROWSER_ARGS";
+
+/// What wry passes when no arguments are set (and drops when some are): the "mini menu" and the
+/// SmartScreen are off.
+const WRY_DISABLED_FEATURES: &str = "msWebOOUI,msPdfOOUI,msSmartScreenProtection";
+
+/// The arguments to give the window: `args` with wry's own defaults kept, since setting any
+/// arguments replaces them. A second `--disable-features` would win over the first, so the
+/// defaults go into the test's own list.
+fn browser_args(args: &str) -> String {
+    const FLAG: &str = "--disable-features=";
+    let mut words: Vec<String> = args.split_whitespace().map(String::from).collect();
+    match words.iter_mut().find(|w| w.starts_with(FLAG)) {
+        Some(w) => *w = format!("{FLAG}{WRY_DISABLED_FEATURES},{}", &w[FLAG.len()..]),
+        None => words.insert(0, format!("{FLAG}{WRY_DISABLED_FEATURES}")),
+    }
+    words.join(" ")
+}
+
 /// Move the app into its own corner before anything is built from the
 /// context. Panics when the environment is wrong: a test run that cannot be
 /// isolated must not start.
@@ -96,6 +118,14 @@ pub fn isolate(context: &mut tauri::Context) {
         Some(AppDirectoriesOverride::Root(isolation.root.clone()));
     if let Some(updater) = config.plugins.0.get_mut("updater") {
         updater["endpoints"] = serde_json::json!([UPDATER_ENDPOINT]);
+    }
+
+    if let Some(args) = std::env::var(BROWSER_ARGS_ENV)
+        .ok()
+        .filter(|a| !a.trim().is_empty())
+        && let Some(window) = config.app.windows.first_mut()
+    {
+        window.additional_browser_args = Some(browser_args(&args));
     }
 
     let store = FileStore::new(isolation.root.join("credentials"))
@@ -391,6 +421,18 @@ mod tests {
             body: "b".into(),
             extra: Default::default(),
         }
+    }
+
+    #[test]
+    fn browser_args_keep_wrys_defaults() {
+        assert_eq!(
+            browser_args("--remote-debugging-port=9 --disable-features=A"),
+            "--remote-debugging-port=9 --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,A"
+        );
+        assert_eq!(
+            browser_args("--remote-debugging-port=9"),
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port=9"
+        );
     }
 
     #[test]
