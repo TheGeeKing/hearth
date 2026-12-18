@@ -73,7 +73,7 @@ fn read(
     );
     if !temp_real.starts_with(&root_real) {
         return Err(format!(
-            "the temporary folder {temp:?} is outside HEARTH_E2E_ROOT {root:?}: set TEMP and TMP"
+            "the temporary folder {temp:?} is outside HEARTH_E2E_ROOT {root:?}: set TEMP and TMP (TMPDIR on Linux)"
         ));
     }
     Ok(Isolation { root, instance })
@@ -130,6 +130,91 @@ pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     {
         let _ = window.set_position(tauri::PhysicalPosition::new(OFF_SCREEN, OFF_SCREEN));
     }
+}
+
+/// The page of a test window must behave as the focused one of a person at the screen:
+/// `document.hasFocus()` is what the app reads receipts by, and the window itself is never
+/// given the focus (that would silence its pop-ups). WebView2 is told so over CDP by the test
+/// run; WebKitGTK has no such channel, so the page is given this script when
+/// `HEARTH_E2E_PAGE_FOCUS` is set.
+const PAGE_FOCUS_ENV: &str = "HEARTH_E2E_PAGE_FOCUS";
+
+/// The file, in the root, that collects what the page reports (see `e2e_problem`).
+pub const PROBLEMS_FILE: &str = "problems.log";
+
+/// What a page runs before anything else: it sends what Playwright reports as `pageerror`
+/// and `console` on WebView2 to `e2e_problem`, which WebKitGTK cannot report to the test run.
+const REPORT_SCRIPT: &str = r#"(() => {
+  const queue = [];
+  let busy = false;
+  const flush = () => {
+    const invoke = window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke;
+    if (!invoke) return setTimeout(flush, 50);
+    busy = true;
+    try {
+      for (const [kind, text] of queue.splice(0)) invoke("e2e_problem", { kind, text }).catch(() => {});
+    } finally {
+      busy = false;
+    }
+  };
+  const send = (kind, text) => {
+    if (busy) return;
+    queue.push([kind, String(text).slice(0, 4000)]);
+    if (queue.length === 1) setTimeout(flush, 0);
+  };
+  const show = (a) => {
+    if (typeof a === "string") return a;
+    if (a instanceof Error) return a.stack || a.message;
+    try { return JSON.stringify(a); } catch { return String(a); }
+  };
+  addEventListener("error", (e) => send("pageerror", e.error ? e.error.stack || e.error.message : e.message));
+  addEventListener("unhandledrejection", (e) => send("pageerror", show(e.reason)));
+  for (const type of ["log", "info", "warn", "error", "debug"]) {
+    const original = console[type].bind(console);
+    console[type] = (...args) => {
+      original(...args);
+      send(type, args.map(show).join(" "));
+    };
+  }
+})();"#;
+
+const PAGE_FOCUS_SCRIPT: &str = "Document.prototype.hasFocus = () => true;\n";
+
+/// The script every page of a test window starts with.
+fn init_script(page_focus: bool) -> String {
+    let focus = if page_focus { PAGE_FOCUS_SCRIPT } else { "" };
+    format!("{focus}{REPORT_SCRIPT}")
+}
+
+/// The plugin that gives the page its script (the page of the main window only).
+pub fn plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    let focus = std::env::var_os(PAGE_FOCUS_ENV).is_some_and(|v| v == "1");
+    tauri::plugin::Builder::new("e2e")
+        .js_init_script(init_script(focus))
+        .build()
+}
+
+/// One line of `problems.log`: what the page reported, as JSON.
+fn problem_line(kind: &str, text: &str) -> String {
+    serde_json::json!({ "kind": kind, "text": text }).to_string()
+}
+
+fn append_problem(root: &Path, kind: &str, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(root.join(PROBLEMS_FILE))?;
+    writeln!(file, "{}", problem_line(kind, text))
+}
+
+/// The page reports an error (`kind` "pageerror") or a console message (`kind` is its type).
+/// The test run reads them from the file: it survives a relaunch or a kill, and which of them
+/// mean something is wrong is decided by the test run, as it is on Windows.
+#[tauri::command]
+pub fn e2e_problem(kind: String, text: String) -> Result<(), String> {
+    let root = std::env::var_os("HEARTH_E2E_ROOT").ok_or("HEARTH_E2E_ROOT is not set")?;
+    append_problem(Path::new(&root), &kind, &text).map_err(|e| e.to_string())
 }
 
 /// The pop-ups the app would have shown through the system, oldest first.
@@ -317,6 +402,30 @@ mod tests {
         assert_eq!(shown.all(), vec![popup(3), popup(7)]);
         assert_eq!(shown.find(7), Some(popup(7)));
         assert_eq!(shown.find(1), None);
+    }
+
+    #[test]
+    fn page_focus_script_only_when_asked() {
+        assert!(init_script(true).starts_with("Document.prototype.hasFocus"));
+        assert!(!init_script(false).contains("hasFocus"));
+        assert!(init_script(false).contains("e2e_problem"));
+    }
+
+    #[test]
+    fn problems_are_appended_as_json_lines() {
+        let root = scratch("problems", true);
+        append_problem(&root, "error", "first\nsecond \"quoted\"").unwrap();
+        append_problem(&root, "pageerror", "boom").unwrap();
+        let log = std::fs::read_to_string(root.join(PROBLEMS_FILE)).unwrap();
+        let lines: Vec<serde_json::Value> = log
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0]["kind"], "error");
+        assert_eq!(lines[0]["text"], "first\nsecond \"quoted\"");
+        assert_eq!(lines[1]["kind"], "pageerror");
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

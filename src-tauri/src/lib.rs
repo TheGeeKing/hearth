@@ -87,6 +87,8 @@ pub fn run() {
     let builder = builder.register_uri_scheme_protocol("ecall", |ctx, request| {
         calls::serve(ctx.app_handle(), &request)
     });
+    #[cfg(feature = "e2e")]
+    let builder = builder.plugin(e2e::plugin());
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -149,6 +151,8 @@ pub fn run() {
             e2e::e2e_to_screen,
             #[cfg(feature = "e2e")]
             e2e::e2e_off_screen,
+            #[cfg(feature = "e2e")]
+            e2e::e2e_problem,
             auth::check_homeserver,
             auth::login_password,
             auth::login_oauth,
