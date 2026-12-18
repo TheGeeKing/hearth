@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import type { Loc, Text, Ui } from "./ui-types";
 
 /**
@@ -80,7 +80,7 @@ export class Session {
   /** Ask the finder of `engine.js` about the element(s) of a locator. */
   ask(chain: Step[], what: string, arg?: unknown): Promise<Answer> {
     const script = `${ENGINE}\nreturn window.__e2e.ask(arguments[0], arguments[1], arguments[2]);`;
-    return this.execute<Answer>(script, [chain, what, arg ?? null]);
+    return this.request<Answer>("POST", "/execute/sync", { script, args: [chain, what, arg ?? null] }, 10_000);
   }
 
   /** A real pointer click at a point of the page. */
@@ -120,13 +120,26 @@ export class Session {
 }
 
 async function call<T>(port: number, method: string, path: string, body: unknown, timeout: number): Promise<T> {
+  const started = Date.now();
+  // E2E_TRACE=<file> (relative to the repo) records every call: a worker killed by a timeout loses what it printed.
+  const trace = (what: string) => {
+    if (process.env.E2E_TRACE) {
+      const args = JSON.stringify((body as { args?: unknown } | undefined)?.args ?? body ?? "").slice(0, 200);
+      appendFileSync(process.env.E2E_TRACE, `[webdriver] ${started % 1_000_000} ${what} ${method} ${path.replace(/^\/session\/[^/]+/, "")} ${args}\n`);
+    }
+  };
+  trace("->");
   const res = await fetch(`http://127.0.0.1:${port}${path}`, {
     method,
     headers: { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(timeout),
+  }).catch((e) => {
+    if (e instanceof Error && e.name === "TimeoutError") throw new WebDriverError("timeout", `${method} ${path} took more than ${timeout} ms`);
+    throw e;
   });
   const text = await res.text();
+  trace(`<- ${Date.now() - started} ms ${text.slice(0, 80)}`);
   const json = text ? (JSON.parse(text) as { value: unknown }) : { value: null };
   if (!res.ok) {
     const e = json.value as { error?: string; message?: string };
@@ -174,7 +187,7 @@ export class WebDriverLocator implements Loc {
     readonly chain: Step[],
   ) {}
 
-  private then(step: Step): WebDriverLocator {
+  private narrow(step: Step): WebDriverLocator {
     return new WebDriverLocator(this.session, [...this.chain, step]);
   }
 
@@ -184,23 +197,23 @@ export class WebDriverLocator implements Loc {
   }
 
   getByRole(role: string, options: { name?: Text; exact?: boolean } = {}): Loc {
-    return this.then({ k: "role", role, name: options.name === undefined ? undefined : pattern(options.name), exact: options.exact });
+    return this.narrow({ k: "role", role, name: options.name === undefined ? undefined : pattern(options.name), exact: options.exact });
   }
   getByText(text: Text): Loc {
-    return this.then({ k: "text", text: pattern(text) });
+    return this.narrow({ k: "text", text: pattern(text) });
   }
   getByTitle(text: Text): Loc {
-    return this.then({ k: "title", text: pattern(text) });
+    return this.narrow({ k: "title", text: pattern(text) });
   }
   getByPlaceholder(text: Text): Loc {
-    return this.then({ k: "placeholder", text: pattern(text) });
+    return this.narrow({ k: "placeholder", text: pattern(text) });
   }
   getByLabel(text: Text): Loc {
-    return this.then({ k: "label", text: pattern(text) });
+    return this.narrow({ k: "label", text: pattern(text) });
   }
   locator(selector: string, options: { has?: Loc; hasText?: Text } = {}): Loc {
     if (options.has && !(options.has instanceof WebDriverLocator)) throw new Error("`has` must be a locator of this window");
-    return this.then({
+    return this.narrow({
       k: "css",
       css: selector,
       has: (options.has as WebDriverLocator | undefined)?.chain,
@@ -208,7 +221,7 @@ export class WebDriverLocator implements Loc {
     });
   }
   first(): Loc {
-    return this.then({ k: "first" });
+    return this.narrow({ k: "first" });
   }
 
   /** Ask the page once. More than one element is an error, as in Playwright. */
