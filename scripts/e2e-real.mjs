@@ -23,13 +23,9 @@ if (args.includes("--os-input")) {
 const inDocker = args.includes("--linux");
 const playwrightArgs = args.filter((a) => a !== "--linux");
 
-// No shell: `pnpm` is a .cmd shim on Windows, which cannot be spawned without one, so it runs
-// through node on the script pnpm itself runs from (`npm_execpath`).
-const pnpmScript = /\.[cm]?js$/.test(process.env.npm_execpath ?? "") ? process.env.npm_execpath : undefined;
-const run = (command, args, options = {}) =>
-  command === "pnpm" && pnpmScript
-    ? spawnSync(process.execPath, [pnpmScript, ...args], { stdio: "inherit", ...options })
-    : spawnSync(command, args, { stdio: "inherit", ...options });
+// No shell, and nothing built from the environment: the local CLIs run through node, by fixed paths in the repo.
+const run = (command, args, options = {}) => spawnSync(command, args, { stdio: "inherit", ...options });
+const node = (script, args, options = {}) => run(process.execPath, [resolve(script), ...args], options);
 
 const project = process.env.E2E_COMPOSE_PROJECT ? ["-p", process.env.E2E_COMPOSE_PROJECT] : [];
 const compose = ["compose", ...project, "-f", "dev/e2e/docker-compose.yml"];
@@ -61,10 +57,10 @@ try {
   } else {
     if (!process.env.E2E_SKIP_BUILD) {
       const env = { ...process.env, CARGO_TARGET_DIR: process.env.E2E_TARGET_DIR ?? resolve("src-tauri", "target", "e2e") };
-      const build = run(
-        "pnpm",
+      const build = node(
+        "node_modules/@tauri-apps/cli/tauri.js",
         [
-          "tauri", "build", "--debug", "--no-bundle", "--features", "e2e", "--config", "src-tauri/tauri.e2e.conf.json",
+          "build", "--debug", "--no-bundle", "--features", "e2e", "--config", "src-tauri/tauri.e2e.conf.json",
           "--", "--config", resolve("src-tauri", "e2e-cargo.toml"),
         ],
         { env },
@@ -74,7 +70,7 @@ try {
 
     status =
       (process.platform === "win32"
-        ? run("pnpm", ["exec", "playwright", "test", "-c", "playwright.real.config.ts", ...playwrightArgs], { env: testEnv })
+        ? node("node_modules/@playwright/test/cli.js", ["test", "-c", "playwright.real.config.ts", ...playwrightArgs], { env: testEnv })
         : run("sh", ["dev/e2e-linux/run.sh", ...playwrightArgs], { env: testEnv })
       ).status ?? 1;
   }
