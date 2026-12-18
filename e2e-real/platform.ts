@@ -77,3 +77,43 @@ export function killTree(pid: number | undefined, root: string): void {
     }
   }
 }
+
+/**
+ * What explains a window that could not be attached to (Windows): the WebView2 runtime, what
+ * answers on the debugging `port`, and the web view processes of this instance (or all, if none
+ * carries `root`). Never throws: it is read in a failure.
+ */
+export async function webviewDiagnostics(root: string, port: number): Promise<string> {
+  const lines: string[] = [];
+  const ask = async (route: string) => {
+    try {
+      const r = await fetch(`http://127.0.0.1:${port}${route}`, { signal: AbortSignal.timeout(3000) });
+      return `${r.status} ${(await r.text()).slice(0, 1500)}`;
+    } catch (e) {
+      return `no answer (${e instanceof Error ? e.message : e})`;
+    }
+  };
+  lines.push(`GET :${port}/json/version -> ${await ask("/json/version")}`);
+  lines.push(`GET :${port}/json/list -> ${await ask("/json/list")}`);
+  if (process.platform !== "win32") return lines.join("\n");
+  const script = [
+    "$ErrorActionPreference = 'Continue'",
+    "'runtime: ' + ((Get-ItemProperty 'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}','HKLM:\\SOFTWARE\\Microsoft\\EdgeUpdate\\Clients\\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}' -ErrorAction SilentlyContinue | ForEach-Object { $_.pv }) -join ' ')",
+    "'listening: ' + ((Get-NetTCPConnection -State Listen -LocalPort $env:E2E_PORT -ErrorAction SilentlyContinue | ForEach-Object { \"$($_.OwningProcess)\" }) -join ' ')",
+    "$all = @(Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe' OR Name='hearth.exe'\")",
+    "$mine = @($all | Where-Object { $_.CommandLine -and $_.CommandLine.ToLower().Contains($env:E2E_ROOT.ToLower()) })",
+    "'processes: ' + $all.Count + ', of this instance: ' + $mine.Count",
+    "($(if ($mine.Count) { $mine } else { $all }) | Select-Object -First 8 | ForEach-Object { \"$($_.ProcessId) $($_.Name) $($_.CommandLine)\" })",
+  ].join("; ");
+  try {
+    const out = execFileSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], {
+      env: { ...process.env, E2E_ROOT: root, E2E_PORT: String(port) },
+      encoding: "utf8",
+      timeout: 30_000,
+    });
+    lines.push(out.trim().slice(0, 6000));
+  } catch (e) {
+    lines.push(`diagnostics failed: ${e instanceof Error ? e.message : e}`);
+  }
+  return lines.join("\n");
+}

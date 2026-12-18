@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type Page } from "@playwright/test";
 import { BAD } from "../e2e/fixtures";
 import { expect } from "./expect";
-import { appProcesses, killTree } from "./platform";
+import { appProcesses, killTree, webviewDiagnostics } from "./platform";
 import type { Proxy } from "./proxy";
 import type { User } from "./server";
 import type { Ui } from "./ui-types";
@@ -62,7 +62,10 @@ const freePort = () =>
     });
   });
 
-const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+/** How long to wait for the window to answer over CDP, in seconds (`E2E_ATTACH_TIMEOUT`): a first start on a slow machine creates the web view's profile. */
+const ATTACH_TIMEOUT = Math.max(10, Number(process.env.E2E_ATTACH_TIMEOUT) || 90);
+
+const sleep =(ms: number) => new Promise((done) => setTimeout(done, ms));
 
 /** Make the root of a test: the folder, its marker, and the temporary folder the app is given. */
 export function prepareRoot(root: string): void {
@@ -109,20 +112,29 @@ async function launchWindows(options: LaunchOptions, asked: LaunchOptions): Prom
 
   let browser: Browser | undefined;
   let page: Page | undefined;
-  for (let i = 0; i < 90 && !page; i++) {
+  let lastError = "";
+  const deadline = Date.now() + ATTACH_TIMEOUT * 1000;
+  while (!page && Date.now() < deadline) {
     if (exited) throw new Error(`Hearth exited while starting (${child.exitCode}):\n${logs()}`);
     try {
       browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
       page = browser.contexts()[0]?.pages()[0];
-      if (!page) await browser.close();
-    } catch {
+      if (!page) {
+        lastError = `connected, but no page (${browser.contexts().length} contexts)`;
+        await browser.close();
+      }
+    } catch (e) {
+      lastError = e instanceof Error ? e.message.split("\n")[0] : String(e);
       await sleep(1000);
     }
     if (browser && !page) await sleep(500);
   }
   if (!page) {
+    const diagnostics = await webviewDiagnostics(root, port);
     child.kill();
-    throw new Error(`could not attach to the window of ${instance}:\n${logs()}`);
+    throw new Error(
+      `could not attach to the window of ${instance} within ${ATTACH_TIMEOUT}s (last error: ${lastError}):\n${logs()}\n--- WebView2 ---\n${diagnostics}`,
+    );
   }
   const problems: string[] = [];
   page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
