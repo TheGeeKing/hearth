@@ -90,6 +90,37 @@ export class Matrix {
     return (await this.call<{ event_id: string }>("PUT", path, { msgtype: "m.text", body })).event_id;
   }
 
+  /** Set a state event. Returns its event ID. */
+  async setState(roomId: string, type: string, stateKey: string, content: Json): Promise<string> {
+    const path = `/rooms/${encodeURIComponent(roomId)}/state/${encodeURIComponent(type)}/${encodeURIComponent(stateKey)}`;
+    return (await this.call<{ event_id: string }>("PUT", path, content)).event_id;
+  }
+
+  /** Remove somebody from the room, as a person with the power to would. */
+  kick(roomId: string, userId: string, reason?: string) {
+    return this.call("POST", `/rooms/${encodeURIComponent(roomId)}/kick`, { user_id: userId, reason });
+  }
+
+  ban(roomId: string, userId: string, reason?: string) {
+    return this.call("POST", `/rooms/${encodeURIComponent(roomId)}/ban`, { user_id: userId, reason });
+  }
+
+  unban(roomId: string, userId: string) {
+    return this.call("POST", `/rooms/${encodeURIComponent(roomId)}/unban`, { user_id: userId });
+  }
+
+  /** Ask to join a room that takes requests. */
+  knock(roomIdOrAlias: string, reason?: string) {
+    return this.call("POST", `/knock/${encodeURIComponent(roomIdOrAlias)}`, { reason });
+  }
+
+  /** The `m.room.power_levels` users entry of somebody, or null when they have none of their own. */
+  async powerLevel(roomId: string, userId: string): Promise<number | null> {
+    const levels = await this.state(roomId, "m.room.power_levels");
+    const users = (levels?.users ?? {}) as Record<string, number>;
+    return users[userId] ?? null;
+  }
+
   /** The content of a state event, or null when the room has none. */
   async state(roomId: string, type: string, stateKey = ""): Promise<Json | null> {
     try {
@@ -100,7 +131,11 @@ export class Matrix {
     }
   }
 
-  /** `join`, `invite`, `leave`, `ban`, `knock`, or "absent" when the user never had a membership. */
+  /**
+   * `join`, `invite`, `leave`, `ban`, `knock`, or "absent" when the user never had a membership.
+   * Ask as somebody who is in the room: the homeserver shows the room's state to those who are
+   * in it (and refuses everybody else, those invited included).
+   */
   async membership(roomId: string, userId = this.user.userId): Promise<string> {
     const member = await this.state(roomId, "m.room.member", userId);
     return typeof member?.membership === "string" ? member.membership : "absent";

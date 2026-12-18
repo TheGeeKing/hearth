@@ -116,3 +116,57 @@ export async function muteInUi(app: App, roomId: string): Promise<void> {
   await app.page.getByRole("menuitem", { name: "Until I turn it back on" }).click();
   await expect(app.page.getByRole("menu")).toHaveCount(0);
 }
+
+/** The rail's button of a space. */
+export const spaceButton = (page: Page, spaceId: string): Locator => page.locator(`[data-space-id="${spaceId}"] button`);
+
+/** The row of a room in the home of the open space. */
+export const homeRow = (page: Page, name: string): Locator => page.locator(".space-room", { hasText: name });
+
+/** Open a space from the rail, then its home (the rail shows the room the space was last on). */
+export async function openSpace(app: App, spaceId: string): Promise<void> {
+  const button = spaceButton(app.page, spaceId);
+  await expect(button).toBeVisible({ timeout: 60_000 });
+  await button.click();
+  const home = app.page.locator(".space-home");
+  if (!(await home.isVisible())) await app.page.locator(".space-title").click();
+  await expect(home).toBeVisible();
+}
+
+/**
+ * A space of this person, made over HTTP, with rooms in it. A room is `restricted` to the space's
+ * members or `invite` only. Returns the IDs, in the order given.
+ */
+export async function makeSpace(
+  matrix: Matrix,
+  name: string,
+  rooms: { name: string; access?: "restricted" | "invite" | "knock" | "knock_restricted" }[],
+): Promise<{ spaceId: string; roomIds: string[] }> {
+  const spaceId = await matrix.createRoom({
+    name,
+    preset: "private_chat",
+    creation_content: { type: "m.space" },
+    power_level_content_override: { events_default: 100, invite: 50 },
+  });
+  const roomIds: string[] = [];
+  for (const room of rooms) {
+    const access = room.access ?? "restricted";
+    const allow = access === "restricted" || access === "knock_restricted" ? [{ type: "m.room_membership", room_id: spaceId }] : undefined;
+    const id = await matrix.createRoom({
+      name: room.name,
+      preset: "private_chat",
+      initial_state: [
+        { type: "m.room.join_rules", state_key: "", content: { join_rule: access, ...(allow ? { allow } : {}) } },
+      ],
+    });
+    await matrix.setState(spaceId, "m.space.child", id, { via: ["hearth.test"] });
+    roomIds.push(id);
+  }
+  return { spaceId, roomIds };
+}
+
+/** The window of the rail's menu of a space, opened by a right click. */
+export async function openSpaceMenu(app: App, spaceId: string): Promise<void> {
+  await spaceButton(app.page, spaceId).click({ button: "right" });
+  await expect(app.page.getByRole("menu")).toBeVisible();
+}
