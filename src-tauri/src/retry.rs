@@ -13,8 +13,8 @@ use crate::rooms::{ChatState, item_id, timeline_in};
 
 type CmdResult<T> = Result<T, String>;
 
-/// Try again to send one of our messages. Does nothing if it isn't marked as
-/// failed, because it is being sent or went out meanwhile. The messages that
+/// Try again to send one of our messages. A message that isn't marked as failed
+/// (it is being sent, or went out meanwhile) is left alone. The messages that
 /// wait behind it go out after it.
 #[tauri::command]
 pub async fn retry_send(
@@ -25,6 +25,20 @@ pub async fn retry_send(
 ) -> CmdResult<()> {
     let timeline = timeline_in(&chat, &room_id, thread_id.as_deref()).await?;
     retry(&timeline, &item_id(&item_ref)?).await
+}
+
+/// For the end-to-end tests: whether the send queue of the room is on.
+#[cfg(feature = "e2e")]
+#[tauri::command]
+pub async fn e2e_send_queue_enabled(
+    chat: State<'_, ChatState>,
+    room_id: String,
+) -> CmdResult<bool> {
+    Ok(timeline_in(&chat, &room_id, None)
+        .await?
+        .room()
+        .send_queue()
+        .is_enabled())
 }
 
 async fn retry(timeline: &Timeline, id: &TimelineEventItemId) -> CmdResult<()> {
@@ -40,13 +54,15 @@ async fn retry(timeline: &Timeline, id: &TimelineEventItemId) -> CmdResult<()> {
                     Some(EventSendState::SendingFailed { .. })
                 )
         });
-    if !failed {
-        return Ok(());
+    if failed {
+        timeline
+            .retry_send(id, SendTarget::Event)
+            .await
+            .map_err(|e| e.to_string())?;
     }
-    timeline
-        .retry_send(id, SendTarget::Event)
-        .await
-        .map_err(|e| e.to_string())?;
+    // Also when it is not failed (any more): a reply lost on the way switches the queue off,
+    // yet the message may have reached the server and come back by sync, where its echo is no
+    // longer a failed one. The messages written since would wait behind the queue for good.
     timeline.room().send_queue().set_enabled(true);
     Ok(())
 }
@@ -150,5 +166,40 @@ mod tests {
     #[tokio::test]
     async fn a_message_the_server_was_down_for_goes_out_once() {
         fails_then_goes_out_once(500).await;
+    }
+
+    /// The reply to a send is lost, so the queue switches itself off, but the message had reached
+    /// the server and comes back by sync: its echo is no longer a failed one in the timeline, yet
+    /// the next messages still wait behind the switched-off queue. Retry must wake the queue.
+    #[tokio::test]
+    async fn retrying_a_message_that_came_back_by_sync_wakes_the_queue() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        server.mock_room_state_encryption().plain().mount().await;
+        let room = server
+            .sync_joined_room(&client, room_id!("!a:hs.org"))
+            .await;
+        let timeline = Arc::new(room.timeline().await.unwrap());
+        server
+            .mock_room_send()
+            .ok(event_id!("$sent"))
+            .expect(1)
+            .mount()
+            .await;
+
+        // What a recoverable failure does, then the next message.
+        room.send_queue().set_enabled(false);
+        timeline
+            .send(RoomMessageEventContent::text_plain("next").into())
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+
+        // The message of the Retry is gone from the timeline (it came back as a remote event).
+        let gone = TimelineEventItemId::TransactionId("gone".into());
+        retry(&timeline, &gone).await.unwrap();
+
+        wait_for(&timeline, "sent").await;
+        assert!(room.send_queue().is_enabled());
     }
 }

@@ -144,6 +144,8 @@ pub fn run() {
             #[cfg(feature = "e2e")]
             e2e::e2e_window,
             #[cfg(feature = "e2e")]
+            retry::e2e_send_queue_enabled,
+            #[cfg(feature = "e2e")]
             e2e::e2e_to_screen,
             #[cfg(feature = "e2e")]
             e2e::e2e_off_screen,
