@@ -1,20 +1,20 @@
-import type { Page } from "@playwright/test";
+import type { Ui } from "./ui-types";
 import { expect, test } from "./fixtures";
 import { Matrix, MatrixError, type Event } from "./server";
 import { message, openRoom } from "./ui";
 
 const MODERATION = ["Role", "Remove recent messages", "Remove from room", "Ban"];
 
-const member = (page: Page, userId: string) => page.locator(`.member-item[data-key="${userId}"]`);
+const member = (page: Ui, userId: string) => page.locator(`.member-item[data-key="${userId}"]`);
 
 /** Open the member list of the open room. */
-async function openMembers(page: Page) {
+async function openMembers(page: Ui) {
   await page.getByTitle("Member list").click();
   await expect(page.getByRole("complementary", { name: "Members" })).toBeVisible();
 }
 
 /** The names of the entries of a person's menu in the member list, closed again after. */
-async function menuOf(page: Page, userId: string): Promise<string[]> {
+async function menuOf(page: Ui, userId: string): Promise<string[]> {
   await member(page, userId).click({ button: "right" });
   const menu = page.getByRole("menu");
   await expect(menu.getByRole("menuitem", { name: "Copy user ID" })).toBeVisible();
@@ -25,7 +25,7 @@ async function menuOf(page: Page, userId: string): Promise<string[]> {
 }
 
 /** Choose an entry of a person's menu in the member list. */
-async function choose(page: Page, userId: string, entry: string, sub?: string) {
+async function choose(page: Ui, userId: string, entry: string, sub?: string) {
   await member(page, userId).click({ button: "right" });
   await page.getByRole("menuitem", { name: entry, exact: true }).click();
   // The ranks are entries that are ticked or not.

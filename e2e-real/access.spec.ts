@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Ui } from "./ui-types";
 import { expect, test, type Person } from "./fixtures";
 import type { Matrix } from "./server";
 import { acceptInUi, homeRow, makeSpace, openRoom, openSpace, roomRow } from "./ui";
@@ -9,7 +9,7 @@ async function memberEvents(matrix: Matrix, roomId: string, userId: string) {
 }
 
 /** Open the window that joins by address and lists public rooms. */
-async function openExplore(page: Page) {
+async function openExplore(page: Ui) {
   await page.getByRole("button", { name: "Explore public rooms" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading", { name: "Join or explore rooms" })).toBeVisible();

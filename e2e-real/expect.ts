@@ -46,6 +46,8 @@ function locatorAssertions(loc: WebDriverLocator, message: string | undefined, n
     },
     toBeVisible: (o) => check("toBeVisible", () => loc.probe("visible"), (a) => a.v === true, "visible", o),
     toHaveCount: (n, o) => check("toHaveCount", () => loc.probe("count"), (a) => a.n === n, String(n), o),
+    toContainText: (want, o) =>
+      check("toContainText", () => loc.probe("text"), (a) => a.n === 1 && typeof a.v === "string" && (typeof want === "string" ? a.v.includes(want.replace(/\s+/g, " ").trim()) : want.test(a.v)), say(want), o),
     toHaveValue: (want, o) => check("toHaveValue", () => loc.probe("value"), (a) => a.n === 1 && isText(want, a.v), say(want), o),
     toHaveAttribute: (name, want, o) =>
       check("toHaveAttribute", () => loc.probe("attribute", name), (a) => a.n === 1 && isText(want, a.v), `${name}=${say(want)}`, o),

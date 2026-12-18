@@ -234,8 +234,8 @@ export class WebDriverLocator implements Loc {
   }
 
   /** Ask until `done` is satisfied by the answer, for an action. */
-  private async ready(what: string, arg: unknown, done: (a: Answer) => boolean, action: string): Promise<Answer> {
-    const until = Date.now() + ACTION_TIMEOUT;
+  private async ready(what: string, arg: unknown, done: (a: Answer) => boolean, action: string, timeout = ACTION_TIMEOUT): Promise<Answer> {
+    const until = Date.now() + timeout;
     let why = "no element";
     for (;;) {
       try {
@@ -246,13 +246,13 @@ export class WebDriverLocator implements Loc {
         if (!(e instanceof WebDriverError)) throw e;
         why = e.message;
       }
-      if (Date.now() > until) throw new Error(`${action} ${this.describe()}: ${why} after ${ACTION_TIMEOUT} ms`);
+      if (Date.now() > until) throw new Error(`${action} ${this.describe()}: ${why} after ${timeout} ms`);
       await sleep(POLL);
     }
   }
 
-  async click(options: { button?: "left" | "right" | "middle"; position?: { x: number; y: number } } = {}): Promise<void> {
-    const aim = await this.ready("aim", options.position ?? null, (a) => a.ready === true, "click");
+  async click(options: { button?: "left" | "right" | "middle"; position?: { x: number; y: number }; timeout?: number } = {}): Promise<void> {
+    const aim = await this.ready("aim", options.position ?? null, (a) => a.ready === true, "click", options.timeout);
     await this.session.click(aim.x!, aim.y!, options.button ?? "left");
   }
 
@@ -290,6 +290,10 @@ export class WebDriverLocator implements Loc {
     return (await this.probe("visible")).v === true;
   }
 
+  async allInnerTexts(): Promise<string[]> {
+    return (await this.probe("texts")).v as string[];
+  }
+
   async count(): Promise<number> {
     return (await this.probe("count")).n;
   }
@@ -309,4 +313,5 @@ export class WebDriverUi implements Ui {
   getByPlaceholder: Ui["getByPlaceholder"] = (text) => this.top.getByPlaceholder(text);
   getByLabel: Ui["getByLabel"] = (text) => this.top.getByLabel(text);
   locator: Ui["locator"] = (selector, options) => this.top.locator(selector, options);
+  keyboard = { press: (key: string) => this.session.press(key) };
 }

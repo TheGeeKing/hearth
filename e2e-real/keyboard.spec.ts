@@ -5,6 +5,7 @@ import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import type { App } from "./app";
 import { composer, makeRoom, openRoom, waitForEvents, roomRow } from "./ui";
+import type { Loc } from "./ui-types";
 
 // Real key presses of the operating system, with the keyboard of a French person. The browser's
 // own key events (the driver's) have no AltGraph, so only this proves it. The window is brought
@@ -26,20 +27,24 @@ function type(app: App, hwnd: number, keys: string, click?: { x: number; y: numb
 }
 
 /** The middle of an element, in device pixels from the top left of the page. */
-async function middleOf(page: Page, target: Locator) {
-  const at = (await target.boundingBox())!;
+async function middleOf(page: Page, target: Loc) {
+  const at = (await (target as Locator).boundingBox())!;
   const ratio = await page.evaluate(() => window.devicePixelRatio);
   return { x: Math.round((at.x + at.width / 2) * ratio), y: Math.round((at.y + at.height / 2) * ratio) };
 }
 
 test.describe("[5] AltGr", () => {
+  // Windows only: the keys are sent with SendInput (altgr.ps1) to the window on the screen. On Linux the
+  // same would be xdotool on Xvfb, which is not built yet.
+  test.skip(process.platform !== "win32", "types real keys through Windows SendInput (altgr.ps1); no Linux version yet");
   test.skip(!OS_INPUT, "types real keys: run with pnpm e2e:real --os-input");
 
   test("[5] AltGr types @ # { [ | \\ and ~ and triggers no shortcut", async ({ aliceApp: alice }) => {
     const first = await makeRoom(alice.matrix, "Keys one", false);
     const second = await makeRoom(alice.matrix, "Keys two", false);
     await expect.poll(() => alice.matrix.joinedRooms()).toHaveLength(2);
-    const { page } = alice.app;
+    // Windows only (see the skip below): the page is Playwright's.
+    const page = alice.app.page as Page;
     await openRoom(alice.app, first);
     const heading = page.locator(".timeline-header").getByRole("heading");
     const named = await heading.first().innerText();

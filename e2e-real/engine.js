@@ -328,6 +328,7 @@ window.__e2e ??= (() => {
   const ask = (chain, what, arg) => {
     const els = query(chain);
     if (what === "count") return { n: els.length };
+    if (what === "texts") return { n: els.length, v: els.map((el) => el.innerText) };
     if (els.length === 0) return { n: 0 };
     if (els.length > 1) return { n: els.length, ...strict(els) };
     const el = els[0];
@@ -336,6 +337,8 @@ window.__e2e ??= (() => {
         return { n: 1, v: visible(el) };
       case "attribute":
         return { n: 1, v: el.getAttribute(arg) };
+      case "text":
+        return { n: 1, v: norm(el.textContent || "") };
       case "value":
         return { n: 1, v: "value" in el ? el.value : null };
       case "checked":

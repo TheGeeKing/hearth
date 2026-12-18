@@ -16,7 +16,7 @@ export interface Loc {
   getByLabel(text: Text): Loc;
   locator(selector: string, options?: { has?: Loc; hasText?: Text }): Loc;
   first(): Loc;
-  click(options?: { button?: "left" | "right" | "middle"; position?: { x: number; y: number } }): Promise<void>;
+  click(options?: { button?: "left" | "right" | "middle"; position?: { x: number; y: number }; timeout?: number }): Promise<void>;
   dblclick(): Promise<void>;
   check(): Promise<void>;
   selectOption(option: { label?: string; value?: string }): Promise<unknown>;
@@ -25,6 +25,7 @@ export interface Loc {
   setChecked(checked: boolean): Promise<void>;
   isVisible(): Promise<boolean>;
   count(): Promise<number>;
+  allInnerTexts(): Promise<string[]>;
 }
 
 /** The window: the places to look for an element. */
@@ -35,6 +36,7 @@ export interface Ui {
   getByPlaceholder: Loc["getByPlaceholder"];
   getByLabel: Loc["getByLabel"];
   locator: Loc["locator"];
+  keyboard: { press(key: string): Promise<void> };
 }
 
 export type Timeout = { timeout?: number };
@@ -44,6 +46,7 @@ export interface LocAssertions {
   not: LocAssertions;
   toBeVisible(options?: Timeout): Promise<void>;
   toHaveCount(count: number, options?: Timeout): Promise<void>;
+  toContainText(text: Text, options?: Timeout): Promise<void>;
   toHaveValue(value: Text, options?: Timeout): Promise<void>;
   toHaveAttribute(name: string, value: Text, options?: Timeout): Promise<void>;
   toBeChecked(options?: Timeout): Promise<void>;
