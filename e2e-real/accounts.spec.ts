@@ -49,8 +49,10 @@ async function backgroundClick(alice: Person, server: { createUser: typeof creat
     .poll(async () => (await app.invoke<Popup[]>("e2e_popups")).length, { message: "pop-ups of the app" })
     .toBe(2);
   const popups = await app.invoke<Popup[]>("e2e_popups");
-  expect(popups.map((p) => p.extra.room)).toEqual([rooms["Garden club"], rooms["Left club"]]);
-  const [garden, left] = popups;
+  // Both messages can arrive in the same sync, so the pop-ups come in no fixed order.
+  expect(popups.map((p) => p.extra.room).sort()).toEqual([rooms["Garden club"], rooms["Left club"]].sort());
+  const garden = popups.find((p) => p.extra.room === rooms["Garden club"])!;
+  const left = popups.find((p) => p.extra.room === rooms["Left club"])!;
   expect(garden.title).toContain(alice.user.userId);
   expect(garden.extra.account).toBe(aliceAccount.account_id);
   expect(garden.extra.event).toBe(hello);
