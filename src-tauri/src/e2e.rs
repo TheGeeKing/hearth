@@ -79,9 +79,9 @@ fn read(
     Ok(Isolation { root, instance })
 }
 
-/// Extra arguments for the web view (Windows), from the test run. WebView2 reads
-/// `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` itself, but not on every machine (a CI runner ignored it),
-/// so the window is also given them through its configuration.
+/// Extra arguments for the web view (Windows), from the test run, given to the window through its
+/// configuration (the `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` variable is not relied on: a CI runner
+/// ignored it).
 const BROWSER_ARGS_ENV: &str = "HEARTH_E2E_BROWSER_ARGS";
 
 /// What wry passes when no arguments are set (and drops when some are): the "mini menu" and the

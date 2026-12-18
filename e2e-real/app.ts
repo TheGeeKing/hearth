@@ -93,18 +93,16 @@ async function launchWindows(options: LaunchOptions, asked: LaunchOptions): Prom
     "--disable-features=CalculateNativeWinOcclusion",
   ].join(" ");
   const env: NodeJS.ProcessEnv = { ...process.env };
-  // The test's own arguments replace any the machine sets for WebView2.
+  // Any WebView2 setting of the machine must not reach the app: the window gets its arguments below.
   for (const key of Object.keys(env)) if (key.toUpperCase().startsWith("WEBVIEW2_")) delete env[key];
   Object.assign(env, {
     HEARTH_E2E_ROOT: root,
     HEARTH_E2E_INSTANCE: instance,
     TEMP: temp,
     TMP: temp,
-    // The window is off screen: it must still be drawn and run as a visible one. Given twice: WebView2
-    // reads the variable itself, but not on every machine (a CI runner ignored it), so the app also
-    // sets them on its window from `HEARTH_E2E_BROWSER_ARGS` (e2e.rs).
+    // The window is off screen: it must still be drawn and run as a visible one. The app sets these
+    // on its window from `HEARTH_E2E_BROWSER_ARGS` (e2e.rs).
     HEARTH_E2E_BROWSER_ARGS: browserArgs,
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: browserArgs,
   });
   const output: string[] = [];
   const child: ChildProcess = spawn(EXE, [], { env, stdio: ["ignore", "pipe", "pipe"], windowsHide: false });

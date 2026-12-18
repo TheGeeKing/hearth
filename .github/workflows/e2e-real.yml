@@ -68,8 +68,6 @@ jobs:
           }
           if (-not $ready) { Get-Content logs/synapse*.log; throw 'Synapse did not start' }
           $env:E2E_HOMESERVER = 'http://127.0.0.1:18008'
-          # A cold WebView2 start on a runner is slow (the first profile is created).
-          $env:E2E_ATTACH_TIMEOUT = '240'
           try {
             pnpm e2e:real --reporter=list,html
             $code = $LASTEXITCODE
