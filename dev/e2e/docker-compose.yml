@@ -23,3 +23,32 @@ services:
       timeout: 5s
       retries: 60
       start_period: 5s
+
+  # The real-app tests on Linux (`pnpm e2e:real:linux`): builds Hearth and runs the suite
+  # against the homeserver above, over the compose network.
+  linux:
+    profiles: ["linux"]
+    build: ../e2e-linux
+    image: hearth-e2e-linux
+    working_dir: /src
+    depends_on:
+      synapse:
+        condition: service_healthy
+    environment:
+      E2E_HOMESERVER: http://synapse:8008
+      E2E_TARGET_DIR: /target/e2e
+      E2E_SKIP_BUILD: ${E2E_SKIP_BUILD:-}
+      E2E_TRACE: ${E2E_TRACE:-}
+    volumes:
+      - ../..:/src
+      # What the host has (Windows binaries) must not be used: the Linux ones live in volumes.
+      - node_modules:/src/node_modules
+      - target:/target
+      - cargo-registry:/usr/local/cargo/registry
+      - pnpm-store:/pnpm-store
+
+volumes:
+  node_modules:
+  target:
+  cargo-registry:
+  pnpm-store:

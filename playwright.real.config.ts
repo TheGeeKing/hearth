@@ -1,7 +1,8 @@
 import { defineConfig } from "@playwright/test";
 
-// Tests of the real app (Windows only): the built Hearth with the e2e feature,
-// attached to over CDP, against a real Synapse. `pnpm e2e:real` builds and runs them.
+// Tests of the real app: the built Hearth with the e2e feature, against a real Synapse. On Windows
+// the window is attached to over CDP (WebView2), on Linux driven through WebKitWebDriver
+// (e2e-real/webdriver.ts). `pnpm e2e:real` builds and runs them, `pnpm e2e:real:linux` does so in Docker.
 export default defineConfig({
   testDir: "e2e-real",
   timeout: 120_000,
