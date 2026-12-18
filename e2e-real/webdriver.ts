@@ -85,6 +85,7 @@ export class Session {
 
   /** A real pointer click at a point of the page. */
   async click(x: number, y: number, button: "left" | "right" | "middle", count = 1): Promise<void> {
+    if (button === "right") return this.rightClick(x, y);
     const b = { left: 0, middle: 1, right: 2 }[button];
     await this.request("POST", "/actions", {
       actions: [
@@ -103,6 +104,26 @@ export class Session {
       ],
     });
     await this.request("DELETE", "/actions");
+  }
+
+  /**
+   * A right click. WebKitGTK's own right button is followed by a left `mouseup` and a `click`, which
+   * the app answers as it does a left click (it opens the profile card): so the page is sent the
+   * events a right click makes, in order.
+   */
+  private async rightClick(x: number, y: number): Promise<void> {
+    await this.execute(
+      `const [x, y] = arguments;
+       const target = document.elementFromPoint(x, y);
+       const init = { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, button: 2, buttons: 2 };
+       target.dispatchEvent(new PointerEvent("pointerdown", init));
+       target.dispatchEvent(new MouseEvent("mousedown", init));
+       target.dispatchEvent(new MouseEvent("contextmenu", init));
+       const up = { ...init, buttons: 0 };
+       target.dispatchEvent(new PointerEvent("pointerup", up));
+       target.dispatchEvent(new MouseEvent("mouseup", up));`,
+      [Math.round(x), Math.round(y)],
+    );
   }
 
   /** Press a key (`Enter`, `Control+a`, `a`) in what has the focus. */
