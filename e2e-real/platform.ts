@@ -60,6 +60,14 @@ export function appProcesses(root: string): string[] {
 }
 
 /**
+ * The command lines of the browser processes (not the renderers and helpers: no `--type=`) of the
+ * instance whose root is `root` (Windows). Empty when there is none yet.
+ */
+export function browserProcesses(root: string): string[] {
+  return appProcesses(root).filter((line) => !line.includes("--type="));
+}
+
+/**
  * End a process this run started and what it started, as a crash would. `pid` is that process, still
  * running (a number that ended could belong to another process by now); on Linux what carries the
  * instance's `root` goes too. Nothing else.

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type Page } from "@playwright/test";
 import { BAD } from "../e2e/fixtures";
 import { expect } from "./expect";
-import { appProcesses, killTree, webviewDiagnostics } from "./platform";
+import { appProcesses, browserProcesses, killTree, webviewDiagnostics } from "./platform";
 import type { Proxy } from "./proxy";
 import type { User } from "./server";
 import type { Ui } from "./ui-types";
@@ -86,6 +86,12 @@ async function launchWindows(options: LaunchOptions, asked: LaunchOptions): Prom
   prepareRoot(root);
   const port = await freePort();
   const temp = path.join(root, "temp");
+  const browserArgs = [
+    `--remote-debugging-port=${port}`,
+    "--disable-backgrounding-occluded-windows",
+    "--disable-renderer-backgrounding",
+    "--disable-features=CalculateNativeWinOcclusion",
+  ].join(" ");
   const env: NodeJS.ProcessEnv = { ...process.env };
   // The test's own arguments replace any the machine sets for WebView2.
   for (const key of Object.keys(env)) if (key.toUpperCase().startsWith("WEBVIEW2_")) delete env[key];
@@ -94,13 +100,11 @@ async function launchWindows(options: LaunchOptions, asked: LaunchOptions): Prom
     HEARTH_E2E_INSTANCE: instance,
     TEMP: temp,
     TMP: temp,
-    // The window is off screen: it must still be drawn and run as a visible one.
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: [
-      `--remote-debugging-port=${port}`,
-      "--disable-backgrounding-occluded-windows",
-      "--disable-renderer-backgrounding",
-      "--disable-features=CalculateNativeWinOcclusion",
-    ].join(" "),
+    // The window is off screen: it must still be drawn and run as a visible one. Given twice: WebView2
+    // reads the variable itself, but not on every machine (a CI runner ignored it), so the app also
+    // sets them on its window from `HEARTH_E2E_BROWSER_ARGS` (e2e.rs).
+    HEARTH_E2E_BROWSER_ARGS: browserArgs,
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: browserArgs,
   });
   const output: string[] = [];
   const child: ChildProcess = spawn(EXE, [], { env, stdio: ["ignore", "pipe", "pipe"], windowsHide: false });
@@ -113,9 +117,25 @@ async function launchWindows(options: LaunchOptions, asked: LaunchOptions): Prom
   let browser: Browser | undefined;
   let page: Page | undefined;
   let lastError = "";
-  const deadline = Date.now() + ATTACH_TIMEOUT * 1000;
+  const started = Date.now();
+  const deadline = started + ATTACH_TIMEOUT * 1000;
+  let argsChecked = false;
   while (!page && Date.now() < deadline) {
     if (exited) throw new Error(`Hearth exited while starting (${child.exitCode}):\n${logs()}`);
+    // Fail fast: a web view that started without the debugging port will never answer on it.
+    if (!argsChecked && Date.now() - started > 15_000) {
+      const browsers = browserProcesses(root);
+      if (browsers.length > 0) {
+        argsChecked = true;
+        if (!browsers.some((line) => line.includes("--remote-debugging-port"))) {
+          const diagnostics = await webviewDiagnostics(root, port);
+          child.kill();
+          throw new Error(
+            `the web view of ${instance} runs without --remote-debugging-port, so it cannot be attached to:\n${browsers.join("\n")}\n${logs()}\n--- WebView2 ---\n${diagnostics}`,
+          );
+        }
+      }
+    }
     try {
       browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
       page = browser.contexts()[0]?.pages()[0];
