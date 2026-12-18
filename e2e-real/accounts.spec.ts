@@ -83,10 +83,6 @@ test("[4] a click on a pop-up of an account added to the app opens that account'
   aliceApp: alice,
   server,
 }) => {
-  // Nothing happens on the click: the app stays on Bob. The same click works once the person has
-  // switched account by hand (the test below), so what is missing is the app's own readiness
-  // after "Add account". Remove `fail` when the click works straight after adding the account.
-  test.fail(true, "a click on a pop-up does nothing straight after Add account");
   await backgroundClick(alice, server, false);
 });
 

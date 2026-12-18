@@ -37,8 +37,12 @@ export function whenNavigationReady(after = 0): Promise<void> {
   return new Promise((ready) => waiting.push({ after, ready }));
 }
 
-/** Forget it (when switching account). */
-export function resetNavigation() {
+/**
+ * Forget it (when switching account). With `owner`, only if it is still what `owner` configured:
+ * a Chat replaced without a pause (adding an account) resets after the new one has configured.
+ */
+export function resetNavigation(owner?: Navigation) {
+  if (owner && configured !== owner) return;
   configured = null;
 }
 

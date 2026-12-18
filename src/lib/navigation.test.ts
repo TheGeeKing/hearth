@@ -61,4 +61,18 @@ describe("navigation", () => {
     expect(first.newRoom).not.toHaveBeenCalled();
     expect(second.newRoom).toHaveBeenCalledOnce();
   });
+
+  it("keeps a newer configuration when an older owner resets late", () => {
+    // Adding an account mounts the new Chat before the old one's reset (a microtask) runs.
+    const old = actions();
+    const next = actions();
+    navigation.configureNavigation(old);
+    navigation.configureNavigation(next);
+    navigation.resetNavigation(old);
+    navigation.newRoom();
+    expect(next.newRoom).toHaveBeenCalledOnce();
+    navigation.resetNavigation(next);
+    navigation.newRoom();
+    expect(next.newRoom).toHaveBeenCalledOnce();
+  });
 });

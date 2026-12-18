@@ -39,7 +39,7 @@ import JoinRequests from "./JoinRequests";
 import LiveShareBar from "./LiveShareBar";
 import { resetLiveShares } from "./lib/liveShare";
 import { requestJump, resetJump } from "./lib/jump";
-import { configureNavigation, resetNavigation } from "./lib/navigation";
+import { configureNavigation, resetNavigation, type Navigation } from "./lib/navigation";
 import { listFilter, resetListFilter } from "./lib/listFilter";
 import ListFilter from "./ListFilter";
 import ChatExtras from "./ChatExtras";
@@ -389,7 +389,7 @@ export default function Chat(props: {
       closeMenuDialog();
       resetRoomMenu();
       resetJump();
-      resetNavigation();
+      resetNavigation(navigation);
       resetListFilter();
       closeRoomPreview();
       resetToasts();
@@ -434,14 +434,15 @@ export default function Chat(props: {
   }
 
   configureUserActions({ ownUserId: () => props.user.user_id, onOpenRoom: openRoom });
-  configureNavigation({
+  const navigation: Navigation = {
     openRoom,
     openSpace,
     openSettings: (page) => setSettingsOpen({ page }),
     startChat: () => setNewDialog("start-chat"),
     newRoom,
     explore: () => setNewDialog("explore"),
-  });
+  };
+  configureNavigation(navigation);
   configureRoomMenu({ rooms: () => rooms, onOpenRoom: openRoom, onGone: closeRoom, onOpenSpaceHome: openSpaceHome });
 
   const ownName = () => userName(props.user.user_id, ownProfile(props.user.user_id)?.name);
