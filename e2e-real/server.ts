@@ -1,10 +1,7 @@
-import { createHmac } from "node:crypto";
+import { randomBytes } from "node:crypto";
 
 /** The address of the throwaway homeserver (dev/e2e). Not the proxy's. */
 export const HOMESERVER = process.env.E2E_HOMESERVER ?? "http://127.0.0.1:18008";
-
-/** From dev/e2e/homeserver.yaml: for that server only. */
-const REGISTRATION_SECRET = "hearth-e2e-only-registration-secret";
 
 export type User = {
   /** `@alice-ab12cd:hearth.test` */
@@ -17,19 +14,22 @@ export type User = {
 
 let counter = 0;
 
-/** A new account on the homeserver, through the shared-secret registration of Synapse. */
+/** A new account on the homeserver, through its open registration (dev/e2e/homeserver.yaml: that server only). */
 export async function createUser(prefix: string): Promise<User> {
   const username = `${prefix}-${Date.now().toString(36)}${(counter++).toString(36)}`;
-  const password = `pw-${Math.random().toString(36).slice(2)}`;
-  const { nonce } = (await (await fetch(`${HOMESERVER}/_synapse/admin/v1/register`)).json()) as { nonce: string };
-  const mac = createHmac("sha1", REGISTRATION_SECRET)
-    .update(`${nonce}\0${username}\0${password}\0notadmin`)
-    .digest("hex");
-  const res = await fetch(`${HOMESERVER}/_synapse/admin/v1/register`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ nonce, username, password, admin: false, mac }),
-  });
+  const password = `pw-${randomBytes(16).toString("hex")}`;
+  const register = (auth: Json) =>
+    fetch(`${HOMESERVER}/_matrix/client/v3/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username, password, auth, inhibit_login: false }),
+    });
+  let res = await register({ type: "m.login.dummy" });
+  if (res.status === 401) {
+    // Synapse asked for a session first: answer the dummy stage inside it.
+    const { session } = (await res.json()) as { session?: string };
+    res = await register({ type: "m.login.dummy", session });
+  }
   if (!res.ok) throw new Error(`registering ${username}: ${res.status} ${await res.text()}`);
   const done = (await res.json()) as { user_id: string; access_token: string };
   return { userId: done.user_id, username, password, accessToken: done.access_token };

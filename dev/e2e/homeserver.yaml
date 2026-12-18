@@ -1,5 +1,5 @@
 # Synapse for the end-to-end tests: one server, no federation, no limits.
-# The secret below is for this throwaway server only.
+# Registration is open and unverified: for this throwaway server only.
 server_name: hearth.test
 pid_file: /data/homeserver.pid
 signing_key_path: /data/hearth.test.signing.key
@@ -25,8 +25,8 @@ database:
 trusted_key_servers: []
 federation_domain_whitelist: []
 
-enable_registration: false
-registration_shared_secret: "hearth-e2e-only-registration-secret"
+enable_registration: true
+enable_registration_without_verification: true
 
 experimental_features:
   msc3266_enabled: true
