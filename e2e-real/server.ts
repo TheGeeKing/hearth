@@ -123,13 +123,15 @@ export class Matrix {
 
   /**
    * The event this user's read receipt points at in the room, or null. Read from a sync of the
-   * user's own, so it is what the homeserver tells clients.
+   * user's own, so it is what the homeserver tells clients. Every call asks with a filter of its
+   * own: Synapse keeps the answer to a sync request for two minutes and gives it again to the same
+   * request, which would show the receipt as it was at the first call.
    */
   async readReceipt(roomId: string, userId = this.user.userId): Promise<string | null> {
     const filter = JSON.stringify({
       presence: { not_types: ["*"] },
       account_data: { not_types: ["*"] },
-      room: { rooms: [roomId], timeline: { limit: 0 }, state: { not_types: ["*"] }, account_data: { not_types: ["*"] } },
+      room: { rooms: [roomId], ephemeral: { limit: 100 + (counter++ % 1_000_000) }, timeline: { limit: 0 }, state: { not_types: ["*"] }, account_data: { not_types: ["*"] } },
     });
     const sync = await this.call<{
       rooms?: { join?: Record<string, { ephemeral?: { events: { type: string; content: Record<string, Record<string, Record<string, unknown>>> }[] } }> };

@@ -93,9 +93,8 @@ test("[4] a click on a pop-up of an account in the background opens that account
   await backgroundClick(alice, server, true);
 });
 
-// Opening the room from the click should read the message, for the homeserver too. In most runs
-// Alice's read receipt stayed on the event before it (Carol's join), also after Jump to present,
-// and in one it reached the message: unexplained, so not run until it is understood.
-test.fixme("[4] the click on a pop-up reads the message for the homeserver too", async ({ aliceApp: alice, server }) => {
+// Opening the room from the click reads the message for the homeserver too (the app sends the
+// receipt for the newest message; see `readReceipt` for why this used to look like it did not).
+test("[4] the click on a pop-up reads the message for the homeserver too", async ({ aliceApp: alice, server }) => {
   await backgroundClick(alice, server, true, true);
 });
