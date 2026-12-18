@@ -14,3 +14,6 @@ pub fn on_window_event(_window: &Window, _event: &WindowEvent) {}
 pub fn set_tray_unread(count: u64, pings: u64) {
     let _ = (count, pings);
 }
+
+/// The one window is always the one in front.
+pub fn show_main_window(_app: &AppHandle) {}
