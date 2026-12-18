@@ -7,5 +7,7 @@ export default defineConfig({
   root: fileURLToPath(new URL("..", import.meta.url)),
   plugins: [solid()],
   resolve: { conditions: ["browser", "development"] },
-  server: { port: Number(process.env.E2E_PORT ?? 1431), strictPort: true },
+  // The watcher must not walk the Rust build folders (many GB once the real-app tests have built
+  // there): the first page of a run waited over 20 seconds for it.
+  server: { watch: { ignored: ["**/src-tauri/**", "**/test-results/**"] }, port: Number(process.env.E2E_PORT ?? 1431), strictPort: true },
 });
