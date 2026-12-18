@@ -65,8 +65,48 @@ pub async fn start_service(
     service.start().await;
     keep_alive(&service);
     resume_unsent_messages(&client).await;
+    switch_send_queue_back_on(&client);
     Ok(service)
 }
+
+/// A send that fails for a reason that may pass (a lost reply, a server that is down) makes
+/// the SDK switch the room's send queue off, and nothing but us switches it on again: the
+/// sync service's offline mode only watches the sync, which can be fine meanwhile. Without
+/// this, the messages written after it stay "sending" for good, and when the failed message
+/// came back by sync there is no Retry to click. So: once the error is reported, wait until
+/// the server answers, then switch the queues on. The wait grows when it keeps failing, so a
+/// server that answers but refuses sends is not hit in a tight loop.
+fn switch_send_queue_back_on(client: &Client) {
+    let client = client.clone();
+    tauri::async_runtime::spawn(async move {
+        let mut errors = client.send_queue().subscribe_errors();
+        let mut wait = SEND_RETRY_FIRST;
+        let mut last = None::<tokio::time::Instant>;
+        loop {
+            match errors.recv().await {
+                Ok(error) if !error.is_recoverable => continue,
+                Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+            // A new error long after the last attempt starts over.
+            if last.is_none_or(|at| at.elapsed() > SEND_RETRY_LAST * 2) {
+                wait = SEND_RETRY_FIRST;
+            }
+            tokio::time::sleep(wait).await;
+            while client.fetch_server_versions(None).await.is_err() {
+                tokio::time::sleep(wait).await;
+            }
+            // What failed until now is dealt with; a failure after this is a new one.
+            errors = errors.resubscribe();
+            client.send_queue().set_enabled(true).await;
+            last = Some(tokio::time::Instant::now());
+            wait = (wait * 2).min(SEND_RETRY_LAST);
+        }
+    });
+}
+
+const SEND_RETRY_FIRST: Duration = Duration::from_secs(1);
+const SEND_RETRY_LAST: Duration = Duration::from_secs(60);
 
 /// Send the messages that were still waiting when the app last closed.
 ///
@@ -314,5 +354,71 @@ mod tests {
         client.send_queue().set_enabled(false).await;
         resume_unsent_messages(&client).await;
         assert!(!client.send_queue().is_enabled());
+    }
+
+    /// A send fails for a reason that may pass: the queue switches itself off. Once the server
+    /// answers again, the message goes out and so does a later one, with no Retry.
+    #[tokio::test]
+    async fn the_queue_comes_back_on_by_itself_after_a_recoverable_failure() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        server.mock_room_state_encryption().plain().mount().await;
+        server.mock_versions().ok().mount().await;
+        switch_send_queue_back_on(&client);
+        let room = server
+            .sync_joined_room(&client, room_id!("!a:hs.org"))
+            .await;
+
+        {
+            let _down = server
+                .mock_room_send()
+                .respond_with_code_and_json(
+                    500,
+                    serde_json::json!({ "errcode": "M_UNKNOWN", "error": "down" }),
+                )
+                .mount_as_scoped()
+                .await;
+            room.send_queue()
+                .send(RoomMessageEventContent::text_plain("first").into())
+                .await
+                .unwrap();
+            for _ in 0..200 {
+                if !room.send_queue().is_enabled() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            assert!(!room.send_queue().is_enabled(), "the queue should be off");
+        }
+
+        server
+            .mock_room_send()
+            .ok(event_id!("$sent:hs.org"))
+            .mount()
+            .await;
+        room.send_queue()
+            .send(RoomMessageEventContent::text_plain("later").into())
+            .await
+            .unwrap();
+        let ok = async {
+            loop {
+                let paths: std::collections::HashSet<String> = server
+                    .server()
+                    .received_requests()
+                    .await
+                    .unwrap()
+                    .iter()
+                    .filter(|r| r.method.as_str() == "PUT" && r.url.path().contains("/send/"))
+                    .map(|r| r.url.path().to_owned())
+                    .collect();
+                if paths.len() == 2 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(20), ok)
+            .await
+            .expect("the messages were not sent after the server was back");
     }
 }
