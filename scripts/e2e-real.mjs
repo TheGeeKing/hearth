@@ -37,7 +37,10 @@ try {
     const env = { ...process.env, CARGO_TARGET_DIR: resolve("src-tauri", "target", "e2e") };
     const build = run(
       "pnpm",
-      ["tauri", "build", "--debug", "--no-bundle", "--features", "e2e", "--config", "src-tauri/tauri.e2e.conf.json"],
+      [
+        "tauri", "build", "--debug", "--no-bundle", "--features", "e2e", "--config", "src-tauri/tauri.e2e.conf.json",
+        "--", "--config", resolve("src-tauri", "e2e-cargo.toml"),
+      ],
       { env },
     );
     if (build.status !== 0) throw new Error("the build failed");
