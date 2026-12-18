@@ -65,7 +65,9 @@ export class Proxy {
 
   set mode(next: Mode) {
     this.current = next;
-    if (next === "offline") this.cut();
+    // Also for lost replies: a sync still waiting at the homeserver would bring the message back
+    // as soon as it is sent, and the app would rightly show it as sent instead of failed.
+    if (next === "offline" || next === "lose-send-replies") this.cut();
   }
 
   /** Cut every connection that is open. */

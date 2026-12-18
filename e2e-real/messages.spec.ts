@@ -106,10 +106,6 @@ for (const encrypted of [false, true]) {
   });
 
   test(`[2] a message whose reply was lost goes once on Retry (${kind} room)`, async ({ aliceApp: alice }) => {
-    // The send queue gives up ("disabling send queue") but the window keeps the message as sending,
-    // with no Retry: the SDK logs "Timeline item not found, can't update send state". Remove `fail`
-    // when the app shows Not sent for it. Everything after that step is untested until then.
-    test.fail(true, "after a lost reply the window never shows Not sent: the SDK cannot find the timeline item");
     const { app, proxy } = alice;
     const { mine, wait } = await openedRoom(alice, "Lost replies", encrypted);
 
