@@ -8,6 +8,8 @@
 // screen and takes the keyboard for a few seconds, so hands off it meanwhile.
 //
 // E2E_SKIP_BUILD=1 reuses the last build.
+// To run beside another run: E2E_COMPOSE_PROJECT names the compose project of the homeserver, and
+// E2E_SYNAPSE_PORT the port it is published on (default 18008).
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 
@@ -25,7 +27,12 @@ if (args.includes("--os-input")) {
 const run = (command, args, options = {}) =>
   spawnSync(command, args, { stdio: "inherit", shell: true, ...options });
 
-const compose = ["compose", "-f", "dev/e2e/docker-compose.yml"];
+const project = process.env.E2E_COMPOSE_PROJECT ? ["-p", process.env.E2E_COMPOSE_PROJECT] : [];
+const compose = ["compose", ...project, "-f", "dev/e2e/docker-compose.yml"];
+// What the tests are told the homeserver is, when it is on another port than the default.
+const testEnv = process.env.E2E_SYNAPSE_PORT
+  ? { ...process.env, E2E_HOMESERVER: process.env.E2E_HOMESERVER ?? `http://127.0.0.1:${process.env.E2E_SYNAPSE_PORT}` }
+  : process.env;
 let started = false;
 let status = 1;
 
@@ -55,7 +62,8 @@ try {
     if (build.status !== 0) throw new Error("the build failed");
   }
 
-  status = run("pnpm", ["exec", "playwright", "test", "-c", "playwright.real.config.ts", ...args]).status ?? 1;
+  status =
+    run("pnpm", ["exec", "playwright", "test", "-c", "playwright.real.config.ts", ...args], { env: testEnv }).status ?? 1;
 } catch (e) {
   console.error(String(e instanceof Error ? e.message : e));
 } finally {
