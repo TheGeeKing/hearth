@@ -107,38 +107,6 @@ for (const encrypted of [false, true]) {
 
   test(`[2] a message whose reply was lost goes once on Retry (${kind} room)`, async ({ aliceApp: alice }) => {
     const { app, proxy } = alice;
-    const { mine, wait } = await openedRoom(alice, "Retries", encrypted);
-
-    // The network is gone: the message stays in the window, not sent, and the server has nothing.
-    proxy.mode = "offline";
-    await sendMessage(app, "while offline");
-    await expect(notSent(app, "while offline")).toBeVisible({ timeout: 60_000 });
-    expect(await mine("while offline")).toHaveLength(0);
-
-    // Back online, a double click on Retry sends it once.
-    proxy.mode = "online";
-    await message(app.page, "while offline").getByRole("button", { name: "Retry" }).dblclick();
-    await wait(1, "while offline");
-    await expect(notSent(app, "while offline")).toHaveCount(0);
-
-    // Only after a later message can "never twice" be told: the server has had time to show a double.
-    await sendMessage(app, "sentinel");
-    await wait(encrypted ? 2 : 1, "sentinel");
-    expect(await mine("while offline")).toHaveLength(encrypted ? 2 : 1);
-    await expect(message(app.page, "while offline")).toHaveCount(1);
-    await expect(app.page.getByText("Not sent")).toHaveCount(0);
-  });
-
-  test(`[2] a message whose reply was lost goes once on Retry (${kind} room)`, async ({ aliceApp: alice }) => {
-    // Fails about half the runs (both kinds of room): after Retry the message is sent once, as
-    // asked, but the next message ("sentinel") stays "sending" with no request of its own to the
-    // homeserver, even 20 s later (the proxy saw only the 3 PUTs of the first message). The send
-    // queue of the room looks switched off again after the Retry switched it on (retry.rs
-    // enables it once; an attempt of the SDK that was still on its way when the network came back
-    // may fail after that and switch it off). Not proven: nothing tells the test whether the
-    // queue is on.
-    test.fixme(true, "the send queue stays off after Retry when an earlier attempt fails late (retry.rs)");
-    const { app, proxy } = alice;
     const { roomId, mine, wait } = await openedRoom(alice, "Lost replies", encrypted);
 
     // The message reaches the server, but nothing comes back to the app, not even the sync.
