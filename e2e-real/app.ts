@@ -85,7 +85,13 @@ export async function launch(options: LaunchOptions): Promise<App> {
     HEARTH_E2E_INSTANCE: instance,
     TEMP: temp,
     TMP: temp,
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
+    // The window is off screen: it must still be drawn and run as a visible one.
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: [
+      `--remote-debugging-port=${port}`,
+      "--disable-backgrounding-occluded-windows",
+      "--disable-renderer-backgrounding",
+      "--disable-features=CalculateNativeWinOcclusion",
+    ].join(" "),
   });
   const output: string[] = [];
   const child: ChildProcess = spawn(EXE, [], { env, stdio: ["ignore", "pipe", "pipe"], windowsHide: false });
@@ -118,6 +124,11 @@ export async function launch(options: LaunchOptions): Promise<App> {
     if (BAD.test(m.text())) problems.push(`${m.type()}: ${m.text().split("\n")[0].slice(0, 200)}`);
   });
   await page.waitForLoadState("domcontentloaded");
+  // The window sits off screen and is not given the focus (tauri.e2e.conf.json), but the page
+  // behaves as the focused one of a person at the screen: `document.hasFocus()` is what the app
+  // reads receipts by.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
 
   const gone = async (timeout: number) => {
     const until = Date.now() + timeout;

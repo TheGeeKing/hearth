@@ -96,7 +96,10 @@ pub fn run() {
         .setup(|app| {
             tray::init(app.handle())?;
             #[cfg(feature = "e2e")]
-            tauri::Manager::manage(app, e2e::Shown::default());
+            {
+                tauri::Manager::manage(app, e2e::Shown::default());
+                e2e::keep_off_screen(app.handle());
+            }
             notifications::on_click(app.handle());
             media::clear_opened_files(app.handle());
             #[cfg(windows)]
@@ -109,6 +112,8 @@ pub fn run() {
             media::on_window_event(window, event);
             webview_memory::on_window_event(window, event);
             tray::on_window_event(window, event);
+            #[cfg(feature = "e2e")]
+            e2e::on_window_event(window, event);
         })
         // Serves Matrix media (decrypting it if needed) to <img> and friends.
         .register_asynchronous_uri_scheme_protocol("media", |ctx, request, responder| {
@@ -136,6 +141,8 @@ pub fn run() {
             e2e::e2e_click_popup,
             #[cfg(feature = "e2e")]
             e2e::e2e_quit,
+            #[cfg(feature = "e2e")]
+            e2e::e2e_window,
             auth::check_homeserver,
             auth::login_password,
             auth::login_oauth,

@@ -102,6 +102,31 @@ pub fn isolate(context: &mut tauri::Context) {
     keyring::set_default_credential_builder(Box::new(store));
 }
 
+/// Where the window of a test instance sits: far outside any screen, so nothing shows on the
+/// screen of the person running the tests. WebView2 has no headless mode, and a window that is
+/// hidden or minimized is throttled (timers, animation frames), so it is shown, out of sight.
+const OFF_SCREEN: i32 = -20_000;
+
+/// Move the window out of sight, then show it (`tauri.e2e.conf.json` creates it hidden).
+pub fn keep_off_screen(app: &AppHandle) {
+    if let Some(window) = tauri::Manager::get_webview_window(app, "main") {
+        let off = tauri::PhysicalPosition::new(OFF_SCREEN, OFF_SCREEN);
+        let _ = window.set_position(off);
+        let _ = window.show();
+        // Showing it can put it back on a screen (see `on_window_event`).
+        let _ = window.set_position(off);
+    }
+}
+
+/// Windows puts a window back on a screen when it is shown or finishes opening: send it back.
+pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
+    if let tauri::WindowEvent::Moved(at) = event
+        && at.x > OFF_SCREEN / 2
+    {
+        let _ = window.set_position(tauri::PhysicalPosition::new(OFF_SCREEN, OFF_SCREEN));
+    }
+}
+
 /// The pop-ups the app would have shown through the system, oldest first.
 #[derive(Default)]
 pub struct Shown(Mutex<Vec<Popup>>);
@@ -144,6 +169,14 @@ pub fn e2e_click_popup(app: AppHandle, shown: State<'_, Shown>, id: i32) -> Resu
 #[tauri::command]
 pub fn e2e_quit(app: AppHandle) {
     app.exit(0);
+}
+
+/// Where the window is on the desktop, and whether it is shown (see `keep_off_screen`).
+#[tauri::command]
+pub fn e2e_window(app: AppHandle) -> Option<(i32, i32, bool)> {
+    let window = tauri::Manager::get_webview_window(&app, "main")?;
+    let at = window.outer_position().ok()?;
+    Some((at.x, at.y, window.is_visible().ok()?))
 }
 
 /// Credential builder that keeps each secret in its own file.

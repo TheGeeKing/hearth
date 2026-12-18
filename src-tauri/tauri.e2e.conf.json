@@ -4,5 +4,17 @@
   },
   "bundle": {
     "resources": null
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Hearth",
+        "width": 800,
+        "height": 600,
+        "visible": false,
+        "focus": false,
+        "skipTaskbar": true
+      }
+    ]
   }
 }

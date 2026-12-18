@@ -14,6 +14,9 @@ test("[smoke] sign in through the proxy, quit, and come back signed in", async (
   try {
     // A fresh root shows the login form.
     await expect(app.page.getByPlaceholder("Homeserver, e.g. matrix.org")).toBeVisible();
+    // The window is off screen: nothing shows on the screen of the person running the tests.
+    const [x, y, visible] = await app.invoke<[number, number, boolean]>("e2e_window");
+    expect([x < -10_000, y < -10_000, visible]).toEqual([true, true, true]);
     await signIn(app, proxy, user);
     await expect.poll(() => proxy.syncs, { message: "sync traffic through the proxy" }).toBeGreaterThan(0);
     expect(await app.invoke("list_accounts")).toHaveLength(1);
