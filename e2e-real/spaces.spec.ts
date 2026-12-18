@@ -152,6 +152,13 @@ async function bobInASpace(alice: Person, bob: Person) {
   await bob.matrix.join(spaceId);
   for (const id of roomIds) await bob.matrix.join(id);
   await bob.matrix.join(outside);
+  // The app must know it is in all of them before it draws the space's home, which takes their
+  // state from the room list and is not drawn again for a change that came late.
+  for (const id of [spaceId, ...roomIds, outside]) {
+    await expect
+      .poll(() => bob.app.invoke<boolean>("room_reachable", { roomId: id }), { message: `the app knows Bob joined ${id}` })
+      .toBe(true);
+  }
   await openSpace(bob.app, spaceId);
   for (const name of ["Rota", "Seeds swap", "Tool shed"]) await expect(homeRow(bob.app.page, name).getByRole("button", { name: "Open" })).toBeVisible({ timeout: 30_000 });
   return { spaceId, roomIds, outside };
