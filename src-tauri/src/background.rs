@@ -65,7 +65,7 @@ pub async fn start_service(
     service.start().await;
     keep_alive(&service);
     resume_unsent_messages(&client).await;
-    switch_send_queue_back_on(&client);
+    drop(switch_send_queue_back_on(&client));
     Ok(service)
 }
 
@@ -76,10 +76,12 @@ pub async fn start_service(
 /// came back by sync there is no Retry to click. So: once the error is reported, wait until
 /// the server answers, then switch the queues on. The wait grows when it keeps failing, so a
 /// server that answers but refuses sends is not hit in a tight loop.
-fn switch_send_queue_back_on(client: &Client) {
-    let client = client.clone();
+fn switch_send_queue_back_on(client: &Client) -> JoinHandle<()> {
+    // Only a weak reference lives in the task: it must not keep a signed-out or removed
+    // account alive. The errors channel belongs to the client, so it closes with it.
+    let weak = client.downgrade();
+    let mut errors = client.send_queue().subscribe_errors();
     tauri::async_runtime::spawn(async move {
-        let mut errors = client.send_queue().subscribe_errors();
         let mut wait = SEND_RETRY_FIRST;
         let mut last = None::<tokio::time::Instant>;
         loop {
@@ -92,17 +94,22 @@ fn switch_send_queue_back_on(client: &Client) {
             if last.is_none_or(|at| at.elapsed() > SEND_RETRY_LAST * 2) {
                 wait = SEND_RETRY_FIRST;
             }
-            tokio::time::sleep(wait).await;
-            while client.fetch_server_versions(None).await.is_err() {
+            loop {
                 tokio::time::sleep(wait).await;
+                let Some(client) = weak.get() else { return };
+                if client.fetch_server_versions(None).await.is_ok() {
+                    // What failed until now is dealt with; a failure after this is a new one.
+                    errors = errors.resubscribe();
+                    client.send_queue().set_enabled(true).await;
+                    break;
+                }
+                // A server that stays down is asked less and less often.
+                wait = (wait * 2).min(SEND_RETRY_LAST);
             }
-            // What failed until now is dealt with; a failure after this is a new one.
-            errors = errors.resubscribe();
-            client.send_queue().set_enabled(true).await;
             last = Some(tokio::time::Instant::now());
             wait = (wait * 2).min(SEND_RETRY_LAST);
         }
-    });
+    })
 }
 
 const SEND_RETRY_FIRST: Duration = Duration::from_secs(1);
@@ -364,7 +371,7 @@ mod tests {
         let client = server.client_builder().build().await;
         server.mock_room_state_encryption().plain().mount().await;
         server.mock_versions().ok().mount().await;
-        switch_send_queue_back_on(&client);
+        let task = switch_send_queue_back_on(&client);
         let room = server
             .sync_joined_room(&client, room_id!("!a:hs.org"))
             .await;
@@ -420,5 +427,19 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(20), ok)
             .await
             .expect("the messages were not sent after the server was back");
+        task.abort();
+    }
+
+    /// The task does not keep an account alive: when the client goes, it ends.
+    #[tokio::test]
+    async fn the_task_ends_with_the_client() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let task = switch_send_queue_back_on(&client);
+        drop(client);
+        tokio::time::timeout(Duration::from_secs(5), task)
+            .await
+            .expect("the task outlived the client")
+            .unwrap();
     }
 }
