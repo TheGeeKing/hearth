@@ -2,6 +2,7 @@
 // backend in user_notes.json), display names learned from rooms, and which
 // profile card is open.
 import { createSignal, createStore, reconcile } from "solid-js";
+import { initials } from "./format";
 import { getUserNotes, listRoomMembers, setUserNote, type RoomSummary, type UserNote } from "./api";
 
 const [notes, setNotes] = createStore<Record<string, UserNote>>({});
@@ -51,9 +52,12 @@ const loadedRooms = new Set<string>();
 
 export const avatarOf = (userId: string): string | undefined => knownAvatars[userId];
 
+/** The made-up room of the settings preview: nothing is asked about it. */
+export const PREVIEW_ROOM = "!preview:hearth.invalid";
+
 /** Learn names and avatars of a room's members, once per room. */
 export function ensureRoomMembers(roomId: string) {
-  if (loadedRooms.has(roomId)) return;
+  if (roomId === PREVIEW_ROOM || loadedRooms.has(roomId)) return;
   loadedRooms.add(roomId);
   listRoomMembers(roomId).then(
     (r) => {
@@ -74,9 +78,9 @@ export function ensureRoomMembers(roomId: string) {
   );
 }
 
-export const hasKnownName =(userId: string) => userId in knownNames;
+export const hasKnownName = (userId: string) => userId in knownNames;
 
-export const aliasOf = (userId: string): string | undefined => notes[userId]?.alias;
+export const aliasOf = (userId: string): string | undefined => notes[userId]?.alias || undefined;
 
 export function localpart(userId: string) {
   return userId.replace(/^@/, "").split(":")[0];
@@ -84,12 +88,52 @@ export function localpart(userId: string) {
 
 /** Alias if set, else the given or known display name, else the localpart. */
 export function userName(userId: string, displayName?: string | null): string {
-  return aliasOf(userId) ?? displayName ?? knownNames[userId] ?? localpart(userId);
+  return (aliasOf(userId) ?? displayName) || knownNames[userId] || localpart(userId);
 }
 
+/** What naming a room takes: a room of the list, or a search result. */
+export type NamedRoom = Pick<RoomSummary, "name" | "dm_user"> & Partial<Pick<RoomSummary, "former_user">>;
+
+/** Who a room is a conversation with, or was before they left it. */
+const personIn = (room: NamedRoom) => room.dm_user ?? room.former_user ?? null;
+
 /** A room's name, with the alias of the other person for a one-to-one DM. */
-export function roomName(room: RoomSummary): string {
-  return (room.dm_user && aliasOf(room.dm_user)) || room.name;
+export function roomName(room: NamedRoom): string {
+  const person = personIn(room);
+  return (person && aliasOf(person)) || room.name;
+}
+
+/** The names the backend gives rooms that have none (see room_names.rs): no initials to take from them. */
+const NAMELESS = ["Empty room", "Unnamed room"];
+
+/** How a person or a room looks: the one rule behind every avatar. */
+export type Identity = {
+  /** The name on screen, private alias included. */
+  name: string;
+  /** What the colour is made from: the person for a DM, the room otherwise. */
+  colorKey: string;
+  /** Taken from `name`. */
+  initials: string;
+  /** The picture, for `mediaUrl`. */
+  src: string | null;
+};
+
+/** `src` left out means "whatever picture we know"; `null` means they have none. */
+export type Person = { userId: string; name?: string | null; src?: string | null };
+
+export function identityOf(who: Person | RoomSummary): Identity {
+  if ("userId" in who) {
+    const name = userName(who.userId, who.name);
+    const src = who.src === undefined ? (avatarOf(who.userId) ?? null) : who.src;
+    return { name, colorKey: who.userId, initials: initials(name), src };
+  }
+  const name = roomName(who);
+  return {
+    name,
+    colorKey: personIn(who) ?? who.room_id,
+    initials: NAMELESS.includes(name) ? "?" : initials(name),
+    src: who.avatar,
+  };
 }
 
 export type ProfileTarget = { userId: string; roomId: string | null; anchor: DOMRect };

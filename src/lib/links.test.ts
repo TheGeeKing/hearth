@@ -42,6 +42,12 @@ describe("splitLinks", () => {
     expect(urls("something.notatld and bob@example.com")).toEqual([]);
   });
 
+  it("finds matrix: links, not the word", () => {
+    expect(urls("join matrix:r/garden:hs.org?via=hs.org.")).toEqual(["matrix:r/garden:hs.org?via=hs.org"]);
+    expect(hrefOf("matrix:r/garden:hs.org")).toBe("matrix:r/garden:hs.org");
+    expect(urls("the matrix: a film, matrix:foo/bar")).toEqual([]);
+  });
+
   it("ignores a bare scheme", () => {
     expect(urls("https://")).toEqual([]);
   });

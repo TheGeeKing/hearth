@@ -1,14 +1,15 @@
 import { flush } from "solid-js";
 import { beforeEach, describe, expect, it } from "vitest";
 import { backend } from "../test/backend";
+import { member } from "../test/fixtures";
 import type { RoomMember } from "./api";
 import * as mentions from "./mentions";
 import * as people from "./people";
 
 const members: RoomMember[] = [
-  { user_id: "@alice:hs.org", display_name: "Alice Liddell", avatar: null },
-  { user_id: "@bob:hs.org", display_name: null, avatar: null },
-  { user_id: "@carol:hs.org", display_name: "Carol", avatar: "mxc://x" },
+  member("@alice:hs.org", "Alice Liddell", null),
+  member("@bob:hs.org", null, null),
+  member("@carol:hs.org", "Carol", "mxc://x"),
 ];
 
 // `people` holds module state (the private aliases): start each test clean.
@@ -47,9 +48,9 @@ describe("matchMembers", () => {
   it("ranks prefix over word-start over substring, then alphabetically", async () => {
     const { mentions } = await load();
     const people: RoomMember[] = [
-      { user_id: "@x1:hs.org", display_name: "Marcus", avatar: null }, // substring "ar"
-      { user_id: "@x2:hs.org", display_name: "Arnold", avatar: null }, // prefix
-      { user_id: "@x3:hs.org", display_name: "Big Arthur", avatar: null }, // word start
+      member("@x1:hs.org", "Marcus", null), // substring "ar"
+      member("@x2:hs.org", "Arnold", null), // prefix
+      member("@x3:hs.org", "Big Arthur", null), // word start
     ];
     expect(mentions.matchMembers(people, "ar", false).map((c) => c.label)).toEqual(["Arnold", "Big Arthur", "Marcus"]);
   });
@@ -79,7 +80,7 @@ describe("matchMembers", () => {
 
   it("caps the list", async () => {
     const { mentions } = await load();
-    const many = Array.from({ length: 20 }, (_, i) => ({ user_id: `@u${i}:hs.org`, display_name: null, avatar: null }));
+    const many = Array.from({ length: 20 }, (_, i) => member(`@u${i}:hs.org`));
     expect(mentions.matchMembers(many, "", false)).toHaveLength(8);
     expect(mentions.matchMembers(many, "", false, 3)).toHaveLength(3);
   });

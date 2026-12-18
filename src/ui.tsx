@@ -81,6 +81,42 @@ export function clickOutside(close: () => void) {
   };
 }
 
+const TABBABLE =
+  'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]';
+
+/** What Tab can reach in a window: visible, enabled, and not taken out of the order. */
+function tabbable(root: HTMLElement): HTMLElement[] {
+  return [...root.querySelectorAll<HTMLElement>(TABBABLE)].filter(
+    (el) =>
+      el.tabIndex >= 0 &&
+      !(el as HTMLButtonElement).disabled &&
+      !(el instanceof HTMLInputElement && el.type === "hidden") &&
+      el.getClientRects().length > 0,
+  );
+}
+
+/** Tab goes round inside the window: from its last control to its first, and back. */
+export function keepTabInside(e: KeyboardEvent, window: HTMLElement) {
+  if (e.key !== "Tab" || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
+  const all = tabbable(window);
+  const first = all[0];
+  const last = all[all.length - 1];
+  if (!first || !last) {
+    e.preventDefault();
+    window.focus();
+    return;
+  }
+  const at = document.activeElement;
+  const [from, to] = e.shiftKey ? [first, last] : [last, first];
+  if (at === from || at === window || !window.contains(at)) {
+    // The window itself comes before its first control.
+    if (e.shiftKey || at !== window) {
+      e.preventDefault();
+      to.focus();
+    }
+  }
+}
+
 /** A window over the page. It takes the keyboard, and gives its content the place to put it. */
 export function Dialog(props: { label: string; class?: string; onClose?: () => void; children: JSX.Element }) {
   let dialog!: HTMLDivElement;
@@ -101,7 +137,13 @@ export function Dialog(props: { label: string; class?: string; onClose?: () => v
   });
   return (
     <div class="modal-backdrop" onPointerDown={outside.onPointerDown} onClick={outside.onClick}>
-      <div class={["modal", props.class]} role="dialog" aria-modal="true" aria-label={props.label} tabindex={-1} ref={dialog}>
+      <div class={["modal", props.class]} role="dialog"
+        aria-modal="true"
+        aria-label={props.label}
+        tabindex={-1}
+        ref={dialog}
+        onKeyDown={(e) => keepTabInside(e, dialog)}
+      >
         {props.children}
       </div>
     </div>

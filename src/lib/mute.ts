@@ -1,6 +1,6 @@
 // Muting rooms and spaces. The backend keeps the mutes and checks them before
 // showing a desktop notification; this mirrors them for the interface.
-import { createSignal } from "solid-js";
+import { createSignal, untrack } from "solid-js";
 import { getMutedRooms, getMutedUsers, setRoomMute, setUserMuted, type RoomSummary } from "./api";
 
 /** "Until unmuted": a time so far away it never comes, within JS's safe integer range. */
@@ -42,9 +42,17 @@ export function loadMutedUsers() {
 
 export const isUserMuted = (userId: string) => mutedUsers().includes(userId);
 
-export function muteUser(userId: string, muted: boolean) {
-  setMutedUsers((all) => (muted ? [...all, userId] : all.filter((u) => u !== userId)));
-  setUserMuted(userId, muted).then(setMutedUsers, (e) => console.warn("could not mute user", e));
+/** Shown at once; put back, and rejected, when the backend refuses. */
+export async function muteUser(userId: string, muted: boolean) {
+  const put = (on: boolean) =>
+    setMutedUsers((all) => [...all.filter((u) => u !== userId), ...(on ? [userId] : [])]);
+  put(muted);
+  try {
+    setMutedUsers(await setUserMuted(userId, muted));
+  } catch (e) {
+    put(!muted);
+    throw e;
+  }
 }
 
 /** Forget the loaded mutes (when switching account, until the next load). */
@@ -53,20 +61,25 @@ export function resetMutes() {
   setMutedUsers([]);
 }
 
-/** Mute for `ms` milliseconds, for good with null. */
-export function muteRoom(roomId: string, ms: number | null) {
-  const until = ms === null ? MUTE_FOREVER : Date.now() + ms;
-  setMutes((all) => ({ ...all, [roomId]: until }));
-  setRoomMute(roomId, until).then(setMutes, (e) => console.warn("could not mute", e));
+/** Shown at once; put back, and rejected, when the backend refuses. */
+async function changeMute(roomId: string, until: number | null) {
+  const before = untrack(mutes)[roomId] ?? null;
+  const put = (end: number | null) =>
+    setMutes(({ [roomId]: _old, ...rest }) => (end === null ? rest : { ...rest, [roomId]: end }));
+  put(until);
+  try {
+    setMutes(await setRoomMute(roomId, until));
+  } catch (e) {
+    put(before);
+    throw e;
+  }
 }
 
-export function unmuteRoom(roomId: string) {
-  setMutes((all) => {
-    const { [roomId]: _gone, ...rest } = all;
-    return rest;
-  });
-  setRoomMute(roomId, null).then(setMutes, (e) => console.warn("could not unmute", e));
-}
+/** Mute for `ms` milliseconds, for good with null. */
+export const muteRoom = (roomId: string, ms: number | null) =>
+  changeMute(roomId, ms === null ? MUTE_FOREVER : Date.now() + ms);
+
+export const unmuteRoom = (roomId: string) => changeMute(roomId, null);
 
 /** Is this room or space itself muted right now? */
 export const isMutedNow = (roomId: string) => (mutes()[roomId] ?? 0) > now();

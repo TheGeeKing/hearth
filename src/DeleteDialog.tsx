@@ -20,7 +20,9 @@ export default function DeleteDialog(props: {
   return (
     <Modal title="Delete message?" onClose={props.onClose}>
       <p class="muted">
-        {props.event.is_own
+        {props.event.send_state === "failed"
+          ? "It was never sent: nobody else has seen it."
+          : props.event.is_own
           ? "It will be removed for everyone in the room."
           : `This message from ${displayName(props.event)} will be removed for everyone in the room.`}
       </p>

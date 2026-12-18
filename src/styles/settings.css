@@ -1,0 +1,26 @@
+.settings-screen { outline: none; }
+
+/* Search, above the list of pages */
+.settings-search { margin: 0 0 12px; }
+.settings-search input { width: 100%; padding: 6px 10px; }
+.settings-nav-item.settings-result { display: flex; flex-direction: column; min-height: 0; color: var(--text); }
+.settings-no-result { padding: 0 10px; }
+.setting-found { border-radius: 6px; animation: setting-found 2s ease-out; }
+@keyframes setting-found {
+  0%, 50% { box-shadow: 0 0 0 2px var(--accent); }
+  100% { box-shadow: 0 0 0 2px transparent; }
+}
+
+/* My account */
+.account-card-text { min-width: 0; overflow-wrap: anywhere; }
+.account-card-text .settings-row { margin: 10px 0 0; }
+.picture-preview { flex-shrink: 0; width: 72px; height: 72px; border-radius: 50%; object-fit: cover; }
+.account-name { display: flex; align-items: flex-end; gap: 0.5rem; }
+.account-name .profile-field { flex: 1; min-width: 0; }
+.account-name button { flex-shrink: 0; height: 38px; }
+.password-form { max-width: 440px; }
+
+/* Sample messages above the settings that change how messages look. */
+.chat-preview { margin: 0 0 1rem; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); overflow: hidden; }
+.chat-preview figcaption { padding: 6px 12px 0; }
+.chat-preview .chat-preview-messages { padding: 0 0 12px; }

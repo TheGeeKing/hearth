@@ -27,6 +27,26 @@ export const ArrowDownIcon = (p: P) => (
     <path d="M12 5v14M6 13l6 6 6-6" />
   </Icon>
 );
+export const ChevronRightIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="m9 18 6-6-6-6" />
+  </Icon>
+);
+export const CheckIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="M20 6 9 17l-5-5" />
+  </Icon>
+);
+export const StarIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8-6.2-3.2L5.8 21 7 14.2 2 9.3l6.9-1z" />
+  </Icon>
+);
+export const BellIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a2 2 0 0 0 3.4 0" />
+  </Icon>
+);
 export const SearchIcon = (p: P) => (
   <Icon size={p.size}>
     <circle cx="11" cy="11" r="7" />
@@ -77,6 +97,37 @@ export const CompassIcon = (p: P) => (
     <path d="m16.2 7.8-2.1 6.3-6.3 2.1 2.1-6.3z" />
   </Icon>
 );
+// --- Room menu ---
+/** A conversation with something new in it. */
+export const UnreadIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="M12.5 4H6a2 2 0 0 0-2 2v15l4-4h10a2 2 0 0 0 2-2v-3.5" />
+    <circle cx="19" cy="5" r="3" fill="currentColor" stroke="none" />
+  </Icon>
+);
+export const LayersIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="m12 3 9 5-9 5-9-5 9-5zM3 12.5l9 5 9-5M3 17l9 5 9-5" />
+  </Icon>
+);
+export const HomeIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="M3 11.5 12 4l9 7.5M5.5 10v10h13V10" />
+  </Icon>
+);
+export const UserIcon = (p: P) => (
+  <Icon size={p.size}>
+    <circle cx="12" cy="8" r="4" />
+    <path d="M4 21a8 8 0 0 1 16 0" />
+  </Icon>
+);
+export const ClockIcon = (p: P) => (
+  <Icon size={p.size}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7v5l3 2" />
+  </Icon>
+);
+
 export const StickerIcon = (p: P) => (
   <Icon size={p.size}>
     <path d="M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h9.5L21 14.5V5a2 2 0 0 0-2-2z" />
@@ -197,6 +248,12 @@ export const ShieldAlertIcon = (p: P) => (
     <path d="M12 8v5M12 16v.01" />
   </Icon>
 );
+export const LockIcon = (p: P) => (
+  <Icon size={p.size}>
+    <rect x="5" y="11" width="14" height="10" rx="2" />
+    <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+  </Icon>
+);
 export const ShieldIcon = (p: P) => (
   <Icon size={p.size}>
     <path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6z" />
@@ -225,6 +282,28 @@ export const CodeIcon = (p: P) => (
     <path d="m16 18 6-6-6-6M8 6l-6 6 6 6" />
   </Icon>
 );
+// --- Messages ---
+export const MoreIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.5" />
+  </Icon>
+);
+export const RetryIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8M21 3v5h-5" />
+  </Icon>
+);
+export const DownloadIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="M12 3v12m0 0 5-5m-5 5-5-5M4 20h16" />
+  </Icon>
+);
+export const OpenOutsideIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />
+  </Icon>
+);
+
 export const CloseIcon = (p: P) => (
   <Icon size={p.size}>
     <path d="M18 6 6 18M6 6l12 12" />

@@ -1,16 +1,58 @@
-// The addresses (#name:server) of a room, inside the room settings dialog.
-// Changes apply at once; they don't wait for the dialog's Save button.
-import { createSignal, For, Show } from "solid-js";
+// The addresses (#name:server) of a room, inside the room settings.
+// Changes apply at once.
+import { createSignal, Errored, For, Loading, Show } from "solid-js";
 import {
   addRoomAlias,
   removeRoomAlias,
   roomAliases,
   setMainAlias,
+  type JoinAccess,
   type RoomAliases,
 } from "./lib/api";
 import { Async, useAction } from "./ui";
 
-export default function RoomAliasesSection(props: { roomId: string }) {
+const APPLIES = "Changes here apply immediately.";
+
+/**
+ * What an address lets people do, which depends on who may join: it only gets
+ * them in where the room's access lets anyone, or members of a space, in.
+ */
+export function addressHint(rule: JoinAccess["rule"] | undefined, noun: string): string {
+  switch (rule) {
+    case "public":
+      return `People can join this ${noun} with an address. ${APPLIES}`;
+    case "restricted":
+      return `Members of the chosen spaces can join with an address. Everyone else also needs an invitation. ${APPLIES}`;
+    case "knock":
+      return `An address alone does not let people join: they also need an invitation, or can ask to join. ${APPLIES}`;
+    case "knock_restricted":
+      return `Members of the chosen spaces can join with an address. Everyone else also needs an invitation, or can ask to join. ${APPLIES}`;
+    case "invite":
+      return `An address alone does not let people join: they also need an invitation. ${APPLIES}`;
+    default:
+      // Not known (yet), or a rule that is not ours to describe: no claim about joining.
+      return APPLIES;
+  }
+}
+
+/** The line under the addresses. Without the join rule, it only says what it knows. */
+function AddressHint(props: { rule?: () => JoinAccess["rule"]; noun: string }) {
+  const plain = () => <span class="muted small">{addressHint(undefined, props.noun)}</span>;
+  return (
+    <Errored fallback={plain}>
+      <Loading fallback={plain()}>
+        <span class="muted small">{addressHint(props.rule?.(), props.noun)}</span>
+      </Loading>
+    </Errored>
+  );
+}
+
+export default function RoomAliasesSection(props: {
+  roomId: string;
+  noun?: string;
+  /** Who may join the room: what an address is worth depends on it. Read where it may still be loading. */
+  rule?: () => JoinAccess["rule"];
+}) {
   const [data, setData] = createSignal(() => roomAliases(props.roomId));
   const [name, setName] = createSignal("");
   const { busy, error, run } = useAction();
@@ -30,7 +72,7 @@ export default function RoomAliasesSection(props: { roomId: string }) {
           <>
             <Show
               when={d().local.length + d().other.length > 0}
-              fallback={<span class="muted small">This room has no address yet.</span>}
+              fallback={<span class="muted small">This {props.noun ?? "room"} has no address yet.</span>}
             >
               <ul class="alias-list">
                 <For each={[...d().local, ...d().other]}>
@@ -85,9 +127,7 @@ export default function RoomAliasesSection(props: { roomId: string }) {
                 Add
               </button>
             </form>
-            <span class="muted small">
-              People can join with an address. Changes here apply immediately.
-            </span>
+            <AddressHint rule={props.rule} noun={props.noun ?? "room"} />
           </>
         )}
       </Show>

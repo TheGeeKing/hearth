@@ -1,0 +1,105 @@
+/* The quick switcher, the list of shortcuts, the list filter, the header and the start of a room. */
+
+/* A window near the top, as the field is what it is about. */
+.modal-backdrop:has(> .switcher) { place-items: start center; padding-top: 12vh; }
+.modal.switcher { width: min(560px, 100%); padding: 12px; }
+.switcher input { width: 100%; }
+.switcher-results { max-height: min(420px, 55vh); overflow-y: auto; margin: 8px -4px 0; }
+.switcher-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.switcher-row:hover { background: var(--hover); }
+.switcher-row.active { background: var(--selected); }
+.switcher-row.action { color: var(--text-strong); }
+.switcher-row.action:first-of-type { margin-top: 0; }
+.switcher-icon { display: grid; place-items: center; width: 32px; height: 32px; flex-shrink: 0; color: var(--text-muted); }
+.switcher-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.switcher-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.switcher-text strong { font-weight: 500; color: var(--text-strong); }
+
+.shortcut-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.shortcut-list li { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 6px 0; }
+.shortcut-list kbd {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--rail);
+  font: inherit;
+  font-size: 0.9333rem;
+  color: var(--text-strong);
+}
+
+/* The row of chips above the room list. */
+.list-filter { padding: 8px 8px 0; display: flex; flex-direction: column; gap: 6px; }
+/* The row has its own space above; the list needs only a little more below it. */
+.list-filter ~ .room-list { padding-top: 4px; }
+.list-filter-row { display: flex; align-items: center; gap: 4px; }
+/* The chips scroll sideways rather than wrap: wrapping left the search button
+   alone on an empty row. */
+.list-chips { flex: 1; min-width: 0; display: flex; flex-wrap: nowrap; align-items: center; gap: 3px; overflow-x: auto; scrollbar-width: none;
+  /* Room for the focus ring, which a scrolling box would cut. */
+  padding: 2px; margin: -2px; }
+.list-chips::-webkit-scrollbar { display: none; }
+.list-chip {
+  flex: none;
+  white-space: nowrap;
+  min-height: 0;
+  padding: 3px 4px;
+  border-radius: 12px;
+  background: var(--rail);
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+.list-chip:hover { color: var(--text-strong); }
+.list-chip.active { background: var(--accent-soft); color: var(--text-strong); }
+.list-filter-row .list-search-button { flex: none; width: 24px; height: 24px; min-height: 0; padding: 0; border-radius: 12px; }
+.list-search { display: flex; align-items: center; gap: 4px; }
+.list-search input { flex: 1; min-width: 0; }
+.list-empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0; }
+.list-empty .link-button { background: none; color: var(--accent); padding: 0; min-height: 0; text-decoration: underline; }
+
+/* The header of a room: its name, a lock, who is in it and its topic, on one line. */
+.timeline-header .header-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.timeline-header .header-title h2 { flex: 0 1 auto; min-width: 0; }
+/* The name of a conversation is a button: cut it like the name of a room. */
+.timeline-header h2 > .user-link { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Where the name, lock and count take the room, a sliver of the topic is only noise. */
+.timeline-header .header-title { container: header-title / inline-size; }
+@container header-title (max-width: 330px) { .header-topic { display: none; } }
+.header-lock { display: grid; place-items: center; flex-shrink: 0; color: var(--text-muted); }
+.header-members, .header-presence {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  min-height: 0;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: none;
+}
+.header-members:hover { background: var(--hover); color: var(--text-strong); }
+.header-members.active { background: var(--accent-soft); color: var(--text-strong); }
+.header-topic {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: none;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.header-topic:hover { background: var(--hover); color: var(--text-strong); }
+.topic-full { margin: 0 0 12px; max-height: 50vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* The start of a room. */
+.timeline-start-topic { margin-top: 8px; max-width: 60ch; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+.timeline-start-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.timeline-start-actions button { display: inline-flex; align-items: center; gap: 6px; }

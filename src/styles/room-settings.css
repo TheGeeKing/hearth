@@ -1,0 +1,59 @@
+.room-settings-picture { display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem; }
+.room-settings-picture-actions { display: flex; gap: 0.5rem; }
+
+.settings-screen:focus { outline: none; }
+.room-settings-head { display: flex; align-items: center; gap: 10px; margin: 0 10px 16px; }
+.room-settings-head strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-strong); }
+
+.room-settings-section { margin-top: 28px; }
+.room-settings-section > h3 { margin: 0 0 4px; font-size: 1.05em; color: var(--text-strong); }
+.room-settings-section > p { margin: 0 0 8px; }
+.room-settings-page > .profile-field { margin-top: 20px; }
+.room-settings-page .row { justify-content: flex-start; flex-wrap: wrap; }
+
+/* One of several, each with what it means. */
+.choices { display: flex; flex-direction: column; gap: 6px; }
+.choice { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 10px 14px; border-radius: 8px; background: var(--sidebar); text-align: left; }
+.choice:hover:not([aria-disabled="true"]) { background: var(--hover); }
+.choice[aria-disabled="true"] { cursor: not-allowed; }
+.choice[aria-disabled="true"]:not([aria-checked="true"]) { opacity: 0.55; }
+.choice > .radio {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  box-sizing: border-box;
+  border: 2px solid var(--text-muted);
+  border-radius: 50%;
+}
+.choice > .radio.checked { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 40%, transparent 45%); }
+.choice-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.choice-text .muted { font-weight: 400; }
+
+.space-choices { margin: 8px 0 0; padding: 14px; border: 1px solid var(--border); border-radius: 8px; }
+.space-choices legend { padding: 0 6px; font-weight: 600; }
+.space-choices label { display: flex; align-items: center; gap: 10px; padding: 5px 0; overflow-wrap: anywhere; }
+.space-choices .ask { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--border); }
+.space-choices p { margin: 6px 0; }
+
+.ranked { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+.ranked-name { display: flex; flex: 1; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.ranked select { font: inherit; padding: 0.35em 0.5em; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); }
+
+.room-id { display: flex; align-items: center; gap: 12px; }
+.room-id code { user-select: text; word-break: break-all; }
+
+/* Stays in sight while there is something to save. */
+.unsaved {
+  position: sticky;
+  bottom: 16px;
+  z-index: 1;
+  margin-top: 24px;
+  padding: 10px 10px 10px 16px;
+  border-radius: 8px;
+  background: var(--floating);
+  box-shadow: 0 0 0 1px var(--border), var(--shadow);
+}
+.unsaved-row { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.unsaved-row > span { flex: 1; }
+.unsaved .error { margin: 0 0 8px; }

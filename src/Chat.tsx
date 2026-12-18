@@ -1,14 +1,17 @@
-import { createEffect, createMemo, createSignal, createStore, For, onCleanup, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createStore, For, onCleanup, Show, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { listen } from "@tauri-apps/api/event";
-import RoomList, { RoomAvatar, isSpaceView, roomsInSpaces, spaceRoomIds, type View } from "./RoomList";
+import { RoomAvatar, UserAvatar } from "./Avatar";
+import RoomList, { isSpaceView, listSections, type View } from "./RoomList";
+import { roomsInSpaces, spaceRoomIds, topLevelSpaces } from "./lib/spaces";
 import { prefs, setPref, type RoomSort } from "./lib/prefs";
 import { isMutedNow, loadMutedUsers, loadMutes, mutedRoomIds, resetMutes } from "./lib/mute";
 import { clearMentionRequest } from "./lib/mentions";
 import { onSettledAsync } from "./lib/lifecycle";
 import { clearPreviewCache } from "./LinkPreview";
-import RoomMenu, { roomMenuHandler } from "./RoomMenu";
-import ContextMenu, { openContextMenuAt, type MenuItem } from "./ContextMenu";
+import { configureRoomMenu, openRoomMenu, resetRoomMenu } from "./RoomMenu";
+import MenuDialogs, { closeMenuDialog } from "./rooms/MenuDialogs";
+import ContextMenu, { closeContextMenu, openContextMenu, openContextMenuAt, type MenuItem } from "./ContextMenu";
 import ForwardDialog, { closeForward } from "./Forward";
 import ViewSourceDialog, { closeSource } from "./ViewSource";
 import { resetPresence } from "./lib/presence";
@@ -18,23 +21,36 @@ import {
   CompassIcon,
   GearIcon,
   HashIcon,
+  LayersIcon,
   LogOutIcon,
+  VideoIcon,
+  MessageIcon,
   PlusIcon,
   SortIcon,
   StickerIcon,
 } from "./icons";
-import { avatarColor, initials } from "./lib/format";
 import SettingsDialog from "./Settings";
-import RoomSettingsDialog from "./RoomSettingsDialog";
+import RoomDialogs from "./RoomDialogs";
+import Toasts from "./Toasts";
+import { resetToasts } from "./lib/toast";
 import { ReplacedBanner } from "./RoomUpgrade";
 import CallFrame from "./CallFrame";
 import JoinRequests from "./JoinRequests";
 import LiveShareBar from "./LiveShareBar";
 import { resetLiveShares } from "./lib/liveShare";
-import { requestJump } from "./lib/jump";
+import { requestJump, resetJump } from "./lib/jump";
+import { configureNavigation, resetNavigation, type Navigation } from "./lib/navigation";
+import { listFilter, resetListFilter } from "./lib/listFilter";
+import ListFilter from "./ListFilter";
+import ChatExtras from "./ChatExtras";
+import type { PageId } from "./settings/pages";
+import { closeRoomPreview } from "./lib/roomLinks";
+import RoomPreview from "./RoomPreview";
+import { closeDialog, openDialog } from "./lib/dialogs";
 import ProfileCard from "./ProfileCard";
 import { accountUnread, unreadElsewhere } from "./lib/accounts";
-import { loadUserNotes, openProfile, profileTarget, resetPeople, roomName } from "./lib/people";
+import { loadUserNotes, openProfile, profileTarget, resetPeople, roomName, userName } from "./lib/people";
+import { loadOwnProfile, ownProfile } from "./lib/ownProfile";
 import PackStore from "./PackStore";
 import Timeline from "./Timeline";
 import {
@@ -53,22 +69,22 @@ import {
   type AccountInfo,
   type UserInfo,
   type Verification,
-  getUserProfile,
   listAccounts,
-  mediaUrl,
   setTrayUnread,
 } from "./lib/api";
 import { applyDiffs, type ListDiff } from "./lib/listDiff";
-import {
-  ExploreDialog,
-  InviteUserDialog,
-  InviteView,
-  KnockedView,
-  LeaveRoomDialog,
-  NewRoomDialog,
-  StartChatDialog,
-  type RoomDialog,
-} from "./Rooms";
+import { loadLastRooms, saveLastRooms } from "./lib/lastRooms";
+import { ExploreDialog } from "./rooms/Explore";
+import { InviteView, KnockedView } from "./rooms/InviteView";
+import SpaceHome from "./SpaceHome";
+import { StartChatDialog } from "./rooms/StartChat";
+
+const SORTS: { label: string; value: RoomSort }[] = [
+  { label: "Latest activity", value: "recent" },
+  { label: "Unread first", value: "unread" },
+  { label: "A–Z", value: "az" },
+  { label: "Custom (drag to reorder)", value: "custom" },
+];
 
 export default function Chat(props: {
   user: UserInfo;
@@ -82,20 +98,24 @@ export default function Chat(props: {
   const [encryption, setEncryption] = createSignal<EncryptionStatus | null>(null);
   const [verification, setVerification] = createSignal<Verification | null>(null);
   const [dialog, setDialog] = createSignal<Dialog>(null);
-  const [roomDialog, setRoomDialog] = createSignal<RoomDialog>(null);
-  const [roomAction, setRoomAction] = createSignal<"invite" | "leave" | "settings" | null>(null);
-  const [spaceSettingsId, setSpaceSettingsId] = createSignal<string | null>(null);
-  const spaceSettingsRoom = () => rooms.find((r) => r.room_id === spaceSettingsId());
+  const [newDialog, setNewDialog] = createSignal<"start-chat" | "explore" | null>(null);
   const [view, setView] = createSignal<View>("home");
-  const [settingsOpen, setSettingsOpen] = createSignal(false);
+  /** The app settings are open, on this page (`undefined` is the first one). */
+  const [settingsOpen, setSettingsOpen] = createSignal<{ page?: PageId } | null>(null);
   const [storeOpen, setStoreOpen] = createSignal(false);
 
   const selectedRoom = () => rooms.find((r) => r.room_id === selectedId());
-  /** Joined spaces that aren't a sub-space of another joined space. */
+  /** The name of every room the list has had, so that one taken from it can still be named. */
+  const seenRooms = new Map<string, string>();
+  createEffect(
+    () => rooms.map((r) => [r.room_id, roomName(r)] as const),
+    (named) => {
+      for (const [id, name] of named) seenRooms.set(id, name);
+    },
+  );
+  /** Joined spaces that no other joined space lists (one of a loop, if there is no other way in). */
   const topSpaces = createMemo(() => {
-    const spaces = rooms.filter((r) => r.is_space && !r.is_invite);
-    const nested = new Set(spaces.flatMap((s) => s.children));
-    const top = spaces.filter((s) => !nested.has(s.room_id));
+    const top = topLevelSpaces(rooms);
     if (prefs().spaceSort === "recent") {
       const latest = (s: RoomSummary) => {
         const ids = spaceRoomIds(rooms, s.room_id);
@@ -170,32 +190,88 @@ export default function Chat(props: {
     const v = view();
     return isSpaceView(v) ? rooms.find((r) => r.room_id === v) : undefined;
   };
-  /** "Sort" popup under the sidebar's sort button: pick how rooms are ordered. */
+  /** How the rooms of the sidebar are ordered. */
+  const sortChoices = (): MenuItem[] =>
+    SORTS.map(({ label, value }) => ({
+      label,
+      checked: prefs().roomSort === value,
+      onClick: () => setPref("roomSort", value),
+    }));
+  /** The same, under the sidebar's sort button. */
   function openSortMenu(e: MouseEvent) {
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const choice = (label: string, value: RoomSort): MenuItem => ({
-      label,
-      icon: () => <span class={["radio", { checked: prefs().roomSort === value }]} />,
-      onClick: () => setPref("roomSort", value),
-    });
-    openContextMenuAt(rect.left, rect.bottom + 4, [
-      { heading: "Sort" },
-      choice("Latest activity", "recent"),
-      choice("Unread first", "unread"),
-      choice("A–Z", "az"),
-      choice("Custom (drag to reorder)", "custom"),
+    openContextMenuAt(rect.left, rect.bottom + 4, [{ heading: "Sort" }, ...sortChoices()], { keyboard: e.detail === 0 });
+  }
+  /** Right-click in the sidebar, beside the rooms. */
+  const openListMenu = (e: MouseEvent) =>
+    openContextMenu(e, [
+      { label: "New chat", icon: () => <MessageIcon size={18} />, onClick: () => setNewDialog("start-chat") },
+      { label: "New room", icon: () => <PlusIcon size={18} />, onClick: newRoom },
+      "separator",
+      { label: "Explore public rooms", icon: () => <CompassIcon size={18} />, onClick: () => setNewDialog("explore") },
+      "separator",
+      { label: "Sort", icon: () => <SortIcon size={18} />, items: sortChoices() },
     ]);
+  /** The window for a new room, starting in the space being viewed. */
+  const newRoom = () => openDialog({ kind: "new-room", roomId: currentSpace()?.room_id });
+  /** The rail's + : a room or a space, in the space being viewed. */
+  function openCreateMenu(e: MouseEvent) {
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    openContextMenuAt(
+      rect.right + 4,
+      rect.top,
+      [
+        { label: "New room", icon: () => <HashIcon size={18} />, onClick: newRoom },
+        {
+          label: "New video room",
+          icon: () => <VideoIcon size={18} />,
+          onClick: () => openDialog({ kind: "new-room", roomId: currentSpace()?.room_id, video: true }),
+        },
+        {
+          label: "New space",
+          icon: () => <LayersIcon size={18} />,
+          onClick: () => openDialog({ kind: "new-space", roomId: currentSpace()?.room_id }),
+        },
+      ],
+      { keyboard: e.detail === 0 },
+    );
   }
   const sidebarTitle = () =>
     view() === "home" ? "Direct Messages" : view() === "rooms" ? "Rooms" : (currentSpace()?.name ?? "Space");
 
   /** The last room opened from each space, by space ID. */
-  const lastRoomInSpace = new Map<string, string>();
+  const userId = untrack(() => props.user.user_id);
+  const lastRoomInSpace = loadLastRooms(userId);
+  // Whatever opened it (the list, the switcher, a notification).
+  createEffect(
+    () => {
+      const v = view();
+      const id = selectedId();
+      // The room list is read here, where it is followed, not in the second function.
+      return isSpaceView(v) && id && spaceRoomIds(rooms, v).has(id) ? ([v, id] as const) : undefined;
+    },
+    (open) => {
+      if (!open || lastRoomInSpace.get(open[0]) === open[1]) return;
+      lastRoomInSpace.set(...open);
+      saveLastRooms(userId, lastRoomInSpace);
+    },
+  );
+
+  /** The space whose home can be shown: joined, not only asked for. */
+  const homeSpace = () => {
+    const space = currentSpace();
+    return space && !space.is_invite && !space.is_knocked ? space : undefined;
+  };
+
+  /** A joined space is not a conversation: choosing one shows its home. */
+  const isHomeOnly = (roomId: string) => {
+    const room = rooms.find((r) => r.room_id === roomId);
+    return !!room?.is_space && !room.is_invite && !room.is_knocked;
+  };
 
   /** A room picked in the list; remembered for the space being viewed. */
   function selectRoom(roomId: string) {
-    const v = view();
-    if (isSpaceView(v)) lastRoomInSpace.set(v, roomId);
+    if (isHomeOnly(roomId)) return openSpaceHome(roomId);
     setSelectedId(roomId);
   }
 
@@ -206,6 +282,13 @@ export default function Chat(props: {
     // A space also lists rooms we are not in, such as one we have left.
     const joined = rooms.some((r) => r.room_id === last);
     if (last && joined && spaceRoomIds(rooms, spaceId).has(last)) setSelectedId(last);
+  }
+
+  /** Show the home of a space, whichever room it was last on. */
+  function openSpaceHome(spaceId: string) {
+    setNewDialog(null);
+    setView(spaceId as View);
+    setSelectedId(null);
   }
 
   /** Switch to a top-level view and open its room with the latest activity. */
@@ -223,9 +306,40 @@ export default function Chat(props: {
 
   /** A dialog created/joined/found a room: show it. */
   function openRoom(roomId: string) {
-    setRoomDialog(null);
+    if (isHomeOnly(roomId)) return openSpaceHome(roomId);
+    setNewDialog(null);
     setSelectedId(roomId);
   }
+
+  /** The sidebar as it was when it last listed the open room, top to bottom. */
+  let around: string[] = [];
+  const filter = createMemo(() => listFilter({ open: selectedId(), muted: muted(), view: view() }) ?? undefined);
+  const listed = createMemo(() =>
+    listSections(rooms, view(), muted(), filter(), selectedId()).flatMap((s) => s.rooms.map((r) => r.room_id)),
+  );
+  createEffect(
+    () => (listed().includes(selectedId() ?? "") ? listed() : null),
+    (ids) => {
+      if (ids) around = ids;
+    },
+  );
+
+  /** We left this room or space: show what was next to it. Left from its menu, it may not be on screen. */
+  function onLeft(id: string) {
+    if (view() === id) setView(selectedId() && !selectedRoom()?.is_dm ? "rooms" : "home");
+    if (selectedId() !== id) return;
+    const at = around.indexOf(id);
+    const neighbour = [...around.slice(at + 1), ...around.slice(0, Math.max(at, 0)).reverse()].find((other) =>
+      rooms.some((r) => r.room_id === other && other !== id && !r.is_invite && !r.is_knocked),
+    );
+    if (neighbour) selectRoom(neighbour);
+    else setSelectedId(null);
+  }
+
+  /** An invitation or a request is gone: nothing to show in its place. */
+  const closeRoom = (id: string) => {
+    if (selectedId() === id) setSelectedId(null);
+  };
 
   /** Unread state of a rail entry: a count of mentions, a dot, or nothing. */
   function unreadIn(filter: (r: RoomSummary) => boolean) {
@@ -270,6 +384,15 @@ export default function Chat(props: {
       closeForward();
       closeSource();
       closeModeration();
+      closeContextMenu();
+      closeDialog();
+      closeMenuDialog();
+      resetRoomMenu();
+      resetJump();
+      resetNavigation(navigation);
+      resetListFilter();
+      closeRoomPreview();
+      resetToasts();
       clearPreviewCache();
     }),
   );
@@ -278,7 +401,7 @@ export default function Chat(props: {
   const elsewhere = unreadElsewhere(() => props.user.account_id);
 
   /** The account switcher, opened above the user panel. */
-  async function openAccountMenu(anchor: HTMLElement) {
+  async function openAccountMenu(anchor: HTMLElement, keyboard: boolean) {
     let accounts: AccountInfo[] = [];
     try {
       accounts = await listAccounts();
@@ -289,6 +412,7 @@ export default function Chat(props: {
       { heading: "Accounts" },
       ...accounts.map((a): MenuItem => ({
         label: a.active ? `${a.user_id} (current)` : a.user_id,
+        icon: () => <UserAvatar userId={a.user_id} size={18} />,
         badge: a.active ? 0 : accountUnread()[a.account_id]?.notifications,
         badgeAlert: !!accountUnread()[a.account_id]?.mentions,
         onClick: () => {
@@ -304,21 +428,29 @@ export default function Chat(props: {
         onClick: props.onSignOut,
       },
     ];
-    const rect = anchor.getBoundingClientRect();
-    // Rough height (rows ~34px) so the menu sits above the panel, not over it.
-    openContextMenuAt(rect.left, rect.top - (items.length * 34 + 16), items);
+    // Its bottom edge sits just above the user panel, whatever its height turns out to be.
+    const { left, top } = (anchor.closest(".user-panel") ?? anchor).getBoundingClientRect();
+    openContextMenuAt(left + 8, top - 4, items, { keyboard, above: true });
   }
 
   configureUserActions({ ownUserId: () => props.user.user_id, onOpenRoom: openRoom });
+  const navigation: Navigation = {
+    openRoom,
+    openSpace,
+    openSettings: (page) => setSettingsOpen({ page }),
+    startChat: () => setNewDialog("start-chat"),
+    newRoom,
+    explore: () => setNewDialog("explore"),
+  };
+  configureNavigation(navigation);
+  configureRoomMenu({ rooms: () => rooms, onOpenRoom: openRoom, onGone: closeRoom, onOpenSpaceHome: openSpaceHome });
 
-  const [ownAvatar, setOwnAvatar] = createSignal<string | null>(null);
+  const ownName = () => userName(props.user.user_id, ownProfile(props.user.user_id)?.name);
 
   onSettledAsync(async (cleanup) => {
     loadMutes();
     loadMutedUsers();
-    getUserProfile(props.user.user_id, null)
-      .then((p) => setOwnAvatar(p.avatar))
-      .catch(() => {});
+    loadOwnProfile(props.user.user_id).catch(() => {});
     // Listen before starting anything so no early event is missed.
     const unlisteners = await Promise.all([
       listen<ListDiff<RoomSummary>[]>("room-list", (e) => applyDiffs(setRooms, e.payload, "room_id")),
@@ -341,10 +473,10 @@ export default function Chat(props: {
 
   return (
     <div class="chat">
-      <RoomMenu />
       <ContextMenu />
       <ForwardDialog rooms={rooms} />
       <ViewSourceDialog />
+      <RoomPreview rooms={rooms} onOpenRoom={openRoom} onOpenSpace={openSpace} />
       <ModerationDialog />
       <nav class="rail" aria-label="Views">
         <RailButton
@@ -362,13 +494,13 @@ export default function Chat(props: {
                 class="rail-button rail-dm-button"
                 title={roomName(room)}
                 aria-label={`Unread messages from ${roomName(room)}`}
-                onContextMenu={(e) => roomMenuHandler(room.room_id, roomName(room), room)(e)}
+                onContextMenu={(e) => void openRoomMenu(e, room)}
                 onClick={() => {
                   setView("home");
                   setSelectedId(room.room_id);
                 }}
               >
-                <RoomAvatar room={room} class="rail-avatar" />
+                <RoomAvatar room={room} size={36} />
               </button>
               <Show when={room.unread_mentions || room.unread_notifications}>
                 <span class="rail-badge">{room.unread_mentions || room.unread_notifications}</span>
@@ -401,9 +533,7 @@ export default function Chat(props: {
                 active={view() === space.room_id}
                 unread={unread()}
                 muted={isMutedNow(space.room_id)}
-                onContextMenu={(e) =>
-                  roomMenuHandler(space.room_id, space.name, undefined, () => setSpaceSettingsId(space.room_id))(e)
-                }
+                onContextMenu={(e) => void openRoomMenu(e, space)}
                 spaceId={space.room_id}
                 onPointerDown={(e) => startSpaceDrag(e, space.room_id)}
                 dragging={spaceDrag()?.id === space.room_id}
@@ -416,16 +546,16 @@ export default function Chat(props: {
                 }
                 onClick={() => !justDragged && openSpace(space.room_id)}
               >
-                <RoomAvatar room={space} class="rail-avatar" />
+                <RoomAvatar room={space} size={48} />
               </RailButton>
             );
           }}
         </For>
         <div class="rail-separator" />
-        <RailButton label="Create a room" variant="action" onClick={() => setRoomDialog("new-room")}>
+        <RailButton label="Create a room or a space" variant="action" onClick={openCreateMenu}>
           <PlusIcon size={24} />
         </RailButton>
-        <RailButton label="Explore public rooms" variant="action" onClick={() => setRoomDialog("explore")}>
+        <RailButton label="Explore public rooms" variant="action" onClick={() => setNewDialog("explore")}>
           <CompassIcon size={24} />
         </RailButton>
         <RailButton label="Sticker & emoji packs" variant="action" onClick={() => setStoreOpen(true)}>
@@ -435,14 +565,20 @@ export default function Chat(props: {
 
       <aside class="sidebar">
         <header class="sidebar-header">
-          <h1>{sidebarTitle()}</h1>
+          <Show when={currentSpace()} fallback={<h1>{sidebarTitle()}</h1>}>
+            <h1>
+              <button class="space-title" title="Space home" aria-label={`${sidebarTitle()} home`} onClick={() => openSpaceHome(view())}>
+                {sidebarTitle()}
+              </button>
+            </h1>
+          </Show>
           <button class="icon-button" title="Sort rooms" onClick={openSortMenu}>
             <SortIcon size={18} />
           </button>
           <button
             class="icon-button"
             title={view() === "home" ? "Start a chat" : "Create a room"}
-            onClick={() => setRoomDialog(view() === "home" ? "start-chat" : "new-room")}
+            onClick={() => (view() === "home" ? setNewDialog("start-chat") : newRoom())}
           >
             <PlusIcon size={18} />
           </button>
@@ -450,24 +586,36 @@ export default function Chat(props: {
         <Show when={error()}>
           <p class="error pad">{error()}</p>
         </Show>
-        <RoomList rooms={rooms} muted={muted()} view={view()} selected={selectedId()} onSelect={selectRoom} />
+        <ListFilter rooms={rooms} view={view()} muted={muted()} filter={filter()} />
+        <RoomList
+          rooms={rooms}
+          filter={filter()}
+          muted={muted()}
+          view={view()}
+          selected={selectedId()}
+          onSelect={selectRoom}
+          onListMenu={openListMenu}
+          onOpenSpace={openSpaceHome}
+        />
         <footer class="user-panel">
           <button
-            class="avatar user-link"
-            style={{ background: avatarColor(props.user.user_id) }}
+            class="avatar-button"
             title="Your profile"
             onClick={(e) => openProfile(props.user.user_id, e.currentTarget)}
           >
-            <Show when={ownAvatar()} fallback={initials(props.user.user_id.slice(1))}>
-              {(src) => <img class="avatar-fill" src={mediaUrl(src(), { thumb: 32 })} alt="" />}
-            </Show>
+            <UserAvatar
+              userId={props.user.user_id}
+              name={ownName()}
+              src={ownProfile(props.user.user_id)?.avatar ?? null}
+              size={32}
+            />
           </button>
           <button
             class="user-panel-text user-link"
             title="Switch account"
-            onClick={(e) => void openAccountMenu(e.currentTarget)}
+            onClick={(e) => void openAccountMenu(e.currentTarget, e.detail === 0)}
           >
-            <strong>{localpart(props.user.user_id)}</strong>
+            <strong>{ownName()}</strong>
             <span class="muted small">{props.user.user_id}</span>
             <Show when={elsewhere().notifications}>
               <span class={["count-badge panel-badge", { alert: !!elsewhere().mentions }]}>
@@ -475,7 +623,7 @@ export default function Chat(props: {
               </span>
             </Show>
           </button>
-          <button class="icon-button" title="Settings" onClick={() => setSettingsOpen(true)}>
+          <button class="icon-button" title="Settings" onClick={() => setSettingsOpen({})}>
             <GearIcon size={18} />
           </button>
         </footer>
@@ -489,21 +637,52 @@ export default function Chat(props: {
         <Show
           when={selectedId()}
           keyed
-          fallback={<div class="empty-main muted">Pick a conversation on the left.</div>}
+          fallback={
+            <Show
+              when={homeSpace()?.room_id}
+              keyed
+              fallback={<div class="empty-main muted">Pick a conversation on the left.</div>}
+            >
+              {/* By ID: the space changes with each update of the list, its home stays. */}
+              {(_spaceId) => (
+                <Show when={homeSpace()}>
+                  {(space) => (
+                    <SpaceHome space={space()} rooms={rooms} onOpenRoom={openRoom} onOpenSpace={openSpaceHome} />
+                  )}
+                </Show>
+              )}
+            </Show>
+          }
         >
           {(_id) => (
             <Show
               when={selectedRoom()}
-              fallback={<p class="muted center pad">Opening room…</p>}
+              fallback={
+                // The list has had this room: it was taken from us. Otherwise it has not arrived yet.
+                <Show when={seenRooms.get(_id)} fallback={<p class="muted center pad">Opening room…</p>}>
+                  {(name) => (
+                    <div class="empty-main left-room">
+                      <h2>You are no longer in this room</h2>
+                      <p class="muted">{name()}</p>
+                      <button onClick={() => setSelectedId(null)}>Back to the list</button>
+                    </div>
+                  )}
+                </Show>
+              }
             >
               {(room) => (
                 <Show
                   when={!room().is_invite && !room().is_knocked}
                   fallback={
+                    // By the ID the view is keyed on: the answer can come after the list dropped the room.
                     room().is_knocked ? (
-                      <KnockedView room={room()} onCancelled={() => setSelectedId(null)} />
+                      <KnockedView room={room()} onCancelled={() => closeRoom(_id)} />
                     ) : (
-                      <InviteView room={room()} onDeclined={() => setSelectedId(null)} />
+                      <InviteView
+                        room={room()}
+                        onDeclined={() => closeRoom(_id)}
+                        onAccepted={(joined) => joined.is_space && openSpaceHome(joined.room_id)}
+                      />
                     )
                   }
                 >
@@ -512,14 +691,13 @@ export default function Chat(props: {
                   <ReplacedBanner roomId={room().room_id} onOpen={openRoom} />
                   <Timeline
                     room={room()}
-                    onInvite={() => setRoomAction("invite")}
-                    onLeave={() => setRoomAction("leave")}
-                    onRoomSettings={() => setRoomAction("settings")}
+                    onInvite={() => openDialog({ kind: "invite", roomId: room().room_id })}
+                    onRoomSettings={() => openDialog({ kind: "settings", roomId: room().room_id })}
                     onOpenMessage={(roomId, eventId) => {
                       requestJump(roomId, eventId);
                       openRoom(roomId);
                     }}
-                    onOpenSettings={() => setSettingsOpen(true)}
+                    onOpenSettings={() => setSettingsOpen({})}
                     onOpenStore={() => setStoreOpen(true)}
                   />
                 </Show>
@@ -529,64 +707,26 @@ export default function Chat(props: {
         </Show>
       </main>
 
-      <Show when={roomDialog() === "start-chat"}>
+      <Show when={newDialog() === "start-chat"}>
         <StartChatDialog
+          rooms={rooms}
           ownUserId={props.user.user_id}
-          onClose={() => setRoomDialog(null)}
+          onClose={() => setNewDialog(null)}
           onOpened={openRoom}
         />
       </Show>
-      <Show when={roomDialog() === "explore"}>
-        <ExploreDialog onClose={() => setRoomDialog(null)} onOpened={openRoom} />
+      <Show when={newDialog() === "explore"}>
+        <ExploreDialog onClose={() => setNewDialog(null)} onOpened={openRoom} />
       </Show>
-      <Show when={roomDialog() === "new-room"}>
-        <NewRoomDialog onClose={() => setRoomDialog(null)} onOpened={openRoom} />
-      </Show>
-      <Show when={roomAction() === "invite" && selectedRoom()}>
-        {(room) => (
-          <InviteUserDialog
-            room={room()}
-            ownUserId={props.user.user_id}
-            onClose={() => setRoomAction(null)}
-          />
-        )}
-      </Show>
-      <Show when={roomAction() === "settings" && selectedRoom()}>
-        {(room) => (
-          <RoomSettingsDialog
-            room={room()}
-            onClose={() => setRoomAction(null)}
-            onUpgraded={(id) => {
-              setRoomAction(null);
-              openRoom(id);
-            }}
-          />
-        )}
-      </Show>
-      <Show when={spaceSettingsRoom()}>
-        {(room) => (
-          <RoomSettingsDialog
-            room={room()}
-            onClose={() => setSpaceSettingsId(null)}
-            onUpgraded={(id) => {
-              setSpaceSettingsId(null);
-              openRoom(id);
-            }}
-          />
-        )}
-      </Show>
-      <Show when={roomAction() === "leave" && selectedRoom()}>
-        {(room) => (
-          <LeaveRoomDialog
-            room={room()}
-            onClose={() => setRoomAction(null)}
-            onLeft={() => {
-              setRoomAction(null);
-              setSelectedId(null);
-            }}
-          />
-        )}
-      </Show>
+      <Toasts />
+      <RoomDialogs
+        rooms={rooms}
+        ownUserId={props.user.user_id}
+        onOpenRoom={openRoom}
+        onOpenSpace={openSpaceHome}
+        onLeft={onLeft}
+      />
+      <MenuDialogs onDeclined={closeRoom} />
 
       <Show when={profileTarget()} keyed>
         {(target) => <ProfileCard target={target} ownUserId={props.user.user_id} onOpenRoom={openRoom} />}
@@ -594,16 +734,20 @@ export default function Chat(props: {
       <Show when={storeOpen()}>
         <PackStore onClose={() => setStoreOpen(false)} />
       </Show>
-      <Show when={settingsOpen()}>
-        <SettingsDialog
-          user={props.user}
-          onSignOut={props.onSignOut}
-          onOpenStore={() => {
-            setSettingsOpen(false);
-            setStoreOpen(true);
-          }}
-          onClose={() => setSettingsOpen(false)}
-        />
+      {/* Keyed: opening the settings again, on another page, shows that page. */}
+      <Show when={settingsOpen()} keyed>
+        {(opened) => (
+          <SettingsDialog
+            user={props.user}
+            page={opened.page}
+            onSignOut={props.onSignOut}
+            onOpenStore={() => {
+              setSettingsOpen(null);
+              setStoreOpen(true);
+            }}
+            onClose={() => setSettingsOpen(null)}
+          />
+        )}
       </Show>
       <Show when={dialog() === "recovery-key"}>
         <RecoveryKeyDialog onClose={() => setDialog(null)} />
@@ -614,12 +758,9 @@ export default function Chat(props: {
       <Show when={verification()}>
         {(v) => <VerificationDialog verification={v()} onClose={() => setVerification(null)} />}
       </Show>
+      <ChatExtras rooms={rooms} selected={selectedId()} view={view()} muted={muted()} order={listed} />
     </div>
   );
-}
-
-function localpart(userId: string) {
-  return userId.slice(1).split(":")[0];
 }
 
 /** A round rail icon with Discord's left-edge pill for selection and unread. */
@@ -637,7 +778,7 @@ function RailButton(props: {
   dragging?: boolean;
   /** Where the dragged space would land, relative to this icon. */
   dropMark?: "before" | "after";
-  onClick: () => void;
+  onClick: (e: MouseEvent) => void;
   children: JSX.Element;
 }) {
   return (
@@ -660,7 +801,7 @@ function RailButton(props: {
         title={props.label}
         aria-label={props.label}
         aria-pressed={props.active === undefined ? undefined : props.active ? "true" : "false"}
-        onClick={() => props.onClick?.()}
+        onClick={(e) => props.onClick?.(e)}
         onContextMenu={(e) => props.onContextMenu?.(e)}
       >
         {props.children}

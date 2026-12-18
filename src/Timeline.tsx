@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, flush, For, Match, Show, Switch, untrack } from "solid-js";
 import { onSettledAsync } from "./lib/lifecycle";
+import { messageNav } from "./lib/messageNav";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
@@ -14,6 +15,7 @@ import {
   pinnedEvents,
   roomPermissions,
   setPinned,
+  setRoomUnread,
   saveMedia,
   sendFiles,
   toggleReaction,
@@ -29,21 +31,26 @@ import { userName } from "./lib/people";
 import { applyDiffsPlain, type ListDiff } from "./lib/listDiff";
 import { shiftSpan, type Span } from "./lib/timelineWindow";
 import { formatDay, formatTime } from "./lib/format";
-import Composer from "./Composer";
-import Message, { firstLinks, type MessageActions } from "./Message";
+import Composer, { ReadOnlyNotice } from "./Composer";
+import Message, { firstLinks, flashMessage, type MessageActions } from "./Message";
 import DeleteDialog from "./DeleteDialog";
 import Thread from "./Thread";
+import FocusedTimeline from "./FocusedTimeline";
 import { prefs, setPref } from "./lib/prefs";
 import { FloatingEmojiPicker } from "./Pickers";
 import { rememberEmoji } from "./lib/emoji";
 import { hasKnownName, openProfile, rememberNames, roomName } from "./lib/people";
 import { useAction, useEscape } from "./ui";
-import { ArrowDownIcon, AtIcon, GearIcon, HashIcon, LogOutIcon, PinIcon, SearchIcon, UsersIcon, UserPlusIcon, VideoIcon } from "./icons";
-import { callProblem, callRoomId, openCall } from "./CallFrame";
+import { ArrowDownIcon } from "./icons";
 import MembersPanel from "./MembersPanel";
+import RoomHeader from "./RoomHeader";
+import RoomStart from "./RoomStart";
+import { callProblem, callRoomId, openCall } from "./CallFrame";
 import PinnedPanel from "./PinnedPanel";
 import SearchPanel from "./SearchPanel";
-import { takeJump } from "./lib/jump";
+import { jumpsAsked, takeJump } from "./lib/jump";
+import { takeRoomKeys } from "./lib/roomKeys";
+import "./styles/messages.css";
 
 type TimelineUpdate = { room_id: string; diffs: ListDiff<TimelineItem>[] };
 
@@ -77,14 +84,15 @@ const AT_BOTTOM_THRESHOLD = 50;
 const AWAY_THRESHOLD = 240;
 /** Opening a room with at least this many unread messages lands on the first one. */
 const MANY_UNREAD = 20;
-/** Give up looking for the read marker after this many pages of history. */
+/** Give up looking for a message, or the read marker, after this many pages of history. */
 const MAX_JUMP_PAGES = 60;
+/** The same for a message: one further back opens in a view of its own (`FocusedTimeline`). */
+const MAX_MESSAGE_PAGES = 5;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export default function Timeline(props: {
   room: RoomSummary;
   onInvite: () => void;
-  onLeave: () => void;
   onRoomSettings: () => void;
   /** Open a room and scroll to a message in it. */
   onOpenMessage: (roomId: string, eventId: string) => void;
@@ -94,6 +102,11 @@ export default function Timeline(props: {
   // The Timeline is keyed by room in Chat, so these are fixed for its lifetime.
   const roomId = untrack(() => props.room.room_id);
   const name = () => roomName(props.room);
+  /** In the message box a long name would make it two or three lines tall. */
+  const shortName = () => {
+    const letters = [...name()];
+    return letters.length > 28 ? `${letters.slice(0, 27).join("")}…` : name();
+  };
   // A plain array in a signal, replaced on every update: a store would wrap
   // every item and field in a reactive proxy, which is a lot of memory for a
   // long history, and rows already re-render whole when their item changes.
@@ -126,6 +139,10 @@ export default function Timeline(props: {
   const [permissions, setPermissions] = createSignal<RoomPermissions>({
     can_redact_others: false,
     can_pin: false,
+    // Until the room says otherwise: hardly any forbids them.
+    can_send: true,
+    can_react: true,
+    can_invite: false,
   });
   const [pinned, setPinnedIds] = createSignal<string[]>([]);
   const [dragging, setDragging] = createSignal(false);
@@ -165,14 +182,27 @@ export default function Timeline(props: {
   /** ID of the first unread event: the "New" divider is drawn above it. */
   const [firstUnreadId, setFirstUnreadId] = createSignal<string | null>(null);
   const [barDismissed, setBarDismissed] = createSignal(initialUnread === 0);
-  const [jumping, setJumping] = createSignal(false);
+  /** What is being looked for in the history, while it loads. */
+  const [jumping, setJumping] = createSignal<"unread" | "message" | null>(null);
+  /** Changes when a jump starts or is given up: an older one then stops. */
+  let jumpTurn = 0;
   const [away, setAway] = createSignal(false);
   /** The newest item the user has had in view; what comes after is "new". */
   const [seenNewestId, setSeenNewestId] = createSignal<string | null>(null);
   let receiptSent = false;
   /** "Mark as unread" was used: no automatic receipt until the user scrolls. */
   let holdRead = false;
-  let jumpCancelled = false;
+  /**
+   * The old message being looked at, over the live ones. They are out of sight
+   * meanwhile, so nothing is marked as read.
+   */
+  const [focused, setFocused] = createSignal<{ eventId: string } | null>(null);
+  /** It has loaded, and covers the live messages. */
+  const [covered, setCovered] = createSignal(false);
+  /** Messages can be written: not over old ones, where the answer would not show. */
+  const canWrite = () => permissions().can_send && !covered();
+  /** The backend has sent what the room starts with. */
+  let ready = false;
 
   function countIncoming(from: number) {
     let n = 0;
@@ -380,8 +410,14 @@ export default function Timeline(props: {
     scheduleTrim();
   }
 
+  function cancelJump() {
+    jumpTurn++;
+    setJumping(null);
+    if (!covered()) setFocused(null);
+  }
+
   function jumpToPresent() {
-    jumpCancelled = true;
+    cancelJump();
     if (!atPresent()) {
       // The newest rows are not rendered: swap them in at once, there is
       // nothing in between worth scrolling through.
@@ -400,52 +436,121 @@ export default function Timeline(props: {
   }
 
   /**
-   * Scroll to the first unread message, loading older pages until the read
-   * marker is there. Pages are added above the view, which stays put, so
-   * nothing moves until the single scroll at the end.
+   * Load older pages until `found`, the start of the room, or too many pages.
+   * They are added above the view, which stays put, so nothing moves meanwhile.
    */
-  async function jumpToFirstUnread() {
-    if (jumping()) return;
-    setJumping(true);
-    jumpCancelled = false;
-    try {
-      for (let pages = 0; firstUnreadIndex() < 0 && pages < MAX_JUMP_PAGES; ) {
-        if (jumpCancelled || reachedStart()) break;
-        if (loadingOlder() || trimming) {
-          await sleep(100);
-          continue;
-        }
-        pages++;
-        setLoadingOlder(true);
-        try {
-          setReachedStart(await paginateBack(roomId));
-        } finally {
-          setLoadingOlder(false);
-        }
-        await sleep(80); // let the timeline update reach us
+  async function loadOlderUntil(found: () => boolean, turn: number, maxPages: number) {
+    for (let pages = 0; turn === jumpTurn && !found(); ) {
+      if (!ready || loadingOlder() || trimming) {
+        await sleep(60);
+        continue;
       }
-      if (jumpCancelled) return;
-      const index = firstUnreadIndex() >= 0 ? firstUnreadIndex() : 0;
-      const { lo, hi } = span();
-      let behavior: ScrollBehavior = "smooth";
-      if (index < lo || index >= hi) {
-        // Not rendered: render the rows around it and go there directly.
-        const nlo = Math.max(0, index - ROW_CHUNK);
-        stick = false;
-        setSpan({ lo: nlo, hi: Math.min(items().length, nlo + MAX_ROWS) });
-        flush(); // the row is looked up right below
-        behavior = "instant";
+      if (reachedStart() || pages >= maxPages) return;
+      pages++;
+      setLoadingOlder(true);
+      try {
+        setReachedStart(await paginateBack(roomId));
+      } finally {
+        setLoadingOlder(false);
       }
-      const target = scroller.querySelector(
-        firstUnreadIndex() >= 0 ? ".unread-divider" : ".timeline-start",
-      );
-      if (target) target.scrollIntoView({ behavior, block: "start" });
-      else setError("Could not find the first unread message.");
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setJumping(false);
+      await sleep(80); // let the timeline update reach us
     }
+  }
+
+  /** Look for something in the history, then `show` it. A later jump, or scrolling, takes over. */
+  async function jump(what: "unread" | "message", found: () => boolean, show: () => void) {
+    cancelJump();
+    const turn = jumpTurn;
+    const current = () => turn === jumpTurn;
+    setJumping(what);
+    try {
+      await loadOlderUntil(found, turn, what === "unread" ? MAX_JUMP_PAGES : MAX_MESSAGE_PAGES);
+      if (current()) show();
+    } catch (e) {
+      if (current()) setError(String(e));
+    } finally {
+      if (current()) setJumping(null);
+    }
+  }
+
+  /** Render the rows around a loaded item if they aren't. Returns how to scroll to it. */
+  function reveal(index: number): ScrollBehavior {
+    const { lo, hi } = span();
+    if (index >= lo && index < hi) return "smooth";
+    const nlo = Math.max(0, index - ROW_CHUNK);
+    stick = false;
+    setSpan({ lo: nlo, hi: Math.min(items().length, nlo + MAX_ROWS) });
+    flush(); // the row is looked up right after
+    return "instant";
+  }
+
+  async function jumpToFirstUnread() {
+    if (jumping() === "unread") return;
+    await jump(
+      "unread",
+      () => firstUnreadIndex() >= 0,
+      () => {
+        const behavior = reveal(Math.max(firstUnreadIndex(), 0));
+        const target = scroller.querySelector(
+          firstUnreadIndex() >= 0 ? ".unread-divider" : ".timeline-start",
+        );
+        if (target) target.scrollIntoView({ behavior, block: "start" });
+        else setError("Could not find the first unread message.");
+      },
+    );
+  }
+
+  const indexOfEvent = (eventId: string) =>
+    items().findIndex((i) => i.type === "event" && i.event_id === eventId);
+
+  /** Back from old messages to the live ones, which stayed as they were. */
+  function leaveFocused() {
+    if (!focused()) return;
+    setFocused(null);
+    setCovered(false);
+    flush(); // they are scrolled right after
+    scheduleMarkRead();
+  }
+
+  /**
+   * Go to a message: one that is loaded or not far back in the room itself,
+   * any other in a view of its own. Everything that leads to a message comes
+   * through here: pins, quotes, links and search.
+   */
+  async function goToMessage(eventId: string) {
+    setError("");
+    if (indexOfEvent(eventId) >= 0) {
+      cancelJump();
+      leaveFocused();
+      return showMessage(eventId);
+    }
+    // Already far back: what is asked for next is there too.
+    if (covered()) {
+      cancelJump();
+      setCovered(false);
+      setFocused({ eventId });
+      return;
+    }
+    await jump(
+      "message",
+      () => indexOfEvent(eventId) >= 0,
+      () => {
+        if (indexOfEvent(eventId) >= 0) showMessage(eventId);
+        else if (reachedStart()) setError("That message could not be found in this room.");
+        else setFocused({ eventId });
+      },
+    );
+  }
+
+  /** Scroll to a loaded message and flash it. */
+  function showMessage(eventId: string) {
+    const index = indexOfEvent(eventId);
+    const behavior = reveal(index);
+    const el = list.querySelector<HTMLElement>(`[data-key="${CSS.escape(items()[index].id)}"]`);
+    if (!el) return;
+    el.scrollIntoView({ behavior, block: "center" });
+    // Flash the message itself: the row also contains its top margin.
+    flashMessage(el.querySelector<HTMLElement>(".message") ?? el);
   }
 
   async function markAllRead() {
@@ -476,10 +581,10 @@ export default function Timeline(props: {
 
   /** Only when the newest message is on screen and the window is focused. */
   function scheduleMarkRead() {
-    if (holdRead || !document.hasFocus() || !atBottom()) return;
+    if (holdRead || focused() || !document.hasFocus() || !atBottom()) return;
     clearTimeout(readTimer);
     readTimer = window.setTimeout(() => {
-      if (holdRead || !document.hasFocus() || !atBottom()) return;
+      if (holdRead || focused() || !document.hasFocus() || !atBottom()) return;
       markRead(roomId).then(
         () => {
           receiptSent = true;
@@ -528,6 +633,7 @@ export default function Timeline(props: {
       if (ev.event_id) report(setPinned(roomId, ev.event_id, pin).then(setPinnedIds));
     },
     onReply: (ev) => {
+      leaveFocused();
       setEditing(null);
       setReplyTo(ev);
     },
@@ -545,80 +651,66 @@ export default function Timeline(props: {
     onOpenImage: (media) => setViewing(media),
     onPickReaction: (ev, anchor) => setReactPicker({ ev, anchor }),
     onOpenProfile: (userId, anchor) => openProfile(userId, anchor, roomId),
-    onJumpToEvent: (eventId) => jumpToEvent(eventId),
+    onJumpToEvent: (eventId) => void goToMessage(eventId),
     onOpenThread: (ev) => ev.event_id && setThreadId(ev.event_id),
   };
+
+  function togglePins() {
+    const open = !showPins();
+    setShowPins(open);
+    if (open) {
+      setThreadIdRaw(null);
+      setShowSearch(false);
+      setShowMembers(false);
+    }
+  }
+
+  function toggleMembers() {
+    const open = !showMembers();
+    setShowMembers(open);
+    if (open) {
+      setThreadIdRaw(null);
+      setShowSearch(false);
+      setShowPins(false);
+    }
+  }
 
   function toggleSearch() {
     const open = !showSearch();
     setShowSearch(open);
     if (open) {
+      setSearchStart({ query: "", everywhere: false });
       setShowPins(false);
       setShowMembers(false);
       setThreadIdRaw(null);
     }
   }
 
-  /** Go to a message, loading older history until it turns up. */
-  async function goToMessage(eventId: string) {
-    const loaded = () => items().some((i) => i.type === "event" && i.event_id === eventId);
-    for (let pages = 0; !loaded() && !reachedStart() && pages < MAX_JUMP_PAGES; pages++) {
-      try {
-        setReachedStart(await paginateBack(roomId));
-      } catch (e) {
-        setError(String(e));
-        return;
-      }
-      await new Promise((r) => setTimeout(r, 60));
-    }
-    if (loaded()) jumpToEvent(eventId);
-    else setError("That message is too far back to jump to.");
-  }
-
-  /** Scroll to a loaded message and flash it. Does nothing if it isn't loaded. */
-  function jumpToEvent(eventId: string) {
-    const index = items().findIndex((i) => i.type === "event" && i.event_id === eventId);
-    if (index < 0) return;
-    const key = items()[index].id;
-    jumpCancelled = true;
-    const { lo, hi } = span();
-    let behavior: ScrollBehavior = "smooth";
-    if (index < lo || index >= hi) {
-      // Not rendered: render the rows around it and go there directly.
-      const nlo = Math.max(0, index - ROW_CHUNK);
-      stick = false;
-      setSpan({ lo: nlo, hi: Math.min(items().length, nlo + MAX_ROWS) });
-      flush(); // the row is looked up right below
-      behavior = "instant";
-    }
-    const el = list.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`);
-    if (!el) return;
-    el.scrollIntoView({ behavior, block: "center" });
-    // Flash the message itself: the row also contains its top margin.
-    const msg = el.querySelector<HTMLElement>(".message") ?? el;
-    msg.classList.remove("flash");
-    void msg.offsetWidth; // restart the animation if it is already running
-    msg.classList.add("flash");
-    setTimeout(() => msg.classList.remove("flash"), 2000);
-  }
-
   // Reaction tooltips need the reactors' display names: fetch the ones we
   // don't know yet (each user once per timeline).
   const requestedNames = new Set<string>();
   const scanned = new WeakSet<object>();
-  createEffect(items, (list) => {
-    const missing = new Set<string>();
-    for (const item of list) {
-      if (item.type !== "event" || scanned.has(item)) continue;
-      scanned.add(item);
-      for (const r of item.reactions)
-        for (const id of r.senders)
-          if (!requestedNames.has(id) && !hasKnownName(id)) missing.add(id);
-    }
-    if (missing.size === 0) return;
-    missing.forEach((id) => requestedNames.add(id));
-    memberNames(roomId, [...missing]).then(rememberNames, () => {});
-  });
+  createEffect(
+    () => {
+      // Known names are read here, where a change of them is followed.
+      const fresh: EventItem[] = [];
+      const missing = new Set<string>();
+      for (const item of items()) {
+        if (item.type !== "event" || scanned.has(item)) continue;
+        fresh.push(item);
+        for (const r of item.reactions)
+          for (const id of r.senders)
+            if (!requestedNames.has(id) && !hasKnownName(id)) missing.add(id);
+      }
+      return { fresh, missing };
+    },
+    ({ fresh, missing }) => {
+      fresh.forEach((item) => scanned.add(item));
+      if (missing.size === 0) return;
+      missing.forEach((id) => requestedNames.add(id));
+      memberNames(roomId, [...missing]).then(rememberNames, () => {});
+    },
+  );
 
   function editLastOwnMessage() {
     for (let i = items().length - 1; i >= 0; i--) {
@@ -641,23 +733,42 @@ export default function Timeline(props: {
     return "Several people are typing…";
   };
 
-  const onFind = (e: KeyboardEvent) => {
-    if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
-      e.preventDefault();
-      setShowSearch(true);
-      setShowPins(false);
-      setShowMembers(false);
-      setThreadIdRaw(null);
-    }
-  };
+  /** What the search panel starts with: a new one each time something is looked for from outside. */
+  const [searchStart, setSearchStart] = createSignal({ query: "", everywhere: false });
+  /** Open the search panel (Ctrl+F), with a text in it when one is given (the quick switcher). */
+  function findInRoom(text?: string) {
+    // Pressed again, with the panel open: it takes the focus on its own, and keeps what was typed.
+    if (text) setSearchStart({ query: text, everywhere: true });
+    else if (!showSearch()) setSearchStart({ query: "", everywhere: false });
+    setShowSearch(true);
+    setShowPins(false);
+    setShowMembers(false);
+    setThreadIdRaw(null);
+  }
+
+  /** Escape: the room is read, if nothing else is going on with it. */
+  function markReadFromKey(): boolean {
+    const room = props.room;
+    // Old messages cover the live ones, or are on their way: nothing here has been seen.
+    // A reply or an edit under way is what Escape would leave first.
+    if (covered() || focused() || replyTo() || editing()) return false;
+    if (!(room.marked_unread || room.unread_notifications > 0 || room.unread_mentions > 0)) return false;
+    setRoomUnread(roomId, false).then(
+      () => {
+        receiptSent = true;
+        setBarDismissed(true);
+      },
+      (e) => setError(String(e)),
+    );
+    return true;
+  }
 
   onSettledAsync(async (cleanup, gone) => {
-    window.addEventListener("keydown", onFind);
-    cleanup(() => window.removeEventListener("keydown", onFind));
-    // Arrived from a search result in another room.
-    const target = takeJump(roomId);
-    if (target) setTimeout(() => goToMessage(target), 600);
-    roomPermissions(roomId).then(setPermissions, () => {});
+    cleanup(takeRoomKeys({ find: findInRoom, markRead: markReadFromKey }));
+    cleanup(messageNav(list));
+    cleanup(() => jumpTurn++);
+    const loadPermissions = () => roomPermissions(roomId).then((p) => void (gone() || setPermissions(p)), () => {});
+    void loadPermissions();
     pinnedEvents(roomId).then(setPinnedIds, () => {});
     const unlistenTyping = await listen<TypingUpdate>("typing", (e) => {
       if (e.payload.room_id === roomId) setTypers(e.payload.users);
@@ -669,10 +780,13 @@ export default function Timeline(props: {
       setSpan(shiftSpan(span(), old.length, e.payload.diffs, MAX_ROWS));
       setItems(applyDiffsPlain(old, e.payload.diffs));
       flush(); // everything below is about the new list
+      ready = true;
       restoreAnchor();
-      // Someone (un)pinned a message: room state events are rare, so refresh.
-      if (JSON.stringify(e.payload.diffs).includes('"kind":"state"'))
+      // Someone (un)pinned a message or changed a rank: room state events are rare, so refresh.
+      if (JSON.stringify(e.payload.diffs).includes('"kind":"state"')) {
         pinnedEvents(roomId).then(setPinnedIds, () => {});
+        void loadPermissions();
+      }
       if (items().some((i) => i.type === "timelineStart")) setReachedStart(true);
       if (atBottom()) setSeenNewestId(lastItemId());
       scheduleMarkRead();
@@ -686,12 +800,12 @@ export default function Timeline(props: {
     // Files dragged from Explorer arrive as paths through Tauri, not the DOM.
     const unlistenDrop = await getCurrentWebview().onDragDropEvent((e) => {
       const { type } = e.payload;
-      if (type === "enter" || type === "over") setDragging(true);
+      if (type === "enter" || type === "over") setDragging(canWrite());
       else if (type === "leave") setDragging(false);
       else if (type === "drop") {
         setDragging(false);
         const paths = e.payload.paths;
-        if (paths.length > 0) report(sendFiles(roomId, paths, replyTo()?.event_id ?? null));
+        if (paths.length > 0 && canWrite()) report(sendFiles(roomId, paths, replyTo()?.event_id ?? null));
       }
     });
     // Leaving the window and coming back: draw the "New" line above whatever
@@ -739,11 +853,22 @@ export default function Timeline(props: {
     try {
       await openRoom(roomId);
     } catch (e) {
+      if (!gone()) cancelJump(); // nothing will load
       setError(String(e));
     }
     // Lots of unread messages: start at the first one instead of the bottom.
-    if (initialUnread >= MANY_UNREAD) jumpToFirstUnread();
+    if (!gone() && !jumping() && initialUnread >= MANY_UNREAD) jumpToFirstUnread();
   });
+
+  // A link, or a search result in another room, leads to a message of this one.
+  createEffect(
+    jumpsAsked,
+    () => {
+      const target = takeJump(roomId);
+      // Once this update is done: jumping makes one of its own.
+      if (target) queueMicrotask(() => void goToMessage(target));
+    },
+  );
 
   /**
    * Show the avatar and name only at the start of a run of messages: a new
@@ -764,86 +889,35 @@ export default function Timeline(props: {
   return (
     <div class="timeline-split">
     <section class={["timeline", { dragging: dragging() }]}>
-      <header class="timeline-header">
-        <span class="header-icon">
-          <Show when={props.room.is_dm} fallback={<HashIcon size={22} />}>
-            <AtIcon size={22} />
-          </Show>
-        </span>
-        <Show when={props.room.dm_user} fallback={<h2>{name()}</h2>}>
-          {(userId) => (
-            <h2>
-              <button class="user-link" title={userId()} onClick={(e) => openProfile(userId(), e.currentTarget, roomId)}>
-                {name()}
-              </button>
-            </h2>
-          )}
-        </Show>
-        <div class="header-actions">
-          <button
-            class={["icon-button", { active: callRoomId() === roomId }]}
-            title={callProblem() || "Start or join a call"}
-            onClick={async () => {
-              await openCall(roomId);
-              if (callProblem()) setError(callProblem());
-            }}
-          >
-            <VideoIcon size={20} />
-          </button>
-          <button
-            class={["icon-button", { active: showSearch() }]}
-            title="Search messages (Ctrl+F)"
-            onClick={toggleSearch}
-          >
-            <SearchIcon size={20} />
-          </button>
-          <button
-            class={["icon-button", { active: showPins() }]}
-            title="Pinned messages"
-            onClick={() => {
-              const open = !showPins();
-              setShowPins(open);
-              if (open) {
-                setThreadIdRaw(null);
-                setShowSearch(false);
-                setShowMembers(false);
-              }
-            }}
-          >
-            <PinIcon size={20} />
-          </button>
-          <button
-            class={["icon-button", { active: showMembers() }]}
-            title="Member list"
-            onClick={() => {
-              const open = !showMembers();
-              setShowMembers(open);
-              if (open) {
-                setThreadIdRaw(null);
-                setShowSearch(false);
-                setShowPins(false);
-              }
-            }}
-          >
-            <UsersIcon size={20} />
-          </button>
-          <Show when={!props.room.is_dm}>
-            <button class="icon-button" title="Room settings" onClick={() => props.onRoomSettings()}>
-              <GearIcon size={20} />
+      <RoomHeader
+        room={props.room}
+        searchOpen={showSearch()}
+        pinsOpen={showPins()}
+        membersOpen={showMembers()}
+        onToggleSearch={toggleSearch}
+        onTogglePins={togglePins}
+        onToggleMembers={toggleMembers}
+        canInvite={permissions().can_invite}
+        onInvite={props.onInvite}
+        onRoomSettings={props.onRoomSettings}
+        onError={setError}
+      />
+
+      <Show when={props.room.is_video_room && callRoomId() !== props.room.room_id}>
+        <div class="banner" role="status">
+          <span>This is a video room. Its call is always open.</span>
+          <span class="banner-actions">
+            <button
+              onClick={async () => {
+                await openCall(props.room.room_id, true);
+                if (callProblem()) setError(callProblem());
+              }}
+            >
+              Join the call
             </button>
-            <button class="icon-button" title="Invite people" onClick={() => props.onInvite()}>
-              <UserPlusIcon />
-            </button>
-          </Show>
-          <button
-            class="icon-button"
-            title={props.room.is_dm ? "Leave conversation" : "Leave room"}
-            onClick={() => props.onLeave()}
-          >
-            <LogOutIcon />
-          </button>
+          </span>
         </div>
-      </header>
+      </Show>
 
       <Show when={previewsHeldBack()}>
         <div class="banner" role="status">
@@ -862,14 +936,14 @@ export default function Timeline(props: {
       </Show>
 
       <div class="timeline-body">
-      <Show when={!barDismissed() && initialUnread > 0}>
+      <Show when={!barDismissed() && initialUnread > 0 && !covered()}>
         <div class="unread-bar" role="status">
           <span class="unread-bar-text">
             {unreadCount()} new message{unreadCount() === 1 ? "" : "s"}
             <Show when={firstUnreadTime()}>{(t) => <> since {t()}</>}</Show>
           </span>
-          <button class="unread-bar-action" onClick={jumpToFirstUnread} disabled={jumping()}>
-            {jumping() ? "Loading…" : "Jump to first unread"}
+          <button class="unread-bar-action" onClick={jumpToFirstUnread} disabled={jumping() === "unread"}>
+            {jumping() === "unread" ? "Loading…" : "Jump to first unread"}
           </button>
           <button class="unread-bar-action" onClick={markAllRead}>
             Mark as read
@@ -878,14 +952,15 @@ export default function Timeline(props: {
       </Show>
       <div
         class="timeline-scroll"
+        inert={covered() || undefined}
         ref={scroller}
         onScroll={onScroll}
         onWheel={() => {
-          jumpCancelled = true;
+          cancelJump();
           headingToPresent = false;
         }}
         onTouchMove={() => {
-          jumpCancelled = true;
+          cancelJump();
           headingToPresent = false;
         }}
       >
@@ -918,20 +993,12 @@ export default function Timeline(props: {
                   {(d) => <div class="date-divider">{formatDay(d().timestamp)}</div>}
                 </Match>
                 <Match when={item.type === "timelineStart"}>
-                  <div class="timeline-start">
-                    <span class="timeline-start-icon">
-                      <Show when={props.room.is_dm} fallback={<HashIcon size={40} />}>
-                        <AtIcon size={40} />
-                      </Show>
-                    </span>
-                    <h3>
-                      {props.room.is_dm ? name() : `Welcome to #${name()}!`}
-                    </h3>
-                    <p class="muted">
-                      This is the beginning of
-                      {props.room.is_dm ? ` your conversation with ${name()}.` : ` the #${name()} room.`}
-                    </p>
-                  </div>
+                  <RoomStart
+                    room={props.room}
+                    canInvite={permissions().can_invite}
+                    onInvite={props.onInvite}
+                    onRoomSettings={props.onRoomSettings}
+                  />
                 </Match>
               </Switch>
               </div>
@@ -939,7 +1006,31 @@ export default function Timeline(props: {
           </For>
         </div>
       </div>
-      <Show when={away() || !atPresent()}>
+      <Show when={focused()} keyed>
+        {({ eventId }) => (
+          <FocusedTimeline
+            roomId={roomId}
+            eventId={eventId}
+            actions={actions}
+            linkPreviews={previewsOn()}
+            onReady={() => setCovered(true)}
+            onFailed={(reason) => {
+              setFocused(null);
+              setError(`Could not load that message: ${reason}`);
+            }}
+            onClose={() => {
+              leaveFocused();
+              jumpToPresent();
+            }}
+          />
+        )}
+      </Show>
+      <Show when={jumping() === "message" || (focused() && !covered())}>
+        <div class="jump-loading" role="status">
+          Loading the message…
+        </div>
+      </Show>
+      <Show when={!covered() && (away() || !atPresent())}>
         <button class="jump-present" onClick={jumpToPresent}>
           {newSinceAway() > 0
             ? `${newSinceAway()} new message${newSinceAway() === 1 ? "" : "s"}`
@@ -959,9 +1050,12 @@ export default function Timeline(props: {
         {typingText()}
       </div>
 
+      <Show when={permissions().can_send} fallback={<ReadOnlyNotice />}>
+      {/* Only hidden over old messages: it holds the files waiting to be sent. */}
+      <div style={{ display: covered() ? "none" : "contents" }}>
       <Composer
         roomId={roomId}
-        placeholder={`Message ${props.room.is_dm ? "@" : "#"}${name()}`}
+        placeholder={`Message ${props.room.is_dm ? "@" : "#"}${shortName()}`}
         replyTo={replyTo()}
         editing={editing()}
         onCancel={() => {
@@ -977,6 +1071,8 @@ export default function Timeline(props: {
         onOpenSettings={props.onOpenSettings}
         onOpenStore={props.onOpenStore}
       />
+      </div>
+      </Show>
 
       <Show when={dragging()}>
         <div class="drop-overlay">Drop to send to {name()}</div>
@@ -1002,13 +1098,17 @@ export default function Timeline(props: {
         {(media) => <ImageViewer media={media()} onClose={() => setViewing(null)} />}
       </Show>
     </section>
-    <Show when={showSearch()}>
+    {/* Keyed: a new look-up from outside starts the panel again with its text. */}
+    <Show when={showSearch() ? searchStart() : null} keyed>
+      {(start) => (
       <SearchPanel
+        initial={start}
         roomId={roomId}
         roomName={name()}
-        onOpen={(hit) => (hit.room_id === roomId ? goToMessage(hit.event_id) : props.onOpenMessage(hit.room_id, hit.event_id))}
+        onOpen={(hit) => (hit.room_id === roomId ? void goToMessage(hit.event_id) : props.onOpenMessage(hit.room_id, hit.event_id))}
         onClose={() => setShowSearch(false)}
       />
+      )}
     </Show>
     <Show when={showMembers()}>
       <MembersPanel
@@ -1022,7 +1122,7 @@ export default function Timeline(props: {
         roomId={roomId}
         pinned={pinned()}
         canUnpin={permissions().can_pin}
-        onJump={jumpToEvent}
+        onJump={(id) => void goToMessage(id)}
         onUnpin={(id) => report(setPinned(roomId, id, false).then(setPinnedIds))}
         onClose={() => setShowPins(false)}
       />

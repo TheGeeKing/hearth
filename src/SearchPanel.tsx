@@ -7,7 +7,7 @@ import {
   type SearchHit,
   type SearchIndexProgress,
 } from "./lib/api";
-import { userName } from "./lib/people";
+import { roomName, userName } from "./lib/people";
 import { formatStamp } from "./lib/format";
 import { CloseIcon, SearchIcon } from "./icons";
 import { openLayers } from "./ui";
@@ -38,11 +38,13 @@ function Highlighted(props: { text: string; ranges: [number, number][] }) {
 export default function SearchPanel(props: {
   roomId: string;
   roomName: string;
+  /** What the panel starts with, when it is opened to look for something. */
+  initial?: { query: string; everywhere: boolean };
   onOpen: (hit: SearchHit) => void;
   onClose: () => void;
 }) {
-  const [query, setQuery] = createSignal("");
-  const [everywhere, setEverywhere] = createSignal(false);
+  const [query, setQuery] = createSignal(props.initial?.query ?? "");
+  const [everywhere, setEverywhere] = createSignal(props.initial?.everywhere ?? false);
   const [hits, setHits] = createSignal<SearchHit[]>([]);
   const [error, setError] = createSignal("");
   const [enabled, setEnabled] = createSignal(true);
@@ -133,7 +135,7 @@ export default function SearchPanel(props: {
       </div>
       <div class="thread-scroll">
         <Show when={!enabled()}>
-          <p class="muted small pad">Search is turned off. Turn it on in Settings, under Rooms.</p>
+          <p class="muted small pad">Search is turned off. Turn it on in Settings, under Messages &amp; search.</p>
         </Show>
         <Show when={error()}>
           <p class="error small pad">{error()}</p>
@@ -147,7 +149,7 @@ export default function SearchPanel(props: {
               <span class="pinned-meta">
                 <strong>{userName(hit.sender, hit.sender_name)}</strong>
                 <Show when={everywhere()}>
-                  <span class="muted small">in {hit.room_name}</span>
+                  <span class="muted small">in {roomName({ name: hit.room_name, dm_user: hit.dm_user })}</span>
                 </Show>
                 <time class="muted small">{formatStamp(hit.timestamp)}</time>
               </span>

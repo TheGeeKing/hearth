@@ -1,0 +1,132 @@
+name: E2E (real app)
+
+# The tests of the real app (`pnpm e2e:real`): the built Hearth against a real Synapse,
+# on Windows (driven through WebView2) and on Linux (through WebKitWebDriver, as the
+# `pnpm e2e:real:linux` container does). Kept apart from ci.yml because it is slow and
+# not required yet.
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-real-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  e2e-real:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    # Not a required check yet: it can become one after 20 green runs in a row.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          # The e2e build has its own target folder (see scripts/e2e-real.mjs).
+          workspaces: src-tauri -> target/e2e
+          key: e2e-real
+          # This job never runs on main, so PR runs have to write the cache
+          # (ci.yml's jobs only let main do it). Still no cache-on-failure: a
+          # failed or cancelled build must not be saved.
+          save-if: true
+
+      # The windows runners cannot run Linux containers, so no Docker for
+      # Synapse: WSL 1 (no virtualization needed) shares 127.0.0.1 with Windows.
+      - uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4 # v7.2.0
+        with:
+          distribution: Ubuntu-24.04
+          wsl-version: 1
+          additional-packages: python3 python3-venv python3-pip
+
+      - name: Run the tests
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force logs | Out-Null
+          $dir = (wsl -d Ubuntu-24.04 -- wslpath -a ($PWD.Path -replace '\\','/')).Trim()
+          # (The script is piped through tr: a Windows checkout may have CRLF line endings.)
+          # Started from here and kept alive by this step: WSL 1 stops what it
+          # runs once the last wsl.exe is gone.
+          $synapse = Start-Process wsl -WindowStyle Hidden -PassThru `
+            -ArgumentList '-d','Ubuntu-24.04','--','bash','-c',"cd '$dir' && tr -d '\r' < dev/e2e/synapse-ci.sh | bash" `
+            -RedirectStandardOutput logs/synapse.log -RedirectStandardError logs/synapse.err.log
+          $ready = $false
+          # The first start installs Synapse from pip (a few minutes).
+          foreach ($i in 1..180) {
+            try { Invoke-WebRequest -UseBasicParsing http://127.0.0.1:18008/health | Out-Null; $ready = $true; break } catch { Start-Sleep 2 }
+          }
+          if (-not $ready) { Get-Content logs/synapse*.log; throw 'Synapse did not start' }
+          $env:E2E_HOMESERVER = 'http://127.0.0.1:18008'
+          try {
+            pnpm e2e:real --reporter=list,html
+            $code = $LASTEXITCODE
+          } finally {
+            Stop-Process -Id $synapse.Id -Force -ErrorAction SilentlyContinue
+            wsl -d Ubuntu-24.04 -- pkill -f synapse.app.homeserver
+          }
+          exit $code
+
+      # Also after a failure: the report, and what the tests attached
+      # (app logs, screenshots), are what explains it.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: e2e-real-report
+          path: |
+            playwright-report
+            test-results/e2e-real
+            logs
+          if-no-files-found: ignore
+
+  e2e-real-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    # Not a required check yet, like the Windows job: both can become one after 20 green runs in a row.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # What ci.yml's Rust jobs install, plus what drives the app: WebKitWebDriver, a virtual
+      # X server and a session bus (dev/e2e-linux/run.sh).
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev pkg-config build-essential webkit2gtk-driver xvfb dbus dbus-x11 fonts-dejavu-core
+          # WebKit's sandbox needs user namespaces, which Ubuntu 24.04 restricts for unconfined programs.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: src-tauri -> target/e2e
+          key: e2e-real-linux
+          # As the Windows job: this job never runs on main, so PR runs write the cache.
+          save-if: true
+
+      # The script starts the homeserver (docker compose, on 127.0.0.1:18008), builds the app and runs the tests.
+      - run: pnpm e2e:real --reporter=list,html
+
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: e2e-real-report-linux
+          path: |
+            playwright-report
+            test-results/e2e-real
+          if-no-files-found: ignore

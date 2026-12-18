@@ -28,6 +28,15 @@ test.describe("settings", () => {
     await expect(tray).toBeChecked();
   });
 
+  test("turning the message search on or off says when it failed", async ({ app }) => {
+    await openApp(app);
+    await openSettings(app);
+    await tab(app, "Messages & search");
+    await fake.fail(app, "start_search_index", "no key in the store");
+    await app.getByRole("switch", { name: /Search your messages/ }).click();
+    await expect(app.getByRole("alert")).toContainText("Could not change the message search: no key in the store");
+  });
+
   test("a desktop setting the backend refuses shows why and keeps the old value", async ({ app }) => {
     await openApp(app);
     await openSettings(app);
@@ -98,6 +107,26 @@ test.describe("settings", () => {
     await openSettings(app);
     await tab(app, "Key backup");
     await expect(app.getByText("Could not read the backup state: no keys")).toBeVisible();
+  });
+
+  test("appearance and seen-by settings show on sample messages, without the backend", async ({ app }) => {
+    await openApp(app);
+    await openSettings(app);
+    await tab(app, "Appearance");
+    const preview = app.locator(".chat-preview");
+    await expect(preview.locator(".message")).toHaveCount(4);
+    const fontSize = () => preview.locator(".message-body").first().evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+    const before = await fontSize();
+    await app.getByLabel("Text size").selectOption("larger");
+    await expect.poll(fontSize).toBeGreaterThan(before);
+    await app.getByRole("switch", { name: /Compact mode/ }).click();
+    await expect(preview.locator(".message.group-start").first()).toHaveCSS("margin-top", "6px");
+    await app.getByLabel("Theme").selectOption("light");
+    await expect(app.locator("html")).toHaveAttribute("data-theme", "light");
+    await tab(app, "Messages & search");
+    await app.getByRole("combobox", { name: /^Seen by/ }).selectOption("text");
+    await expect(preview).toContainText("Seen by Sam and Maya");
+    expect(await fake.calls(app, "list_room_members")).toEqual([]);
   });
 
   test("GIF settings: the provider and rating are saved", async ({ app }) => {

@@ -52,6 +52,16 @@ describe("room mutes", () => {
     expect(callsTo("set_room_mute").slice(-1)[0]).toEqual({ roomId: "!a:x", until: null });
   });
 
+  it("goes back to what it was when the backend refuses, and says so", async () => {
+    const m = await fresh();
+    backend({ set_room_mute: () => Promise.reject("disk full"), set_user_muted: () => Promise.reject("disk full") });
+    await expect(m.muteRoom("!a:x", null)).rejects.toBe("disk full");
+    await expect(m.muteUser("@a:x", true)).rejects.toBe("disk full");
+    flush();
+    expect(m.isMutedNow("!a:x")).toBe(false);
+    expect(m.isUserMuted("@a:x")).toBe(false);
+  });
+
   it("a muted space mutes its rooms and sub-spaces, but not unrelated ones", async () => {
     backend({ set_room_mute: {} });
     const m = await fresh();

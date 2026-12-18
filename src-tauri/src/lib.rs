@@ -1,12 +1,17 @@
+mod account;
 mod auth;
 mod background;
 mod calls;
 mod crypto;
 mod devices;
 mod diff;
+#[cfg(feature = "e2e")]
+mod e2e;
+mod focused;
 mod gifs;
 mod key_backup;
 mod knocking;
+mod links;
 #[cfg(target_os = "linux")]
 mod linux_webview;
 mod live_location;
@@ -16,13 +21,19 @@ mod media;
 mod membership;
 mod notifications;
 mod pack_store;
+mod people;
 mod polls;
 mod presence;
 mod previews;
 mod profile;
 mod push_settings;
+mod receipts;
+mod retry;
 mod room_aliases;
+mod room_menu;
+mod room_names;
 mod room_permissions;
+mod room_preview;
 mod room_settings;
 mod room_upgrade;
 mod rooms;
@@ -30,6 +41,7 @@ mod search;
 mod search_index;
 mod session;
 mod settings;
+mod spaces;
 mod spoilers;
 mod stickers;
 mod threads;
@@ -50,9 +62,18 @@ fn init_logging() {
     tracing_subscriber::fmt().with_env_filter(filter).init();
 }
 
+#[cfg(all(feature = "e2e", not(debug_assertions)))]
+compile_error!("the e2e feature is for debug builds only");
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     init_logging();
+
+    // The e2e build moves the app into its own folders before anything uses them.
+    #[allow(unused_mut)]
+    let mut context = tauri::generate_context!();
+    #[cfg(feature = "e2e")]
+    e2e::isolate(&mut context);
 
     let builder = tauri::Builder::default();
     // Must be registered first so a second launch exits before doing anything else.
@@ -66,6 +87,8 @@ pub fn run() {
     let builder = builder.register_uri_scheme_protocol("ecall", |ctx, request| {
         calls::serve(ctx.app_handle(), &request)
     });
+    #[cfg(feature = "e2e")]
+    let builder = builder.plugin(e2e::plugin());
     builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -74,6 +97,12 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             tray::init(app.handle())?;
+            #[cfg(feature = "e2e")]
+            {
+                tauri::Manager::manage(app, e2e::Shown::default());
+                e2e::keep_off_screen(app.handle());
+            }
+            notifications::on_click(app.handle());
             media::clear_opened_files(app.handle());
             #[cfg(windows)]
             calls::init(app.handle());
@@ -85,6 +114,8 @@ pub fn run() {
             media::on_window_event(window, event);
             webview_memory::on_window_event(window, event);
             tray::on_window_event(window, event);
+            #[cfg(feature = "e2e")]
+            e2e::on_window_event(window, event);
         })
         // Serves Matrix media (decrypting it if needed) to <img> and friends.
         .register_asynchronous_uri_scheme_protocol("media", |ctx, request, responder| {
@@ -97,14 +128,31 @@ pub fn run() {
         .manage(media::DroppedFiles::default())
         .manage(auth::AppState::default())
         .manage(rooms::ChatState::default())
+        .manage(notifications::PendingOpen::default())
+        .manage(spaces::SpaceHomes::default())
         .manage(search_index::SearchState::default())
         .manage(crypto::CryptoState::default())
         .manage(profile::NotesLock::default())
         .invoke_handler(tauri::generate_handler![
             calls::start_call,
             calls::call_from_widget,
-            calls::current_call,
             calls::stop_call,
+            #[cfg(feature = "e2e")]
+            e2e::e2e_popups,
+            #[cfg(feature = "e2e")]
+            e2e::e2e_click_popup,
+            #[cfg(feature = "e2e")]
+            e2e::e2e_quit,
+            #[cfg(feature = "e2e")]
+            e2e::e2e_window,
+            #[cfg(feature = "e2e")]
+            retry::e2e_send_queue_enabled,
+            #[cfg(feature = "e2e")]
+            e2e::e2e_to_screen,
+            #[cfg(feature = "e2e")]
+            e2e::e2e_off_screen,
+            #[cfg(feature = "e2e")]
+            e2e::e2e_problem,
             auth::check_homeserver,
             auth::login_password,
             auth::login_oauth,
@@ -117,8 +165,12 @@ pub fn run() {
             rooms::paginate_back,
             rooms::open_thread,
             rooms::close_thread,
+            focused::open_focused,
+            focused::paginate_focused,
+            focused::close_focused,
             rooms::send_message,
             profile::list_room_members,
+            profile::list_room_people,
             rooms::mark_read,
             rooms::typing_notice,
             locations::read_coordinates,
@@ -127,6 +179,15 @@ pub fn run() {
             live_location::start_live_share,
             live_location::send_live_position,
             live_location::stop_live_share,
+            // Own account and privacy
+            account::own_account,
+            account::set_own_name,
+            account::set_own_avatar,
+            account::remove_own_avatar,
+            account::change_password,
+            account::ignored_users,
+            account::stop_ignoring,
+            settings::set_private_receipts,
             devices::list_devices,
             devices::rename_device,
             devices::sign_out_devices,
@@ -141,6 +202,12 @@ pub fn run() {
             room_settings::update_room_settings,
             room_settings::set_room_avatar,
             room_settings::remove_room_avatar,
+            room_settings::room_access,
+            room_settings::set_room_join_rule,
+            room_settings::set_room_history,
+            room_settings::encrypt_room,
+            room_settings::room_listing,
+            room_settings::set_room_listing,
             rooms::set_room_unread,
             rooms::set_room_tag,
             rooms::retry_decryption,
@@ -150,9 +217,12 @@ pub fn run() {
             knocking::knock_requests,
             knocking::answer_knock,
             knocking::cancel_knock,
+            notifications::take_open_request,
+            notifications::room_reachable,
             rooms::mark_unread_from,
             rooms::edit_message,
             rooms::delete_message,
+            retry::retry_send,
             rooms::room_permissions,
             rooms::report_message,
             rooms::forward_message,
@@ -164,7 +234,6 @@ pub fn run() {
             media::open_media,
             previews::link_preview,
             media::send_files,
-            media::pick_and_send_files,
             media::send_file_bytes,
             crypto::start_encryption,
             crypto::verify_this_device,
@@ -193,12 +262,33 @@ pub fn run() {
             room_aliases::remove_room_alias,
             room_permissions::room_requirements,
             room_permissions::update_room_permissions,
+            room_menu::room_menu_info,
+            room_menu::set_room_direct,
+            room_menu::set_space_child,
+            room_menu::leave_info,
+            // --- Spaces ---
+            spaces::space_home,
+            spaces::join_space_child,
+            spaces::knock_space_child,
+            spaces::remove_space_child,
+            spaces::create_space,
+            spaces::leave_space_preview,
+            spaces::leave_space,
+            room_permissions::ranked_members,
+            room_permissions::set_member_rank,
             room_upgrade::room_upgrade_info,
             room_upgrade::upgrade_room,
             membership::invite_details,
             membership::accept_invite,
             membership::decline_invite,
-            membership::invite_user,
+            // --- People picker ---
+            people::search_people,
+            people::known_people,
+            people::invite_candidates,
+            people::invite_users,
+            links::room_link,
+            links::message_link,
+            room_preview::room_preview,
             membership::leave_room,
             membership::join_room,
             membership::search_public_rooms,
@@ -208,6 +298,10 @@ pub fn run() {
             membership::set_user_rank,
             membership::kick_user,
             membership::ban_user,
+            membership::unban_user,
+            membership::cancel_invitation,
+            membership::list_banned,
+            membership::remove_recent_messages,
             membership::set_user_ignored,
             settings::get_settings,
             settings::update_settings,
@@ -236,7 +330,7 @@ pub fn run() {
             profile::get_user_notes,
             profile::set_user_note,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running tauri application");
 }
 

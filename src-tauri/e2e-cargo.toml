@@ -1,0 +1,5 @@
+# Cargo options of the build `pnpm e2e:real` makes (passed with `--config`): the libraries run
+# optimized. Opening the encrypted stores of a new account took five seconds unoptimized, a third
+# of a test. The e2e build has its own target folder, so a normal debug build is unaffected.
+[profile.dev.package."*"]
+opt-level = 2

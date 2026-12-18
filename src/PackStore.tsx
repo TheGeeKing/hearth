@@ -17,7 +17,8 @@ import {
   type StorePack,
   type StoreSection,
 } from "./lib/api";
-import { avatarColor, initials } from "./lib/format";
+import { RoomAvatar } from "./Avatar";
+import { plainRoom } from "./lib/spaces";
 import { Async, Dialog, useAction } from "./ui";
 
 function PackCard(props: {
@@ -59,16 +60,10 @@ function PackCard(props: {
   return (
     <div class="store-card">
       <div class="store-card-head">
-        <Show
-          when={p().avatar}
-          fallback={
-            <span class="store-avatar" style={{ background: avatarColor(p().room_id) }}>
-              {initials(p().name)}
-            </span>
-          }
-        >
-          <img class="store-avatar" src={mediaUrl(p().avatar!, { thumb: 48 })} alt="" />
-        </Show>
+        <RoomAvatar
+          room={plainRoom({ room_id: p().room_id, name: p().name, avatar: p().avatar, is_space: false })}
+          size={40}
+        />
         <div class="store-card-text">
           <strong>{p().name}</strong>
           <span class="muted small">

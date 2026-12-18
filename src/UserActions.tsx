@@ -1,14 +1,46 @@
 // What can be done about a person: message them, tag them, share their
-// profile, and (with the right power level) remove them from the room. The
-// same list shows on the profile card and in the right-click menu on a name.
+// profile, and (with the right power level) change their role or remove them
+// from the room. The same list shows on the profile card, in the right-click
+// menu on a name and in the members panel. Anything that hurts somebody asks
+// first, naming the person and the room; the backend checks again.
 import { createSignal, Show, untrack } from "solid-js";
-import { banUser, kickUser, setUserIgnored, setUserRank, startDm, userPermissions, verifyUser, type UserPermissions } from "./lib/api";
-import { copyText, profileLink } from "./lib/share";
+import {
+  banUser,
+  cancelInvitation,
+  kickUser,
+  removeRecentMessages,
+  roomSettings,
+  setUserIgnored,
+  setUserRank,
+  startDm,
+  unbanUser,
+  userPermissions,
+  verifyUser,
+  type UserPermissions,
+} from "./lib/api";
+import { copyAndSay, profileLink } from "./lib/share";
 import { requestMention } from "./lib/mentions";
 import { isUserMuted, muteUser } from "./lib/mute";
-import { closeProfile, localpart, notes } from "./lib/people";
-import { openContextMenuAt, type MenuItem } from "./ContextMenu";
-import { BanIcon, BellOffIcon, CopyAtIcon, DoorIcon, EyeOffIcon, MessageIcon, ShareIcon, ShieldIcon } from "./icons";
+import { closeProfile, localpart, notes, openProfile } from "./lib/people";
+import { menuPoint, openContextMenuAt, type MenuItem } from "./ContextMenu";
+import {
+  BanIcon,
+  BellOffIcon,
+  CheckIcon,
+  CloseIcon,
+  CopyAtIcon,
+  CopyIcon,
+  DoorIcon,
+  EyeOffIcon,
+  MessageIcon,
+  PencilIcon,
+  ShareIcon,
+  ShieldIcon,
+  TrashIcon,
+  UserIcon,
+  UsersIcon,
+} from "./icons";
+import { openMenuDialog } from "./rooms/MenuDialogs";
 import { Modal, useAction } from "./ui";
 
 type Config = { ownUserId: () => string; onOpenRoom: (roomId: string) => void };
@@ -20,15 +52,49 @@ export function configureUserActions(c: Config) {
 }
 
 /** Who a room action is about, and what the menu needs to name them. */
-export type Subject = { userId: string; roomId: string | null; name?: string };
+export type Subject = {
+  userId: string;
+  roomId: string | null;
+  name?: string;
+  /** The room's name, when known: the confirmation asks the backend otherwise. */
+  roomName?: string;
+  /** Where to show the profile from "View profile". */
+  anchor?: Element;
+  /** The menu is the profile card's own: there is no "View profile" to offer. */
+  onCard?: boolean;
+};
+
+/** What we know of our standing with someone: only the first four are needed. */
+export type Standing = Pick<UserPermissions, "rank" | "can_kick" | "can_ban" | "assignable_ranks" | "ignored"> &
+  Partial<UserPermissions>;
 
 const nameOf = (s: Subject) => notes[s.userId]?.alias || s.name || localpart(s.userId);
 
-// --- Kick, ban and ignore ask first -----------------------------------------
+// --- What the panel of members must reload for ------------------------------
 
-type Moderation = { kind: "kick" | "ban" | "ignore" | "unignore"; subject: Subject };
+const [changes, setChanges] = createSignal(0);
+/** Goes up each time something changed who is in a room or what they are. */
+export const memberChanges = changes;
+const changed = () => setChanges((n) => n + 1);
+
+// --- Asking first -------------------------------------------------------------
+
+export type ModerationKind =
+  | "kick"
+  | "ban"
+  | "unban"
+  | "cancel-invitation"
+  | "remove-messages"
+  | "admin"
+  | "mute"
+  | "ignore"
+  | "unignore";
+
+type Moderation = { kind: ModerationKind; subject: Subject };
 const [moderation, setModeration] = createSignal<Moderation | null>(null);
 
+/** Ask before doing it: the window names the person and the room. */
+export const askModeration = (kind: ModerationKind, subject: Subject) => setModeration({ kind, subject });
 export const closeModeration = () => setModeration(null);
 
 // --- Verification ------------------------------------------------------------
@@ -50,101 +116,197 @@ async function askToVerify(userId: string) {
   }
 }
 
+const RANK_NAMES: Record<number, string> = { 100: "Admin", 50: "Moderator", 0: "Member", [-1]: "Can't write" };
+
+/** Groups of entries, one separator between those that have any. */
+function groups(...lists: MenuItem[][]): MenuItem[] {
+  const out: MenuItem[] = [];
+  for (const list of lists.filter((l) => l.length > 0)) {
+    if (out.length > 0) out.push("separator");
+    out.push(...list);
+  }
+  return out;
+}
+
 /** The actions of one person, as menu entries. `perms` is null when unknown. */
-export function userMenuItems(
-  subject: Subject,
-  perms: UserPermissions | null,
-  after: () => void = () => {},
-): MenuItem[] {
+export function userMenuItems(subject: Subject, perms: Standing | null, after: () => void = () => {}): MenuItem[] {
   const { userId, roomId } = subject;
   const isMe = userId === config.ownUserId();
-  const items: MenuItem[] = [];
+  const done = () => {
+    closeProfile();
+    after();
+  };
+
+  const reach: MenuItem[] = [];
+  if (!subject.onCard) {
+    reach.push({
+      label: "View profile",
+      icon: () => <UserIcon size={18} />,
+      onClick: () => {
+        after();
+        openProfile(userId, subject.anchor ?? document.body, roomId);
+      },
+    });
+  }
   if (!isMe) {
-    items.push({
+    reach.push({
       label: "Send message",
       icon: () => <MessageIcon size={18} />,
+      failed: "Could not open the conversation",
       onClick: async () => {
         after();
-        try {
-          const dm = await startDm(userId);
-          closeProfile();
-          config.onOpenRoom(dm);
-        } catch {
-          /* the profile card shows DM errors; here there is nowhere to show one */
-        }
-      },
-    });
-  }
-  if (!isMe) {
-    items.push({
-      label: "Verify",
-      icon: () => <ShieldIcon size={18} />,
-      onClick: () => {
+        const dm = await startDm(userId);
         closeProfile();
-        after();
-        askToVerify(userId);
+        config.onOpenRoom(dm);
       },
     });
   }
-  items.push({
-    label: "Share profile",
-    icon: () => <ShareIcon size={18} />,
-    onClick: () => {
-      copyText(profileLink(userId)).catch(() => {});
-      after();
-    },
-  });
   if (roomId && !isMe) {
-    items.push({
+    reach.push({
       label: "Mention",
       icon: () => <CopyAtIcon size={18} />,
       onClick: () => {
         requestMention({ userId, label: nameOf(subject), realName: subject.name || localpart(userId) });
-        closeProfile();
-        after();
+        done();
       },
     });
   }
-  const risky: MenuItem[] = [];
+
+  const about: MenuItem[] = [];
+  if (!isMe) {
+    about.push({
+      label: "Edit alias",
+      icon: () => <PencilIcon size={18} />,
+      onClick: () => {
+        done();
+        openMenuDialog({ kind: "alias", userId, name: subject.name || localpart(userId) });
+      },
+    });
+  }
+  about.push(
+    {
+      label: "Copy user ID",
+      icon: () => <CopyIcon size={18} />,
+      failed: "Could not copy the user ID",
+      onClick: () => {
+        after();
+        return copyAndSay(userId, "User ID copied");
+      },
+    },
+    {
+      label: "Share profile",
+      failed: "Could not copy the link",
+      icon: () => <ShareIcon size={18} />,
+      onClick: () => {
+        after();
+        return copyAndSay(profileLink(userId), "Profile link copied");
+      },
+    },
+  );
+  if (!isMe) {
+    about.push({
+      label: "Verify",
+      icon: () => <ShieldIcon size={18} />,
+      onClick: () => {
+        done();
+        void askToVerify(userId);
+      },
+    });
+  }
+
+  const role: MenuItem[] = [];
+  const ranks = perms?.assignable_ranks ?? [];
+  if (roomId && ranks.length > 0) {
+    role.push({
+      label: "Role",
+      icon: () => <UsersIcon size={18} />,
+      items: [...ranks]
+        .sort((a, b) => b - a)
+        .map((rank) => ({
+          label: RANK_NAMES[rank] ?? `Rank ${rank}`,
+          checked: perms?.rank === rank,
+          failed: "Could not change the role",
+          onClick: () => {
+            if (perms?.rank === rank) return;
+            // Nobody can take an admin's rank back from them.
+            if (rank === 100) return askModeration("admin", subject);
+            done();
+            return setUserRank(roomId, userId, rank).then(changed);
+          },
+        })),
+    });
+  }
+
+  const silence: MenuItem[] = [];
   // Power level -1: the person stays in the room but can't write in it.
-  if (roomId && perms?.assignable_ranks.includes(-1)) {
-    const silenced = perms.rank === -1;
-    risky.push({
-      label: silenced ? "Unmute in room" : "Mute in room",
+  if (roomId && ranks.includes(-1)) {
+    const silenced = perms?.rank === -1;
+    silence.push({
+      label: silenced ? "Let them write again" : "Stop them writing here",
       icon: () => <EyeOffIcon size={18} />,
       danger: !silenced,
+      failed: "Could not change the role",
       onClick: () => {
-        setUserRank(roomId, userId, silenced ? 0 : -1).catch((e) => console.warn("could not change the rank", e));
-        closeProfile();
-        after();
+        if (!silenced) return askModeration("mute", subject);
+        done();
+        return setUserRank(roomId, userId, 0).then(changed);
       },
     });
   }
   if (!isMe) {
-    risky.push({
-      label: isUserMuted(userId) ? "Unmute notifications" : "Mute notifications",
+    const silenced = isUserMuted(userId);
+    silence.push({
+      label: silenced ? "Stop silencing" : "Silence their notifications",
       icon: () => <BellOffIcon size={18} />,
-      danger: !isUserMuted(userId),
+      danger: !silenced,
+      failed: "Could not change the notifications",
       onClick: () => {
-        muteUser(userId, !isUserMuted(userId));
         after();
+        return muteUser(userId, !silenced);
       },
     });
   }
-  if (roomId && perms?.can_kick) {
+
+  const risky: MenuItem[] = [];
+  const standing = perms?.membership ?? null;
+  if (roomId && perms?.can_remove_messages) {
     risky.push({
-      label: "Kick from room",
-      icon: () => <DoorIcon size={18} />,
+      label: "Remove recent messages",
+      icon: () => <TrashIcon size={18} />,
       danger: true,
-      onClick: () => setModeration({ kind: "kick", subject }),
+      onClick: () => askModeration("remove-messages", subject),
     });
   }
-  if (roomId && perms?.can_ban) {
+  if (roomId && perms?.can_kick && standing === "joined") {
     risky.push({
-      label: "Ban from room",
+      label: "Remove from room",
+      icon: () => <DoorIcon size={18} />,
+      danger: true,
+      onClick: () => askModeration("kick", subject),
+    });
+  }
+  if (roomId && perms?.can_kick && standing === "invited") {
+    risky.push({
+      label: "Cancel invitation",
+      icon: () => <CloseIcon size={18} />,
+      danger: true,
+      onClick: () => askModeration("cancel-invitation", subject),
+    });
+  }
+  if (roomId && standing === "banned") {
+    if (perms?.can_unban) {
+      risky.push({
+        label: "Unban",
+        icon: () => <CheckIcon size={18} />,
+        onClick: () => askModeration("unban", subject),
+      });
+    }
+  } else if (roomId && perms?.can_ban) {
+    risky.push({
+      label: "Ban",
       icon: () => <BanIcon size={18} />,
       danger: true,
-      onClick: () => setModeration({ kind: "ban", subject }),
+      onClick: () => askModeration("ban", subject),
     });
   }
   if (!isMe) {
@@ -152,30 +314,52 @@ export function userMenuItems(
       label: perms?.ignored ? "Stop ignoring" : "Ignore",
       icon: () => <BanIcon size={18} />,
       danger: !perms?.ignored,
-      onClick: () => setModeration({ kind: perms?.ignored ? "unignore" : "ignore", subject }),
+      onClick: () => askModeration(perms?.ignored ? "unignore" : "ignore", subject),
     });
   }
-  return risky.length > 0 ? [...items, "separator", ...risky] : items;
+  return groups(reach, about, role, silence, risky);
 }
 
 /** Right-click on a name or avatar. */
 export function openUserMenu(e: MouseEvent, subject: Subject) {
   e.preventDefault();
-  const { clientX: x, clientY: y } = e;
+  const { x, y, keyboard } = menuPoint(e);
+  const anchor = subject.anchor ?? (e.currentTarget instanceof Element ? e.currentTarget : undefined);
+  const named = { ...subject, anchor };
   const perms = subject.roomId
     ? userPermissions(subject.roomId, subject.userId).catch(() => null)
     : Promise.resolve(null);
-  perms.then((p) => openContextMenuAt(x, y, userMenuItems(subject, p)));
+  perms.then((p) => openContextMenuAt(x, y, userMenuItems(named, p), { keyboard }));
 }
 
-const COPY = {
-  kick: { title: "Kick from room", verb: "Kick", busy: "Kicking…", reason: true },
-  ban: { title: "Ban from room", verb: "Ban", busy: "Banning…", reason: true },
-  ignore: { title: "Ignore user", verb: "Ignore", busy: "Ignoring…", reason: false },
-  unignore: { title: "Stop ignoring user", verb: "Stop ignoring", busy: "Working…", reason: false },
+type Words = { title: string; verb: string; busy: string; danger: boolean; reason?: boolean };
+
+const COPY: Record<ModerationKind, Words> = {
+  kick: { title: "Remove from room", verb: "Remove", busy: "Removing…", danger: true, reason: true },
+  ban: { title: "Ban from room", verb: "Ban", busy: "Banning…", danger: true, reason: true },
+  unban: { title: "Unban", verb: "Unban", busy: "Unbanning…", danger: false },
+  "cancel-invitation": {
+    title: "Cancel invitation",
+    verb: "Cancel invitation",
+    busy: "Cancelling…",
+    danger: true,
+  },
+  "remove-messages": {
+    title: "Remove recent messages",
+    verb: "Remove messages",
+    busy: "Removing…",
+    danger: true,
+  },
+  admin: { title: "Make admin", verb: "Make admin", busy: "Working…", danger: true },
+  mute: { title: "Stop them writing", verb: "Stop them writing", busy: "Working…", danger: true },
+  ignore: { title: "Ignore user", verb: "Ignore", busy: "Ignoring…", danger: true },
+  unignore: { title: "Stop ignoring user", verb: "Stop ignoring", busy: "Working…", danger: false },
 };
 
-/** Mount once (in Chat): the confirmation of kick, ban and ignore, and why a
+/** Most messages one go removes: the backend never takes more. */
+const MOST_MESSAGES = 100;
+
+/** Mount once (in Chat): the confirmations of what hurts someone, and why a
  * verification could not be asked for. */
 export function ModerationDialog() {
   return (
@@ -199,49 +383,140 @@ function Confirm(props: { moderation: Moderation }) {
   const m = props.moderation;
   const copy = COPY[m.kind];
   const [reason, setReason] = createSignal("");
+  const [count, setCount] = createSignal(20);
+  const [outcome, setOutcome] = createSignal<{ removed: number; failed: number } | null>(null);
   const { busy, error, run } = useAction();
   const name = untrack(() => nameOf(m.subject));
-  const detail = {
-    kick: `${name} will be removed from the room. They can join again.`,
-    ban: `${name} will be removed from the room and cannot join again until unbanned.`,
-    ignore: `Everything ${name} sends will be hidden from you, in every room.`,
-    unignore: `You will see what ${name} sends again.`,
-  }[m.kind];
+  // The room's name is asked for when nobody gave it: the button waits for it,
+  // so that nobody confirms something about a room they were not told.
+  const [room, setRoom] = createSignal(m.subject.roomName ?? "");
+  const needsName = !!m.subject.roomId && !m.subject.roomName;
+  const [named, setNamed] = createSignal(!needsName);
+  if (needsName) {
+    roomSettings(m.subject.roomId!)
+      .then((s) => setRoom(s.name.trim()))
+      .catch(() => undefined)
+      .finally(() => setNamed(true));
+  }
+  const where = () => (room() ? room() : "this room");
+  const who = () => <strong>{name}</strong>;
+  const detail = () =>
+    ({
+      kick: <>{who()} will be removed from <strong>{where()}</strong>. They can join again.</>,
+      ban: <>{who()} will be removed from <strong>{where()}</strong> and cannot join again until unbanned.</>,
+      unban: <>{who()} will be able to join <strong>{where()}</strong> again.</>,
+      "cancel-invitation": <>The invitation of {who()} to <strong>{where()}</strong> will be cancelled.</>,
+      "remove-messages": (
+        <>
+          The latest messages {who()} sent in <strong>{where()}</strong> will be removed for everyone, among the
+          messages loaded here. This can't be undone.
+        </>
+      ),
+      admin: (
+        <>
+          {who()} will be an admin of <strong>{where()}</strong> and able to change everything there. You won't be
+          able to take this back.
+        </>
+      ),
+      mute: <>{who()} will stay in <strong>{where()}</strong> but won't be able to write there.</>,
+      ignore: <>Everything {who()} sends will be hidden from you, in every room.</>,
+      unignore: <>You will see what {who()} sends again.</>,
+    })[m.kind];
 
   async function go() {
     const { userId, roomId } = m.subject;
-    const done = await run(async () => {
-      if (m.kind === "kick") await kickUser(roomId!, userId, reason());
-      else if (m.kind === "ban") await banUser(roomId!, userId, reason());
-      else await setUserIgnored(userId, m.kind === "ignore");
-      return true;
+    const result = await run(async () => {
+      switch (m.kind) {
+        case "kick":
+          await kickUser(roomId!, userId, reason());
+          break;
+        case "ban":
+          await banUser(roomId!, userId, reason());
+          break;
+        case "unban":
+          await unbanUser(roomId!, userId);
+          break;
+        case "cancel-invitation":
+          await cancelInvitation(roomId!, userId);
+          break;
+        case "admin":
+          await setUserRank(roomId!, userId, 100);
+          break;
+        case "mute":
+          await setUserRank(roomId!, userId, -1);
+          break;
+        case "remove-messages":
+          return removeRecentMessages(roomId!, userId, count());
+        default:
+          await setUserIgnored(userId, m.kind === "ignore");
+      }
+      return true as const;
     });
-    if (done) {
-      setModeration(null);
-      closeProfile();
+    if (result === undefined) return;
+    if (m.kind !== "ignore" && m.kind !== "unignore") changed();
+    if (typeof result === "object") {
+      setOutcome(result);
+      return;
     }
+    setModeration(null);
+    closeProfile();
   }
+
+  const finish = () => {
+    setModeration(null);
+    closeProfile();
+  };
+  const report = () => {
+    const o = outcome()!;
+    if (o.removed === 0 && o.failed === 0) return `${name} has no messages loaded in ${where()} to remove.`;
+    const removed = `${o.removed} message${o.removed === 1 ? "" : "s"} removed.`;
+    return o.failed > 0 ? `${removed} ${o.failed} could not be removed.` : removed;
+  };
 
   return (
     <Modal title={copy.title} onClose={() => setModeration(null)}>
-      <p class="muted">{detail}</p>
-      <Show when={copy.reason}>
-        <label class="profile-field">
-          <span class="profile-label">Reason (optional, they see it)</span>
-          <input value={reason()} maxlength={200} onInput={(e) => setReason(e.currentTarget.value)} />
-        </label>
+      <Show
+        when={outcome()}
+        fallback={
+          <>
+            <p class="muted">{detail()}</p>
+            <Show when={copy.reason}>
+              <label class="profile-field">
+                <span class="profile-label">Reason (optional, they see it)</span>
+                <input value={reason()} maxlength={200} onInput={(e) => setReason(e.currentTarget.value)} />
+              </label>
+            </Show>
+            <Show when={m.kind === "remove-messages"}>
+              <label class="profile-field">
+                <span class="profile-label">How many of their latest messages (up to {MOST_MESSAGES})</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={MOST_MESSAGES}
+                  value={count()}
+                  onInput={(e) => setCount(Math.max(1, Math.min(MOST_MESSAGES, Math.floor(e.currentTarget.valueAsNumber) || 1)))}
+                />
+              </label>
+            </Show>
+            <Show when={error()}>
+              <p class="error small">{error()}</p>
+            </Show>
+            <div class="modal-actions">
+              <button class="link" onClick={() => setModeration(null)} disabled={busy()}>
+                Cancel
+              </button>
+              <button class={copy.danger ? "danger" : ""} onClick={go} disabled={busy() || !named()}>
+                {busy() ? copy.busy : copy.verb}
+              </button>
+            </div>
+          </>
+        }
+      >
+        <p>{report()}</p>
+        <div class="modal-actions">
+          <button onClick={finish}>Close</button>
+        </div>
       </Show>
-      <Show when={error()}>
-        <p class="error small">{error()}</p>
-      </Show>
-      <div class="modal-actions">
-        <button class="link" onClick={() => setModeration(null)} disabled={busy()}>
-          Cancel
-        </button>
-        <button class={m.kind === "unignore" ? "" : "danger"} onClick={go} disabled={busy()}>
-          {busy() ? copy.busy : copy.verb}
-        </button>
-      </div>
     </Modal>
   );
 }

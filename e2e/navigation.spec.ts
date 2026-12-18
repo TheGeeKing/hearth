@@ -275,30 +275,31 @@ test.describe("switching rooms", () => {
     await expect(app.locator(".room-item.selected")).toHaveText(/photos/);
   });
 
-  test("leaving a room goes back to the empty view, and its space does not reopen it", async ({ app }) => {
+  test("leaving a room moves to the next one, and its space does not reopen it", async ({ app }) => {
     await openApp(app);
     await openRoom(app, "Garden Club", "general");
-    await headerButton(app, "Leave room").click();
-    await fake.answer(app, "leave_room", undefined);
+    await app.locator(".room-item", { hasText: "general" }).first().click({ button: "right" });
+    await app.getByRole("menuitem", { name: "Leave room" }).click();
     await app.getByRole("dialog").getByRole("button", { name: "Leave" }).click();
-    await expect(app.getByText("Pick a conversation on the left.")).toBeVisible();
+    await expect(bodies(roomView(app))).toHaveText(PHOTOS);
     await updateRooms(app, null, "!general:x");
     await expect(app.locator(".room-item", { hasText: "general" })).toHaveCount(0);
 
     await app.getByRole("button", { name: "Direct messages", exact: true }).click();
     await expect(bodies(roomView(app))).toHaveText(["Everything is encrypted now"]);
     await app.getByRole("button", { name: "Garden Club", exact: true }).click();
-    await expect(app.locator(".room-item", { hasText: "photos" })).toBeVisible();
+    await expect(app.locator(".room-item.selected")).toHaveText(/photos/);
     await expect(app.getByText("Opening room…")).toHaveCount(0);
   });
 
-  test.fixme("a room we are removed from while it is open says so", async ({ app }) => {
-    // It shows "Opening room…" for good: the view cannot tell a room that is gone
-    // from one that was just joined and has not arrived yet.
+  test("a room we are removed from while it is open says so, and a room not arrived yet still waits", async ({ app }) => {
     await openApp(app);
     await openRoom(app, "Garden Club", "general");
     await updateRooms(app, null, "!general:x");
+    await expect(app.getByRole("heading", { name: "You are no longer in this room" })).toBeVisible();
     await expect(app.getByText("Opening room…")).toHaveCount(0);
+    await app.getByRole("button", { name: "Back to the list" }).click();
+    await expect(app.locator(".space-home").getByRole("heading", { name: "Garden Club" })).toBeVisible();
   });
 
   test("a declined invitation closes; an accepted one turns into the room", async ({ app }) => {
@@ -313,6 +314,20 @@ test.describe("switching rooms", () => {
     await updateRooms(app, { is_invite: true }, "!invited:x");
     await app.getByRole("button", { name: "Decline" }).click();
     await expect(app.getByText("Pick a conversation on the left.")).toBeVisible();
+  });
+
+  test("a declined invitation closes when the list drops it before the answer arrives", async ({ app }) => {
+    await openApp(app);
+    await app.getByRole("button", { name: "Direct messages", exact: true }).click();
+    await pickRoom(app, "Book club");
+    await fake.hold(app, "decline_invite");
+    await app.getByRole("button", { name: "Decline" }).click();
+    await fake.waiting(app, "decline_invite");
+    // The sync reports the room gone before the call returns.
+    await updateRooms(app, null, "!invited:x");
+    await fake.release(app, "decline_invite");
+    await expect(app.getByText("Pick a conversation on the left.")).toBeVisible();
+    await expect(app.getByRole("heading", { name: "You are no longer in this room" })).toHaveCount(0);
   });
 });
 
@@ -355,15 +370,62 @@ test.describe("moving around a long room", () => {
     await inView(line(app, 299));
   });
 
-  test.fixme("a pinned message that is not loaded yet is fetched and reached", async ({ app }) => {
-    // Nothing happens on the click: pins and quotes only reach loaded messages,
-    // while a search result loads the history it needs.
+  test("a pinned message that is not loaded yet is fetched and reached", async ({ app }) => {
     await longRoom(app);
     await fake.setHistory(app, "!general:x", [lines(50, 100), lines(0, 50)]);
     await fake.answer(app, "pinned_messages", pin(10));
     await headerButton(app, "Pinned messages").click();
+    await fake.hold(app, "paginate_back");
     await app.locator(".pinned-jump").click();
+    await fake.waiting(app, "paginate_back");
+    await expect(app.getByText("Loading the message…")).toBeVisible();
+    await fake.unhold(app, "paginate_back");
     await inView(line(app, 10));
+    await expect(app.getByText("Loading the message…")).toHaveCount(0);
+  });
+
+  test("a pinned message that cannot be loaded says why", async ({ app }) => {
+    await longRoom(app);
+    await fake.answer(app, "pinned_messages", pin(10));
+    await fake.fail(app, "paginate_back", "server unreachable");
+    await headerButton(app, "Pinned messages").click();
+    await app.locator(".pinned-jump").click();
+    await expect(app.getByText("server unreachable")).toBeVisible();
+    await expect(app.getByText("Loading the message…")).toHaveCount(0);
+  });
+
+  test("a quote and a pin notice lead to a message that is not loaded yet", async ({ app }) => {
+    await openApp(app);
+    const quote = { event_id: "$l10", sender: "@maya:matrix.org", sender_name: "Maya", body: "line 10.", unavailable: false };
+    const notice = { kind: "state", body: "Maya pinned a message to this room.", media: null, link: { text: "a message", event_id: "$l20" }, subject: null };
+    await fake.setTimeline(app, "!general:x", [
+      ...lines(100, 300),
+      message("$answer", ...MAYA, "My answer", { in_reply_to: quote }),
+      message("$notice", ...MAYA, "", { content: notice }),
+    ]);
+    await fake.setHistory(app, "!general:x", [lines(50, 100), lines(0, 50)]);
+    await openRoom(app, "Garden Club", "general");
+    await app.getByRole("button", { name: "Jump to replied message" }).click();
+    await inView(line(app, 10));
+    await jumpToPresent(app).click();
+    await app.getByRole("button", { name: "a message", exact: true }).click();
+    await inView(line(app, 20));
+  });
+
+  test("scrolling away gives up a jump that is still loading", async ({ app }) => {
+    await longRoom(app);
+    await fake.setHistory(app, "!general:x", [lines(50, 100), lines(0, 50)]);
+    await fake.answer(app, "pinned_messages", pin(10));
+    await headerButton(app, "Pinned messages").click();
+    await fake.hold(app, "paginate_back");
+    await app.locator(".pinned-jump").click();
+    await fake.waiting(app, "paginate_back");
+    await app.locator(".timeline-scroll").hover();
+    await app.mouse.wheel(0, 50);
+    await expect(app.getByText("Loading the message…")).toHaveCount(0);
+    await fake.unhold(app, "paginate_back");
+    await app.waitForTimeout(300);
+    await inView(line(app, 299));
   });
 
   test("a search result that no longer exists says so and leaves the view alone", async ({ app }) => {
@@ -372,7 +434,7 @@ test.describe("moving around a long room", () => {
     await app.keyboard.press("Control+f");
     await app.getByPlaceholder("Search general").fill("line");
     await app.locator(".search-hit").click();
-    await expect(app.getByText("That message is too far back to jump to.")).toBeVisible();
+    await expect(app.getByText("That message could not be found in this room.")).toBeVisible();
     await inView(line(app, 299));
   });
 
@@ -485,4 +547,16 @@ test.describe("moving around a long room", () => {
     expect(read).not.toContain("!photos:x");
     expect(read).toContain("!general:x");
   });
+});
+
+test("a space reopens its last room after a restart", async ({ app }) => {
+  await openApp(app);
+  const space = app.getByRole("button", { name: "Garden Club", exact: true });
+  await space.click();
+  await app.locator(".room-item", { hasText: "photos" }).first().click();
+  await expect(app.locator(".timeline-header h2")).toContainText("photos");
+
+  await app.reload();
+  await space.click();
+  await expect(app.locator(".timeline-header h2")).toContainText("photos");
 });

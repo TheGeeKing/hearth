@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { onSettledAsync } from "./lib/lifecycle";
+import { messageNav } from "./lib/messageNav";
 import { listen } from "@tauri-apps/api/event";
 import {
   closeThread,
@@ -9,11 +10,11 @@ import {
   type TimelineItem,
 } from "./lib/api";
 import { rememberEmoji } from "./lib/emoji";
-import Composer from "./Composer";
+import Composer, { ReadOnlyNotice } from "./Composer";
 import DeleteDialog from "./DeleteDialog";
 import { FloatingEmojiPicker } from "./Pickers";
 import { applyDiffsPlain, type ListDiff } from "./lib/listDiff";
-import Message, { type MessageActions } from "./Message";
+import Message, { flashMessage, type MessageActions } from "./Message";
 import { CloseIcon, ThreadIcon } from "./icons";
 
 type ThreadUpdate = { room_id: string; thread_id: string; diffs: ListDiff<TimelineItem>[] };
@@ -61,6 +62,13 @@ export default function Thread(props: {
       );
     },
     onPickReaction: (ev, anchor) => setReactPicker({ ev, anchor }),
+    onJumpToEvent: (eventId) => {
+      // The room's own timeline doesn't have the replies of a thread.
+      const here = scroller.querySelector<HTMLElement>(`.message[data-event-id="${CSS.escape(eventId)}"]`);
+      if (!here) return props.actions.onJumpToEvent(eventId);
+      here.scrollIntoView({ behavior: "smooth", block: "center" });
+      flashMessage(here);
+    },
   }));
 
   function editLastOwnMessage() {
@@ -73,6 +81,7 @@ export default function Thread(props: {
   const replies = () => events().filter((e) => e.event_id !== props.threadId);
 
   onSettledAsync(async (cleanup, gone) => {
+    cleanup(messageNav(scroller));
     const unlisten = await listen<ThreadUpdate>("thread-timeline", (e) => {
       if (e.payload.room_id !== props.roomId || e.payload.thread_id !== props.threadId) return;
       setItems((old) => applyDiffsPlain(old, e.payload.diffs));
@@ -147,10 +156,11 @@ export default function Thread(props: {
           )}
         </For>
         <Show when={events().length > 0 && replies().length === 0}>
-          <p class="muted small center pad">No replies yet. Send the first one to start the thread.</p>
+          <p class="muted small center pad">No replies yet.{props.actions.permissions().can_send ? " Send the first one to start the thread." : ""}</p>
         </Show>
       </div>
 
+      <Show when={props.actions.permissions().can_send} fallback={<ReadOnlyNotice />}>
       <Composer
         roomId={props.roomId}
         threadId={props.threadId}
@@ -164,6 +174,7 @@ export default function Thread(props: {
         onOpenSettings={props.onOpenSettings}
         onOpenStore={props.onOpenStore}
       />
+      </Show>
 
       <Show when={deleting()}>
         {(ev) => (

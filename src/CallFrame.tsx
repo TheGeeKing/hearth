@@ -5,6 +5,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { createSignal, Show } from "solid-js";
 import { callFromWidget, startCall, stopCall } from "./lib/api";
+import { theme } from "./lib/appearance";
 import { onSettledAsync } from "./lib/lifecycle";
 
 type Call = { roomId: string; url: string; origin: string };
@@ -32,8 +33,7 @@ export async function openCall(roomId: string, join = false) {
   }
   setStarting(true);
   try {
-    const dark = !window.matchMedia("(prefers-color-scheme: light)").matches;
-    const started = await startCall(roomId, join ? "join" : "start", dark);
+    const started = await startCall(roomId, join ? "join" : "start", theme() === "dark");
     setCall({ roomId, ...started });
   } catch (e) {
     setProblem(String(e));

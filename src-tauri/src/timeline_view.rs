@@ -257,6 +257,8 @@ pub enum TimelineItemView {
         edited: bool,
         /// "sending" | "failed" | "sent" for local echoes, null for remote events.
         send_state: Option<&'static str>,
+        /// Why it could not be sent, when `send_state` is "failed".
+        send_error: Option<String>,
         reactions: Vec<ReactionView>,
         in_reply_to: Option<ReplyView>,
         /// Set when this message is the root of a thread.
@@ -285,6 +287,19 @@ pub enum TimelineItemView {
 }
 
 impl TimelineItemView {
+    /// The same item with nothing to change it: for a view whose messages the
+    /// live timeline, which the commands act on, may not have.
+    pub fn read_only(mut self) -> Self {
+        if let Self::Event {
+            item_ref, can_edit, ..
+        } = &mut self
+        {
+            *item_ref = None;
+            *can_edit = false;
+        }
+        self
+    }
+
     /// The message as a search index entry, if it is one worth indexing.
     pub fn searchable(&self, room_id: &str) -> Option<crate::search::Doc> {
         let Self::Event {
@@ -353,7 +368,7 @@ fn profile_avatar(profile: &TimelineDetails<matrix_sdk_ui::timeline::Profile>) -
         TimelineDetails::Ready(profile) => profile
             .avatar_url
             .clone()
-            .map(|url| source_json(&MediaSource::Plain(url))),
+            .and_then(|url| crate::media::plain_source(&url)),
         _ => None,
     }
 }
@@ -381,6 +396,10 @@ fn event_view(id: String, ev: &EventTimelineItem, own_user_id: &UserId) -> Timel
         EventSendState::SendingFailed { .. } => "failed",
         EventSendState::Sent { .. } => "sent",
     });
+    let send_error = match ev.send_state() {
+        Some(EventSendState::SendingFailed { error, .. }) => Some(error.to_string()),
+        _ => None,
+    };
     let item_ref = match ev.identifier() {
         TimelineEventItemId::EventId(event_id) => Some(event_id.to_string()),
         TimelineEventItemId::TransactionId(txn_id) => Some(txn_id.to_string()),
@@ -497,6 +516,7 @@ fn event_view(id: String, ev: &EventTimelineItem, own_user_id: &UserId) -> Timel
         content,
         edited,
         send_state,
+        send_error,
         reactions,
         in_reply_to,
         thread,
@@ -1281,5 +1301,69 @@ mod mention_link_tests {
             "[room](https://matrix.to/#/#r:x.org)"
         );
         assert_eq!(unlink_user_mentions("plain ] text", &[]), "plain ] text");
+    }
+}
+
+#[cfg(test)]
+mod read_only_tests {
+    use super::*;
+
+    fn event(item_ref: Option<&str>) -> TimelineItemView {
+        TimelineItemView::Event {
+            id: "$e:hs.org".into(),
+            item_ref: item_ref.map(str::to_owned),
+            event_id: Some("$e:hs.org".into()),
+            sender: "@maya:hs.org".into(),
+            sender_name: None,
+            sender_avatar: None,
+            is_own: true,
+            timestamp: 1,
+            content: ContentView {
+                kind: "text",
+                body: "hello".into(),
+                media: None,
+                link: None,
+                subject: None,
+                html: None,
+                poll: None,
+                location: None,
+                live: None,
+            },
+            edited: false,
+            send_state: None,
+            send_error: None,
+            reactions: Vec::new(),
+            in_reply_to: None,
+            thread: None,
+            can_edit: true,
+            can_reply: true,
+            mentions: Vec::new(),
+            mentions_me: false,
+            read_by: Vec::new(),
+            shield: None,
+        }
+    }
+
+    /// The old messages view has nothing for the commands to act on, but still
+    /// says which event it shows (for jumps, replies and links).
+    #[test]
+    fn a_read_only_message_cannot_be_acted_on_but_keeps_its_event() {
+        let json = serde_json::to_value(event(Some("$e:hs.org")).read_only()).unwrap();
+        assert_eq!(json["item_ref"], serde_json::Value::Null);
+        assert_eq!(json["can_edit"], false);
+        assert_eq!(json["event_id"], "$e:hs.org");
+        assert_eq!(json["content"]["body"], "hello");
+        assert_eq!(json["can_reply"], true);
+    }
+
+    #[test]
+    fn other_items_are_left_as_they_are() {
+        let divider = TimelineItemView::DateDivider {
+            id: "d".into(),
+            timestamp: 5,
+        };
+        let json = serde_json::to_value(divider.read_only()).unwrap();
+        assert_eq!(json["type"], "dateDivider");
+        assert_eq!(json["timestamp"], 5);
     }
 }

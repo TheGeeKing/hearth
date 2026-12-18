@@ -11,10 +11,25 @@ export type SpaceSort = "manual" | "recent";
 /** Order of the rooms and DMs in the sidebar. */
 export type RoomSort = "recent" | "unread" | "az" | "custom";
 
+/** Light or dark, or whichever the system uses. */
+export type ThemeChoice = "system" | "light" | "dark";
+
+/** What the row of chips above the room list keeps: everything, or one kind of conversation. */
+export type ListChip = "all" | "unread" | "favourites" | "people";
+
+export type TextSize = "small" | "default" | "large" | "larger";
+
+// public/theme.js reads `theme`, `textSize` and `compact` before the app loads.
 export type Prefs = {
+  theme: ThemeChoice;
+  textSize: TextSize;
+  /** Less space between messages and between rooms. */
+  compact: boolean;
   roomSort: RoomSort;
   /** Room IDs in the order the user dragged them (custom sort). */
   roomOrder: string[];
+  /** The chip chosen above the room list. */
+  listFilter: ListChip;
   /** Spaces follow the order dragged on the rail, or the latest message. */
   spaceSort: SpaceSort;
   /** Space IDs in the order the user dragged them (manual sort). */
@@ -24,6 +39,8 @@ export type Prefs = {
    * clicked. Otherwise they show a still frame, which also uses far less memory.
    */
   animatedImages: AnimatedImages;
+  /** Sub-spaces folded in the sidebar, by space ID. */
+  collapsedSpaces: string[];
   /** The Rooms view only lists rooms that don't belong to a joined space. */
   hideSpaceRooms: boolean;
   /** Show a preview card under messages that contain a link. */
@@ -50,11 +67,16 @@ export type Prefs = {
 
 const KEY = "prefs";
 const DEFAULTS: Prefs = {
+  theme: "system",
+  textSize: "default",
+  compact: false,
   roomSort: "recent",
   roomOrder: [],
+  listFilter: "all",
   spaceSort: "manual",
   spaceOrder: [],
   animatedImages: "hover",
+  collapsedSpaces: [],
   hideSpaceRooms: false,
   linkPreviews: true,
   encryptedLinkPreviews: false,
