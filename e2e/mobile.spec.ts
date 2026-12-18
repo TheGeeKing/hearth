@@ -239,6 +239,8 @@ test.describe("phone layout", () => {
       await expect(sheet.getByRole("menuitem", { name, exact: true })).toBeVisible();
     }
     await expect(sheet.getByRole("button", { name: "Add reaction" })).toBeVisible();
+    // A follow-up message shows no time in the list: the sheet says when it was sent.
+    await expect(sheet).toContainText(/\d{1,2}:\d{2}/);
     await sheet.getByRole("menuitem", { name: "Reply", exact: true }).click();
     await expect(sheet).toBeHidden();
     await expect(app.locator(".composer-context")).toBeVisible();

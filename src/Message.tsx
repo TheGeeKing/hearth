@@ -899,7 +899,7 @@ export default function Message(props: {
     if (isNarrow() || isTouch()) {
       const target = e.currentTarget as HTMLElement;
       // The time under the pointer elsewhere: a follow-up message shows none.
-      items.push({ heading: formatDay(ev().timestamp) });
+      items.push({ heading: `${formatDay(ev().timestamp)}, ${formatTime(ev().timestamp)}` });
       if (canReact()) {
         items.push({
           reactions: frequentEmoji(5),
