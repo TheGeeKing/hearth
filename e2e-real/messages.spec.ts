@@ -135,6 +135,25 @@ for (const encrypted of [false, true]) {
     expect(await mine("reply lost")).toHaveLength(encrypted ? 2 : 1);
     await expect(message(app.page, "reply lost")).toHaveCount(1);
   });
+
+  test(`[2] after a lost reply the next message goes out with no Retry (${kind} room)`, async ({ aliceApp: alice }) => {
+    const { app, proxy } = alice;
+    const { mine, wait } = await openedRoom(alice, "Lost replies alone", encrypted);
+
+    const from = proxy.sends.length;
+    proxy.mode = "lose-send-replies";
+    await sendMessage(app, "reply lost");
+    await wait(1, "reply lost");
+    // The network is back and nobody clicks Retry: the app switches its send queue on itself.
+    proxy.mode = "online";
+    await sendMessage(app, "after");
+    await wait(encrypted ? 2 : 1, "after");
+    // The first message was sent again with the same transaction ID, so the server has it once.
+    await expect.poll(() => mine("reply lost").then((m) => m.length), { message: "the first message, once" })
+      .toBe(encrypted ? 2 : 1);
+    expect(new Set(proxy.sends.slice(from).filter((x) => x.forwarded).map((x) => x.txnId)).size).toBe(2);
+    await expect(message(app.page, "reply lost")).toHaveCount(1);
+  });
 }
 
 /** Start Alice's app again on the same folder and proxy, signed in as before. */
