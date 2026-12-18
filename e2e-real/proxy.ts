@@ -4,7 +4,8 @@ import type { Socket } from "node:net";
 /**
  * `online`: pass everything on.
  * `offline`: the network is gone: every connection is cut, now and later, but the port stays open.
- * `lose-send-replies`: a message goes through, but its reply never reaches the app.
+ * `lose-send-replies`: a message goes through, but nothing comes back to the app: not the reply, and
+ * not the sync that would show the message (the app takes an event of its own from sync as sent).
  */
 export type Mode = "online" | "offline" | "lose-send-replies";
 
@@ -83,7 +84,7 @@ export class Proxy {
     const path = req.url ?? "/";
     const send = req.method === "PUT" ? SEND.exec(path) : null;
     if (SYNC.test(path)) this.syncs++;
-    if (!send) return this.forward(req, res, path);
+    if (!send) return this.current === "lose-send-replies" ? req.socket.destroy() : this.forward(req, res, path);
 
     const [, roomId, type, txnId] = send.map(decodeURIComponent);
     const chunks: Buffer[] = [];

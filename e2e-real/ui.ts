@@ -76,3 +76,34 @@ export async function countBody(matrix: Matrix, roomId: string, body: string): P
 }
 
 export { MatrixError };
+
+/**
+ * A room of this person, made over HTTP, with encryption when asked. The
+ * app finds it by itself through its sync; `openRoom` shows it.
+ */
+export async function makeRoom(matrix: Matrix, name: string, encrypted: boolean): Promise<string> {
+  return matrix.createRoom({
+    name,
+    preset: "private_chat",
+    initial_state: encrypted
+      ? [{ type: "m.room.encryption", state_key: "", content: { algorithm: "m.megolm.v1.aes-sha2" } }]
+      : [],
+  });
+}
+
+/** Wait until the homeserver has `count` message events from `sender` that match `has` (all of them when omitted). */
+export async function waitForEvents(
+  matrix: Matrix,
+  roomId: string,
+  sender: string,
+  count: number,
+  has?: (e: Event) => boolean,
+): Promise<Event[]> {
+  let found: Event[] = [];
+  await expect
+    .poll(async () => (found = (await messageEvents(matrix, roomId, sender)).filter((e) => !has || has(e))).length, {
+      message: `events of ${sender} on the homeserver`,
+    })
+    .toBe(count);
+  return found;
+}
