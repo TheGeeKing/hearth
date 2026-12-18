@@ -23,8 +23,13 @@ if (args.includes("--os-input")) {
 const inDocker = args.includes("--linux");
 const playwrightArgs = args.filter((a) => a !== "--linux");
 
+// No shell: `pnpm` is a .cmd shim on Windows, which cannot be spawned without one, so it runs
+// through node on the script pnpm itself runs from (`npm_execpath`).
+const pnpmScript = /\.[cm]?js$/.test(process.env.npm_execpath ?? "") ? process.env.npm_execpath : undefined;
 const run = (command, args, options = {}) =>
-  spawnSync(command, args, { stdio: "inherit", shell: true, ...options });
+  command === "pnpm" && pnpmScript
+    ? spawnSync(process.execPath, [pnpmScript, ...args], { stdio: "inherit", ...options })
+    : spawnSync(command, args, { stdio: "inherit", ...options });
 
 const project = process.env.E2E_COMPOSE_PROJECT ? ["-p", process.env.E2E_COMPOSE_PROJECT] : [];
 const compose = ["compose", ...project, "-f", "dev/e2e/docker-compose.yml"];
@@ -37,13 +42,13 @@ let status = 1;
 
 try {
   if (inDocker || !process.env.E2E_HOMESERVER) {
-    const docker = spawnSync("docker", ["info"], { stdio: "ignore", shell: true });
+    const docker = spawnSync("docker", ["info"], { stdio: "ignore" });
     if (docker.status !== 0) {
       console.error("Start Docker, then run again.");
       process.exit(1);
     }
     // Take the homeserver down at the end only if this run is the one that started it.
-    const running = spawnSync("docker", [...compose, "ps", "-q", "synapse"], { encoding: "utf8", shell: true }).stdout?.trim();
+    const running = spawnSync("docker", [...compose, "ps", "-q", "synapse"], { encoding: "utf8" }).stdout?.trim();
     started = !running;
     // The Linux container starts it too (it waits for it), but a failure reads better here.
     if (run("docker", [...compose, "up", "-d", "--wait", "synapse"]).status !== 0) throw new Error("the homeserver did not start");
