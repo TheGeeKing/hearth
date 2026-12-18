@@ -61,11 +61,19 @@ async function backgroundClick(alice: Person, server: { createUser: typeof creat
   await expect(app.page.getByRole("heading", { name: "Garden club" }).first()).toBeVisible();
   await expect(message(app.page, "hello from carol")).toBeVisible();
   if (receipt) {
-    // The window shows the message in the middle of the room's history: only the newest message on
-    // screen counts as read, so the person goes to the present as the pill says.
+    // The window can show the message in the middle of the room's history: only the newest message
+    // on screen counts as read, so the person goes to the present as the pill says. The pill may
+    // come after the click, so it is looked at again with each reading of the receipt.
     const present = app.page.getByRole("button", { name: "Jump to present" });
-    if (await present.isVisible()) await present.click();
-    await expect.poll(() => a.readReceipt(rooms["Garden club"]), { message: "Alice's read receipt" }).toBe(hello);
+    await expect
+      .poll(
+        async () => {
+          if (await present.isVisible()) await present.click();
+          return a.readReceipt(rooms["Garden club"]);
+        },
+        { message: "Alice's read receipt", timeout: 30_000 },
+      )
+      .toBe(hello);
   }
 
   // A pop-up left over from a room Alice has since left leads nowhere, and does not join it.
