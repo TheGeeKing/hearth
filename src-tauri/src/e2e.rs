@@ -11,6 +11,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use keyring::credential::{Credential, CredentialApi, CredentialBuilderApi, CredentialPersistence};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use tauri::{AppHandle, State, utils::config::AppDirectoriesOverride};
@@ -118,9 +119,13 @@ pub fn keep_off_screen(app: &AppHandle) {
     }
 }
 
+/// Set while a test has put the window on the screen on purpose (see `e2e_to_screen`).
+static ON_SCREEN: AtomicBool = AtomicBool::new(false);
+
 /// Windows puts a window back on a screen when it is shown or finishes opening: send it back.
 pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     if let tauri::WindowEvent::Moved(at) = event
+        && !ON_SCREEN.load(Ordering::SeqCst)
         && at.x > OFF_SCREEN / 2
     {
         let _ = window.set_position(tauri::PhysicalPosition::new(OFF_SCREEN, OFF_SCREEN));
@@ -177,6 +182,29 @@ pub fn e2e_window(app: AppHandle) -> Option<(i32, i32, bool)> {
     let window = tauri::Manager::get_webview_window(&app, "main")?;
     let at = window.outer_position().ok()?;
     Some((at.x, at.y, window.is_visible().ok()?))
+}
+
+/// For the tests that type real keys: bring the window onto the screen and ask for the focus.
+/// Returns its handle, which the key-typing script needs. Only `e2e_off_screen` undoes it.
+#[tauri::command]
+pub fn e2e_to_screen(app: AppHandle) -> Option<i64> {
+    let window = tauri::Manager::get_webview_window(&app, "main")?;
+    ON_SCREEN.store(true, Ordering::SeqCst);
+    let _ = window.set_position(tauri::PhysicalPosition::new(80, 80));
+    let _ = window.show();
+    let _ = window.set_focus();
+    // The window in front is not enough: the web view inside it must hold the keyboard.
+    let _ = AsRef::<tauri::Webview>::as_ref(&window).set_focus();
+    window.hwnd().ok().map(|h| h.0 as i64)
+}
+
+/// Send the window back out of sight after `e2e_to_screen`.
+#[tauri::command]
+pub fn e2e_off_screen(app: AppHandle) {
+    ON_SCREEN.store(false, Ordering::SeqCst);
+    if let Some(window) = tauri::Manager::get_webview_window(&app, "main") {
+        let _ = window.set_position(tauri::PhysicalPosition::new(OFF_SCREEN, OFF_SCREEN));
+    }
 }
 
 /// Credential builder that keeps each secret in its own file.

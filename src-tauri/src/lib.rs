@@ -143,6 +143,10 @@ pub fn run() {
             e2e::e2e_quit,
             #[cfg(feature = "e2e")]
             e2e::e2e_window,
+            #[cfg(feature = "e2e")]
+            e2e::e2e_to_screen,
+            #[cfg(feature = "e2e")]
+            e2e::e2e_off_screen,
             auth::check_homeserver,
             auth::login_password,
             auth::login_oauth,
