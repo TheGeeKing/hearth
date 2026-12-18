@@ -132,19 +132,20 @@ pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     }
 }
 
-/// The page of a test window must behave as the focused one of a person at the screen:
-/// `document.hasFocus()` is what the app reads receipts by, and the window itself is never
-/// given the focus (that would silence its pop-ups). WebView2 is told so over CDP by the test
-/// run; WebKitGTK has no such channel, so the page is given this script when
-/// `HEARTH_E2E_PAGE_FOCUS` is set.
-const PAGE_FOCUS_ENV: &str = "HEARTH_E2E_PAGE_FOCUS";
+/// WebView2 is driven over CDP, which tells the page it has the focus (the window itself is never
+/// given it: that would silence its pop-ups) and reports its errors and console to the test run.
+/// WebKitGTK has no such channel, so when this is `1` the page does both itself, with
+/// `PAGE_SCRIPT`.
+const PAGE_SCRIPT_ENV: &str = "HEARTH_E2E_PAGE_SCRIPT";
 
 /// The file, in the root, that collects what the page reports (see `e2e_problem`).
 pub const PROBLEMS_FILE: &str = "problems.log";
 
-/// What a page runs before anything else: it sends what Playwright reports as `pageerror`
-/// and `console` on WebView2 to `e2e_problem`, which WebKitGTK cannot report to the test run.
-const REPORT_SCRIPT: &str = r#"(() => {
+/// What the page runs before anything else: it has the focus for `document.hasFocus()` (what the
+/// app reads receipts by), and it sends what Playwright reports as `pageerror` and `console` on
+/// WebView2 to `e2e_problem`.
+const PAGE_SCRIPT: &str = r#"(() => {
+  Document.prototype.hasFocus = () => true;
   const queue = [];
   let busy = false;
   const flush = () => {
@@ -178,20 +179,14 @@ const REPORT_SCRIPT: &str = r#"(() => {
   }
 })();"#;
 
-const PAGE_FOCUS_SCRIPT: &str = "Document.prototype.hasFocus = () => true;\n";
-
-/// The script every page of a test window starts with.
-fn init_script(page_focus: bool) -> String {
-    let focus = if page_focus { PAGE_FOCUS_SCRIPT } else { "" };
-    format!("{focus}{REPORT_SCRIPT}")
-}
-
-/// The plugin that gives the page its script (the page of the main window only).
+/// The plugin that gives the page its script (the page of the main window only), when asked to.
 pub fn plugin<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
-    let focus = std::env::var_os(PAGE_FOCUS_ENV).is_some_and(|v| v == "1");
-    tauri::plugin::Builder::new("e2e")
-        .js_init_script(init_script(focus))
-        .build()
+    let builder = tauri::plugin::Builder::new("e2e");
+    if std::env::var_os(PAGE_SCRIPT_ENV).is_some_and(|v| v == "1") {
+        builder.js_init_script(PAGE_SCRIPT).build()
+    } else {
+        builder.build()
+    }
 }
 
 /// One line of `problems.log`: what the page reported, as JSON.
@@ -405,10 +400,9 @@ mod tests {
     }
 
     #[test]
-    fn page_focus_script_only_when_asked() {
-        assert!(init_script(true).starts_with("Document.prototype.hasFocus"));
-        assert!(!init_script(false).contains("hasFocus"));
-        assert!(init_script(false).contains("e2e_problem"));
+    fn page_script_gives_the_focus_and_reports_to_the_command() {
+        assert!(PAGE_SCRIPT.contains("hasFocus = () => true"));
+        assert!(PAGE_SCRIPT.contains("e2e_problem"));
     }
 
     #[test]
