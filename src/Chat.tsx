@@ -294,6 +294,14 @@ export default function Chat(props: {
     return space && !space.is_invite && !space.is_knocked ? space : undefined;
   };
 
+  /** The space whose home is open went away: back to the list. */
+  createEffect(
+    () => homeShown() && !homeSpace(),
+    (gone) => {
+      if (gone) leaveRoom();
+    },
+  );
+
   /** A joined space is not a conversation: choosing one shows its home. */
   const isHomeOnly = (roomId: string) => {
     const room = rooms.find((r) => r.room_id === roomId);
