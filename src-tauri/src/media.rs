@@ -586,8 +586,7 @@ pub async fn save_media(app: AppHandle, src: String, filename: String) -> CmdRes
 /// the file goes to the shared one through the system.
 #[cfg(target_os = "android")]
 async fn write_download(_app: &AppHandle, filename: &str, bytes: &[u8]) -> CmdResult<String> {
-    crate::android_bridge::save_to_downloads(filename, bytes).map_err(err)?;
-    Ok(format!("Download/{filename}"))
+    crate::android_bridge::save_to_downloads(filename, bytes).map_err(err)
 }
 
 #[cfg(not(target_os = "android"))]

@@ -167,6 +167,20 @@ pub fn enable_push(distributor: Option<&str>) -> Result<()> {
     outcome(problem)
 }
 
+/// Tell the push receiver which notifications to raise (see `HearthBridge.setPushFilter`).
+pub fn set_push_filter(filter: &str) -> Result<()> {
+    with_bridge(|env, context, class| {
+        let filter = env.new_string(filter)?;
+        env.call_static_method(
+            class,
+            "setPushFilter",
+            "(Landroid/content/Context;Ljava/lang/String;)V",
+            &[JValue::Object(context), JValue::Object(&filter)],
+        )
+        .map(|_| ())
+    })
+}
+
 pub fn disable_push() -> Result<()> {
     service_call("disablePush")
 }
@@ -180,8 +194,9 @@ fn outcome(problem: String) -> Result<()> {
     }
 }
 
-/// Put a file in the phone's Downloads folder.
-pub fn save_to_downloads(name: &str, bytes: &[u8]) -> Result<()> {
+/// Put a file in the phone's Downloads folder. Returns where it ended up: the
+/// system renames a file whose name is taken.
+pub fn save_to_downloads(name: &str, bytes: &[u8]) -> Result<String> {
     let problem = with_bridge(|env, context, class| {
         let name = env.new_string(name)?;
         let bytes = env.byte_array_from_slice(bytes)?;
@@ -199,7 +214,10 @@ pub fn save_to_downloads(name: &str, bytes: &[u8]) -> Result<()> {
             .l()?;
         string_of(env, out)
     })?;
-    outcome(problem)
+    match problem.strip_prefix("saved:") {
+        Some(path) => Ok(path.to_owned()),
+        None => Err(anyhow!(problem)),
+    }
 }
 
 /// Show a file from the app's cache in another app.

@@ -407,6 +407,7 @@ pub fn update_desktop_settings(
     })
     .map_err(|e| format!("{e:#}"))?;
     crate::background::update_keep_alive(&app);
+    crate::push::sync_filter(&app);
     Ok(view(&settings))
 }
 
@@ -494,6 +495,7 @@ pub async fn set_room_mute(
         mutes.rooms.retain(|_, until| *until > now);
     })
     .map_err(|e| format!("{e:#}"))?;
+    crate::push::sync_filter(&app);
     Ok(settings.mutes_of(&user).rooms)
 }
 

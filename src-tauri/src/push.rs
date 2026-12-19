@@ -132,6 +132,37 @@ mod android {
             }
         }
         *REGISTERED.lock().unwrap() = Some((endpoint, refused));
+        sync_filter(app).await;
+    }
+
+    /// Mirror the notification settings and mutes into the push receiver, which
+    /// runs without us and has to decide on its own. Rooms in a muted space are
+    /// listed one by one.
+    pub async fn sync_filter(app: &AppHandle) {
+        let settings = crate::settings::load(app);
+        let mut muted = serde_json::Map::new();
+        for (account, client) in clients(app).await {
+            let Some(me) = client.user_id() else { continue };
+            let mutes = settings.mutes_of(me.as_str()).active_rooms();
+            let mut rooms = std::collections::HashSet::new();
+            let mut pending = mutes;
+            while let Some(id) = pending.pop() {
+                if !rooms.insert(id.clone()) {
+                    continue;
+                }
+                let Ok(id) = matrix_sdk::ruma::RoomId::parse(&id) else {
+                    continue;
+                };
+                if let Some(space) = client.get_room(&id).filter(|r| r.is_space()) {
+                    pending.extend(crate::rooms::space_children(&space).await);
+                }
+            }
+            muted.insert(account, rooms.into_iter().collect::<Vec<_>>().into());
+        }
+        let filter = serde_json::json!({ "notifications": settings.notifications, "muted": muted });
+        if let Err(e) = android_bridge::set_push_filter(&filter.to_string()) {
+            tracing::warn!("could not update the push filter: {e:#}");
+        }
     }
 
     /// The push app can answer late or change the address at any time, and a
@@ -211,6 +242,18 @@ pub async fn disable_push(app: AppHandle) -> CmdResult<()> {
         let _ = app;
         Ok(())
     }
+}
+
+/// Pass the notification settings and mutes on to the Android push receiver.
+/// Call after they change; a no-op elsewhere.
+pub fn sync_filter(app: &AppHandle) {
+    #[cfg(target_os = "android")]
+    {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move { android::sync_filter(&app).await });
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = app;
 }
 
 /// Re-tell the homeservers where to send pings (accounts come and go, the

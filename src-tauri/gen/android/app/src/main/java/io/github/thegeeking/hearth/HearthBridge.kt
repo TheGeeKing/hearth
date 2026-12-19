@@ -25,6 +25,7 @@ import org.json.JSONObject
 import org.unifiedpush.android.connector.UnifiedPush
 import java.io.File
 import java.security.KeyStore
+import java.util.concurrent.atomic.AtomicReference
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -38,20 +39,16 @@ import javax.crypto.spec.GCMParameterSpec
  */
 object HearthBridge {
   /** The sign-in redirect the browser handed back (see MainActivity), until Rust picks it up. */
-  @Volatile private var oauthUrl: String? = null
+  private val oauthUrl = AtomicReference<String?>(null)
 
   @JvmStatic
   fun deliverOauth(url: String) {
-    oauthUrl = url
+    oauthUrl.set(url)
   }
 
-  /** Returns the pending sign-in redirect once, or null. */
+  /** Returns the pending sign-in redirect once, or null. Reading and clearing are one step. */
   @JvmStatic
-  fun takeOauth(): String? {
-    val url = oauthUrl
-    oauthUrl = null
-    return url
-  }
+  fun takeOauth(): String? = oauthUrl.getAndSet(null)
 
   /**
    * Whether the webview says which frame sent an IPC message. wry relies on
@@ -59,6 +56,9 @@ object HearthBridge {
    */
   @JvmStatic
   fun canIdentifyFrames(): Boolean = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)
+
+  /** Starts the answer of [saveToDownloads] when the file was saved; the rest is where. */
+  private const val SAVED = "saved:"
 
   private const val KEY_ALIAS = "hearth-secrets"
   private const val GCM_TAG_BITS = 128
@@ -112,7 +112,8 @@ object HearthBridge {
 
   /**
    * Put a file in the phone's Downloads folder, where the Files app shows it.
-   * The system renames it if the name is taken. Returns "" or what went wrong.
+   * The system renames it if the name is taken. Returns [SAVED] followed by the
+   * path it ended up at, or what went wrong.
    */
   @JvmStatic
   fun saveToDownloads(context: Context, name: String, bytes: ByteArray): String {
@@ -125,12 +126,16 @@ object HearthBridge {
       // Hidden from other apps until it is complete.
       put(MediaStore.Downloads.IS_PENDING, 1)
     }
+    var saved = name
     return try {
       val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
         ?: return "Could not create the file in Downloads."
       try {
         resolver.openOutputStream(uri)!!.use { it.write(bytes) }
         resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+        saved = resolver.query(uri, arrayOf(MediaStore.Downloads.DISPLAY_NAME), null, null, null)?.use {
+          if (it.moveToFirst()) it.getString(0) else null
+        } ?: name
       } catch (e: Exception) {
         resolver.delete(uri, null, null)
         throw e
@@ -139,7 +144,7 @@ object HearthBridge {
       Handler(Looper.getMainLooper()).post {
         Toast.makeText(context, "Saved to Downloads", Toast.LENGTH_SHORT).show()
       }
-      ""
+      "$SAVED${Environment.DIRECTORY_DOWNLOADS}/$saved"
     } catch (e: Exception) {
       e.message ?: "Could not save the file."
     }
@@ -170,7 +175,7 @@ object HearthBridge {
       Handler(Looper.getMainLooper()).post {
         Toast.makeText(context, "Saved to Downloads", Toast.LENGTH_SHORT).show()
       }
-      ""
+      "$SAVED${Environment.DIRECTORY_DOWNLOADS}/${file.name}"
     } catch (e: Exception) {
       e.message ?: "Could not save the file."
     }
@@ -236,6 +241,16 @@ object HearthBridge {
     } catch (_: Exception) {
     }
     PushReceiver.prefs(context).edit().clear().apply()
+  }
+
+  /**
+   * Which pushes may raise a notification, as JSON from the settings:
+   * `{"notifications": bool, "muted": {"<account>": ["<room id>", ...]}}`.
+   * The receiver can't ask the Rust side, which may not be running.
+   */
+  @JvmStatic
+  fun setPushFilter(context: Context, filter: String) {
+    PushReceiver.prefs(context).edit().putString("filter", filter).apply()
   }
 
   /** Keep the process (and so the Matrix sync) alive in the background. */

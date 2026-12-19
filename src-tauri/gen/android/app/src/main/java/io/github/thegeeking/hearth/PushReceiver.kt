@@ -39,6 +39,7 @@ class PushReceiver : PushService() {
     // The app is on screen and already shows what is new.
     if (ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
     val roomId = info.optString("room_id")
+    if (!allowed(account, roomId)) return
 
     val manager = getSystemService(NotificationManager::class.java)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -60,6 +61,19 @@ class PushReceiver : PushService() {
       .build()
     // One notification per account and room, so a busy room doesn't pile up.
     manager.notify(account, roomId.hashCode(), notification)
+  }
+
+  /** The user's notification settings, as the app last mirrored them (see `setPushFilter`). */
+  private fun allowed(account: String, roomId: String): Boolean {
+    val filter = try {
+      JSONObject(prefs(this).getString("filter", null) ?: return true)
+    } catch (_: Exception) {
+      return true
+    }
+    if (!filter.optBoolean("notifications", true)) return false
+    val muted = filter.optJSONObject("muted")?.optJSONArray(account) ?: return true
+    for (i in 0 until muted.length()) if (muted.optString(i) == roomId) return false
+    return true
   }
 
   /** Remove the notifications an account's earlier pushes raised. */
