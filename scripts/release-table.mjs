@@ -10,13 +10,13 @@ const gh = (...args) => execFileSync("gh", args, { encoding: "utf8" });
 const release = JSON.parse(gh("release", "view", tag, "--json", "body,assets,url"));
 
 const ARCHES = ["x86_64", "arm64"];
-// Each rule: [os, arch, label, filename pattern]. Patterns are matched against
+// Each rule: [row, arch, label, filename pattern]. Patterns are matched against
 // the asset names tauri-action and the Android job upload.
 const RULES = [
   ["Windows", "x86_64", "Installer (.exe)", /_x64-setup\.exe$/],
-  ["Linux", "x86_64", "AppImage", /_amd64\.AppImage$/],
-  ["Linux", "x86_64", ".deb", /_amd64\.deb$/],
-  ["Linux", "x86_64", ".rpm", /\.x86_64\.rpm$/],
+  ["Linux: Debian, Ubuntu", "x86_64", ".deb", /_amd64\.deb$/],
+  ["Linux: Fedora, RHEL, openSUSE", "x86_64", ".rpm", /\.x86_64\.rpm$/],
+  ["Linux: any distro", "x86_64", "AppImage", /_amd64\.AppImage$/],
   ["Android", "x86_64", "APK", /_android_x86_64\.apk$/],
   ["Android", "arm64", "APK", /_android_arm64\.apk$/],
 ];
