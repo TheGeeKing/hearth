@@ -1,5 +1,6 @@
 // Emoji, GIF and sticker pickers, and the composer panel that holds them.
 import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
+import { closeOnBack } from "./lib/backClose";
 import { isNarrow } from "./lib/platform";
 import type { JSX } from "@solidjs/web";
 import { Async, openLayers } from "./ui";
@@ -56,16 +57,25 @@ function useDismiss(el: () => HTMLElement | undefined, onClose: () => void) {
       const node = el();
       const target = e.target as Element;
       if (!node || node.contains(target) || target.closest?.("[data-keeps-open]")) return;
-      if (isNarrow()) swallowClick();
+      if (isNarrow()) {
+        // The press only closes the picker: it must not also start a swipe (or any
+        // other gesture) on what is behind it, nor click it.
+        e.stopPropagation();
+        swallowClick();
+      }
       onClose();
     };
     document.addEventListener("keydown", onKey);
     // Next tick, so the click that opened the picker doesn't close it.
-    const timer = setTimeout(() => document.addEventListener("pointerdown", onDown));
+    // Capture: before the conversation's own gesture handlers see the press.
+    const timer = setTimeout(() => document.addEventListener("pointerdown", onDown, true));
+    // The phone's back button closes the picker before it leaves the room.
+    const release = closeOnBack(() => onClose());
     return () => {
       clearTimeout(timer);
       document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("pointerdown", onDown, true);
+      release();
     };
   });
 }

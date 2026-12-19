@@ -1138,7 +1138,7 @@ export default function Message(props: {
     const REPLY_AT = 56;
     stopReplySwipe = swipe(el, {
         direction: "left",
-        canStart: () => isNarrow() && ev().can_reply && !!props.actions.onReply,
+        canStart: () => isNarrow() && canReply(),
         onMove: (d) => {
           el.style.setProperty("--swipe", `${-Math.min(d, 88)}px`);
           el.classList.toggle("swipe-armed", d >= REPLY_AT);
@@ -1146,7 +1146,8 @@ export default function Message(props: {
         onEnd: (d, _v, cancelled) => {
           el.style.removeProperty("--swipe");
           el.classList.remove("swipe-armed");
-          if (!cancelled && d >= REPLY_AT) {
+          // Checked again: the rights can change while the finger is down.
+          if (!cancelled && d >= REPLY_AT && canReply()) {
             navigator.vibrate?.(10);
             props.actions.onReply?.(ev());
           }

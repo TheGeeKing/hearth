@@ -1872,8 +1872,9 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
   .message[style*="--swipe"]::after { opacity: 1; transform: scale(0.85); }
   .message.swipe-armed::after { transform: scale(1.1); background-color: var(--accent); }
   .message:not([style*="--swipe"]) { transition: transform 0.2s ease-out; }
-  /* The message actions bar is a hover thing: a long press opens the menu instead. */
-  .message .message-actions { display: none; }
+  /* The message actions bar is a hover thing: a long press opens the menu instead.
+     Keyboard focus still opens it (.open), so Tab reaches Reply and More. */
+  .message .message-actions:not(.open) { display: none; }
   .message { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 
   /* Composer: a pill, with the extras behind a + button and a send button. */
@@ -1951,7 +1952,8 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
   .settings-screen.narrow.page-open .settings-nav { display: none; }
   .settings-screen.narrow.page-open .settings-content { display: block; animation: page-in 0.22s cubic-bezier(0.22, 0.8, 0.24, 1); }
   .settings-screen.narrow .settings-page > h2 { display: none; }
-  .settings-close { display: none; }
+  /* App Settings has its own Close in the phone header; room settings keeps this one. */
+  .settings-screen.narrow .settings-close { display: none; }
   .settings-phone-header {
     position: sticky;
     top: 0;
@@ -2102,7 +2104,7 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
   .message-body > .text-bubble + * { margin-top: 4px; }
   .message.own .message-row { grid-template-columns: minmax(0, 1fr); }
   .message.own .message-avatar,
-  .message.own .sender { display: none; }
+  .message.own .message-meta .sender { display: none; }
   .message.own .message-content { display: flex; flex-direction: column; align-items: flex-end; }
   .message.own .message-meta { margin: 0 4px 2px 0; }
   .message.own .message-body { display: flex; flex-direction: column; align-items: flex-end; max-width: 100%; }
