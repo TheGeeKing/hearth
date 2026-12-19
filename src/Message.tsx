@@ -1162,6 +1162,8 @@ export default function Message(props: {
     >
       <article
         ref={watchReplySwipe}
+        // On a phone the actions bar is hidden until the keyboard reaches the message: give Tab a stop.
+        tabindex={isNarrow() ? 0 : undefined}
         class={["message", { "group-start": props.showSender, "mentions-me": ev().mentions_me, own: ev().is_own }]}
         data-event-id={ev().event_id ?? undefined}
         onPointerEnter={() => setQuick(frequentEmoji(3))}
