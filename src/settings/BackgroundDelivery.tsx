@@ -1,4 +1,4 @@
-import { createSignal, For, onCleanup, Show } from "solid-js";
+import { createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import { disablePush, enablePush, pushStatus } from "../lib/api";
 import { Async, Toggle, useAction } from "../ui";
 
@@ -10,18 +10,33 @@ export default function BackgroundDelivery() {
 
   /** The push app answers some time after we sign up: ask until it has, for a minute. */
   let timer: ReturnType<typeof setTimeout> | undefined;
-  onCleanup(() => clearTimeout(timer));
+  let disposed = false;
+  onCleanup(() => {
+    disposed = true;
+    clearTimeout(timer);
+  });
+  /**
+   * Fast at first, then every half minute for as long as push is not ready: a
+   * refused registration is retried by the backend and can recover later.
+   */
   function refreshSoon(left = 24) {
     clearTimeout(timer);
     timer = setTimeout(async () => {
       const s = await pushStatus();
+      if (disposed) return;
       setStatus(s);
-      if (s.distributor && !s.ready && !s.error && left > 1) refreshSoon(left - 1);
-    }, 2500);
+      if (s.distributor && !s.ready) refreshSoon(Math.max(left - 1, 0));
+    }, left > 0 ? 2500 : 30000);
   }
+  // The panel may open while a registration is still pending.
+  onSettled(() => {
+    void pushStatus().then((s) => {
+      if (!disposed && s.distributor && !s.ready) refreshSoon();
+    });
+  });
 
   return (
-    <Async loading={<p class="muted">Loadingâ€¦</p>} failed="Could not load the push settings">
+    <Async loading={<p class="muted">Loading…</p>} failed="Could not load the push settings">
       <Show when={status()}>
         {(s) => (
           <>
@@ -40,7 +55,7 @@ export default function BackgroundDelivery() {
                 s().distributors.length === 0 && !s().distributor
                   ? "Needs a UnifiedPush app such as ntfy: install one, then turn this on. Android then wakes Hearth for new messages, with no permanent notification. Notifications only say there is something new; the sender and text stay private, and the UnifiedPush project's public gateway only sees room and event ids."
                   : s().distributor && !s().ready
-                    ? `Waiting for ${s().distributor}â€¦`
+                    ? `Waiting for ${s().distributor}…`
                     : s().ready
                       ? `On, through ${s().distributor}. Notifications only say there is something new.`
                       : "Android wakes Hearth for new messages, with no permanent notification. Notifications only say there is something new; the sender and text stay private."
@@ -50,7 +65,9 @@ export default function BackgroundDelivery() {
                 run(async () => {
                   if (on) await enablePush(chosen() || undefined);
                   else await disablePush();
-                  setStatus(await pushStatus());
+                  const now = await pushStatus();
+                  if (disposed) return;
+                  setStatus(now);
                   refreshSoon();
                 })
               }
