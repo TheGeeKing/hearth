@@ -75,7 +75,7 @@ webkit2gtk = { version = "3", features = ["v2_40"] }
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
-windows-core = "0.62"
+windows-core = "0.100"
 
 
 # Mock homeserver, for the tests that run the SDK's real sync and event cache.
