@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.15.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.14.0...hearth-v1.15.0) (2026-12-19)
+
+
+### Features
+
+* **android:** add the Android app ([#22](https://github.com/TheGeeKing/hearth/issues/22)) ([4fe5645](https://github.com/TheGeeKing/hearth/commit/4fe56454d7dd30a493f4529db8816c8bcf29482a))
+* close the gaps with Element in spaces, rooms, messages and settings ([#30](https://github.com/TheGeeKing/hearth/issues/30)) ([e417f3b](https://github.com/TheGeeKing/hearth/commit/e417f3b73bd198981f93875d8c5fb4939aad0d01))
+
 ## [1.14.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.13.0...hearth-v1.14.0) (2026-12-16)
 
 
