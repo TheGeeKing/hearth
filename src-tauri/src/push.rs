@@ -281,6 +281,15 @@ pub fn sync_filter(app: &AppHandle) {
     let _ = app;
 }
 
+/// [`sync_filter`], done when this returns: for a caller that must not go on
+/// while the receiver still has the old filter.
+pub async fn sync_filter_now(app: &AppHandle) {
+    #[cfg(target_os = "android")]
+    android::sync_filter(app).await;
+    #[cfg(not(target_os = "android"))]
+    let _ = app;
+}
+
 /// Like [`sync_filter`], for things that change often (the room list, where a
 /// space can gain a child): waits a moment and folds a burst into one.
 pub fn sync_filter_soon(app: &AppHandle) {

@@ -575,7 +575,7 @@ pub async fn restore_session(
     if let Err(e) = load_client(&app, &id).await {
         // No account is open: replace any filter saved by an earlier run, or the push
         // receiver would go on showing notifications for it.
-        crate::push::sync_filter(&app);
+        crate::push::sync_filter_now(&app).await;
         return Err(e);
     }
     let info = activate(&app, &state, &id).await?;
