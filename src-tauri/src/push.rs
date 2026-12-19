@@ -135,29 +135,42 @@ mod android {
         sync_filter(app).await;
     }
 
+    /// Held from reading the settings to publishing, so a slower, older snapshot
+    /// can't replace a newer one.
+    static FILTERING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     /// Mirror the notification settings and mutes into the push receiver, which
     /// runs without us and has to decide on its own. Rooms in a muted space are
-    /// listed one by one.
+    /// listed one by one, each with the time its mute ends.
     pub async fn sync_filter(app: &AppHandle) {
+        let _filtering = FILTERING.lock().await;
         let settings = crate::settings::load(app);
+        let now = crate::settings::now_ms();
         let mut muted = serde_json::Map::new();
         for (account, client) in clients(app).await {
             let Some(me) = client.user_id() else { continue };
-            let mutes = settings.mutes_of(me.as_str()).active_rooms();
-            let mut rooms = std::collections::HashSet::new();
-            let mut pending = mutes;
-            while let Some(id) = pending.pop() {
-                if !rooms.insert(id.clone()) {
+            let mut until: std::collections::HashMap<String, u64> = Default::default();
+            let mut pending: Vec<(String, u64)> = settings
+                .mutes_of(me.as_str())
+                .rooms
+                .into_iter()
+                .filter(|(_, end)| *end > now)
+                .collect();
+            while let Some((id, end)) = pending.pop() {
+                // A room can sit in several muted spaces: the longest mute wins.
+                if until.get(&id).is_some_and(|known| *known >= end) {
                     continue;
                 }
+                until.insert(id.clone(), end);
                 let Ok(id) = matrix_sdk::ruma::RoomId::parse(&id) else {
                     continue;
                 };
                 if let Some(space) = client.get_room(&id).filter(|r| r.is_space()) {
-                    pending.extend(crate::rooms::space_children(&space).await);
+                    let children = crate::rooms::space_children(&space).await;
+                    pending.extend(children.into_iter().map(|child| (child, end)));
                 }
             }
-            muted.insert(account, rooms.into_iter().collect::<Vec<_>>().into());
+            muted.insert(account, serde_json::json!(until));
         }
         let filter = serde_json::json!({ "notifications": settings.notifications, "muted": muted });
         if let Err(e) = android_bridge::set_push_filter(&filter.to_string()) {
@@ -251,6 +264,27 @@ pub fn sync_filter(app: &AppHandle) {
     {
         let app = app.clone();
         tauri::async_runtime::spawn(async move { android::sync_filter(&app).await });
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = app;
+}
+
+/// Like [`sync_filter`], for things that change often (the room list, where a
+/// space can gain a child): waits a moment and folds a burst into one.
+pub fn sync_filter_soon(app: &AppHandle) {
+    #[cfg(target_os = "android")]
+    {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static WAITING: AtomicBool = AtomicBool::new(false);
+        if WAITING.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            WAITING.store(false, Ordering::SeqCst);
+            android::sync_filter(&app).await;
+        });
     }
     #[cfg(not(target_os = "android"))]
     let _ = app;

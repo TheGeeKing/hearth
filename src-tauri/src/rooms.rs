@@ -363,6 +363,8 @@ async fn room_list_task(app: AppHandle, rooms: Arc<RoomListService>) {
         }
         let diffs = views;
         let _ = app.emit("room-list", &diffs);
+        // A space may have gained a room: muted spaces mute it too.
+        crate::push::sync_filter_soon(&app);
     }
 }
 

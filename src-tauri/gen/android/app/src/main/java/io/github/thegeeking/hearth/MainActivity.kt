@@ -26,6 +26,16 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  override fun onResume() {
+    super.onResume()
+    HearthBridge.setActivity(this)
+  }
+
+  override fun onDestroy() {
+    HearthBridge.setActivity(null)
+    super.onDestroy()
+  }
+
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     handleSignInRedirect(intent)

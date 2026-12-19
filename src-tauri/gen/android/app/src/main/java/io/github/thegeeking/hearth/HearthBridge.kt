@@ -38,6 +38,17 @@ import javax.crypto.spec.GCMParameterSpec
  * app is in the background.
  */
 object HearthBridge {
+  /**
+   * The screen in front, for what only an Activity can do (the storage prompt).
+   * The context Rust holds is the application's, which can't show one.
+   */
+  @Volatile private var screen: java.lang.ref.WeakReference<Activity>? = null
+
+  @JvmStatic
+  fun setActivity(activity: Activity?) {
+    screen = activity?.let { java.lang.ref.WeakReference(it) }
+  }
+
   /** The sign-in redirect the browser handed back (see MainActivity), until Rust picks it up. */
   private val oauthUrl = AtomicReference<String?>(null)
 
@@ -155,7 +166,7 @@ object HearthBridge {
   private fun saveWithPermission(context: Context, name: String, bytes: ByteArray): String {
     val permission = Manifest.permission.WRITE_EXTERNAL_STORAGE
     if (ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED) {
-      val activity = context as? Activity ?: return "Allow Hearth to use storage in the phone's settings."
+      val activity = (context as? Activity) ?: screen?.get() ?: return "Allow Hearth to use storage in the phone's settings."
       activity.runOnUiThread { ActivityCompat.requestPermissions(activity, arrayOf(permission), 0) }
       return "Allow access to storage, then save again."
     }

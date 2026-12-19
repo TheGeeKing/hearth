@@ -71,9 +71,9 @@ class PushReceiver : PushService() {
       return true
     }
     if (!filter.optBoolean("notifications", true)) return false
-    val muted = filter.optJSONObject("muted")?.optJSONArray(account) ?: return true
-    for (i in 0 until muted.length()) if (muted.optString(i) == roomId) return false
-    return true
+    // Each muted room maps to when its mute ends (ms since the epoch).
+    val until = filter.optJSONObject("muted")?.optJSONObject(account)?.optLong(roomId, 0L) ?: 0L
+    return until <= System.currentTimeMillis()
   }
 
   /** Remove the notifications an account's earlier pushes raised. */
