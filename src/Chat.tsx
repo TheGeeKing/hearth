@@ -8,7 +8,7 @@ import { prefs, setPref, type RoomSort } from "./lib/prefs";
 import { isMutedNow, loadMutedUsers, loadMutes, mutedRoomIds, resetMutes } from "./lib/mute";
 import { clearMentionRequest } from "./lib/mentions";
 import { onSettledAsync } from "./lib/lifecycle";
-import { openLayers as backLayers } from "./lib/backClose";
+import { whenNoLayers } from "./lib/backClose";
 import { isNarrow, NARROW_QUERY } from "./lib/platform";
 import { swipe } from "./lib/swipe";
 import { moveTo, reorderJustEnded, startReorder } from "./lib/reorder";
@@ -302,11 +302,12 @@ export default function Chat(props: {
     (space) => {
       if (space || !untrack(homeShown)) return;
       // A window or menu open over the home owns the newest history steps: taking one
-      // back would close it instead. Clear the screen and leave the step for the next Back.
-      if (backLayers() > 0) {
-        setSelectedIdRaw(null);
-        setHomeShown(false);
-      } else leaveRoom();
+      // back would close it instead. Clear the screen now and the room's step once they are closed.
+      setSelectedIdRaw(null);
+      setHomeShown(false);
+      whenNoLayers(() => {
+        if (!selectedId() && !homeShown() && history.state?.room) history.back();
+      });
     },
   );
 

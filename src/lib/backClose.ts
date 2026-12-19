@@ -12,6 +12,21 @@ export const STAY = Symbol("stay");
 type Layer = { close: () => unknown; popped: boolean };
 
 const layers: Layer[] = [];
+/** Waiting for the last layer to close (see [`whenNoLayers`]). */
+const idle: (() => void)[] = [];
+
+function layersChanged() {
+  if (layers.length > 0 || idle.length === 0) return;
+  const run = idle.splice(0);
+  // After the step a closing layer takes back has settled.
+  setTimeout(() => run.forEach((f) => f()));
+}
+
+/** Run `f` once no layer is open: now (next task), or when the last one closes. */
+export function whenNoLayers(f: () => void) {
+  idle.push(f);
+  layersChanged();
+}
 /** Steps we are taking back ourselves: their popstate is not a back press. */
 let ownPops = 0;
 /** Steps to take back at the end of this task (several layers can close at once). */
@@ -38,6 +53,7 @@ function onPop(e: PopStateEvent) {
     return;
   }
   top.popped = true;
+  layersChanged();
 }
 
 let listening = false;
@@ -61,6 +77,7 @@ export function closeOnBack(close: () => unknown): () => void {
     const i = layers.indexOf(layer);
     if (i < 0) return;
     layers.splice(i, 1);
+    layersChanged();
     if (layer.popped) return;
     if (pending++ === 0) {
       queueMicrotask(() => {
