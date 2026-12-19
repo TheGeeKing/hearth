@@ -51,6 +51,10 @@ Releases include the Windows installer and, for Linux, `.deb`, `.rpm` and `.AppI
 packages (built on Ubuntu, so very old distros may not run them). Only the Windows
 installer and the AppImage update themselves; install the `.deb` or `.rpm` again to upgrade.
 
+The Android app ships as an APK per architecture (`arm64` for most phones, `x86_64` for
+emulators); install a newer APK over the old one to upgrade. Each release's notes have a
+download table by OS and architecture.
+
 ## Development
 
 Requires [Node.js](https://nodejs.org), [pnpm](https://pnpm.io) and the
