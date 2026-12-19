@@ -167,15 +167,17 @@ jobs:
           fi
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
           if [ -z "$KEY_ALIAS" ]; then
-            KEY_ALIAS=$(keytool -list -keystore "$RUNNER_TEMP/release.keystore" -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | awk -F, '/(PrivateKeyEntry|keyEntry)/ {print $1; exit}')
+            KEY_ALIAS=$(keytool -list -v -keystore "$RUNNER_TEMP/release.keystore" -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | awk -F': ' '/^Alias name: /{a=$2} /^Entry type: (PrivateKeyEntry|keyEntry)/{print a; exit}')
             [ -n "$KEY_ALIAS" ] || { echo "::error::could not read a key alias from the keystore (wrong ANDROID_KEYSTORE_PASSWORD?)"; exit 1; }
           fi
-          cat > src-tauri/gen/android/keystore.properties <<EOF
-          storeFile=$RUNNER_TEMP/release.keystore
-          password=$KEYSTORE_PASSWORD
-          keyAlias=$KEY_ALIAS
-          keyPassword=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}
-          EOF
+          # Java .properties treats a backslash as an escape: double them.
+          esc() { printf '%s' "${1//\\/\\\\}"; }
+          {
+            echo "storeFile=$(esc "$RUNNER_TEMP/release.keystore")"
+            echo "password=$(esc "$KEYSTORE_PASSWORD")"
+            echo "keyAlias=$(esc "$KEY_ALIAS")"
+            echo "keyPassword=$(esc "${KEY_PASSWORD:-$KEYSTORE_PASSWORD}")"
+          } > src-tauri/gen/android/keystore.properties
       - run: pnpm tauri android build --apk --split-per-abi --target aarch64 --target x86_64
       - name: Upload the APKs
         env:
