@@ -91,7 +91,8 @@ export function startReorder(e: PointerEvent, o: ReorderOptions) {
   }
 
   function layout() {
-    const list = o.items();
+    // The items as measured: a list that changed meanwhile must not shift `from` onto another one.
+    const list = measured;
     const shift = scrollPos() - scroll0;
     const d = pos - (along({ clientX: x0, clientY: y0 })) + shift;
     const axis = o.axis === "x" ? "X" : "Y";
@@ -173,7 +174,11 @@ export function startReorder(e: PointerEvent, o: ReorderOptions) {
   const up = (ev: PointerEvent) => {
     if (ev.pointerId !== pointerId) return;
     pos = along(ev);
-    if (dragging && ev.type === "pointerup") return finish(true);
+    if (dragging && ev.type === "pointerup") {
+      // Where the finger let go, not where it last moved.
+      over = slotAt(pos);
+      return finish(true);
+    }
     if (touch && lifted && !dragging && ev.type === "pointerup") {
       finish(false);
       return o.onHold?.(ev.clientX, ev.clientY);
@@ -195,7 +200,7 @@ export function startReorder(e: PointerEvent, o: ReorderOptions) {
     const wasDragging = dragging;
     dragging = false;
     if (wasDragging) {
-      for (const el of o.items()) el.style.transform = "";
+      for (const el of new Set([...measured, ...o.items()])) el.style.transform = "";
       o.onActive?.(false);
       // The click that ends a drag must not open the item.
       justDropped = true;
@@ -206,7 +211,9 @@ export function startReorder(e: PointerEvent, o: ReorderOptions) {
     const live = o.items();
     const target = measured[over];
     const index = target ? live.indexOf(target) : live.length;
-    if (index >= 0) o.onDrop(index);
+    // Next to where it already is in the live list: nothing to save.
+    const at = live.indexOf(o.el);
+    if (index >= 0 && index !== at && index !== at + 1) o.onDrop(index);
   }
 
   window.addEventListener("pointermove", move);
