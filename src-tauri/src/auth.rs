@@ -572,7 +572,12 @@ pub async fn restore_session(
     let Some(id) = session::load_index().map_err(err)?.active_id() else {
         return Ok(None);
     };
-    load_client(&app, &id).await?;
+    if let Err(e) = load_client(&app, &id).await {
+        // No account is open: replace any filter saved by an earlier run, or the push
+        // receiver would go on showing notifications for it.
+        crate::push::sync_filter(&app);
+        return Err(e);
+    }
     let info = activate(&app, &state, &id).await?;
     tauri::async_runtime::spawn(background::start_all(app));
     Ok(Some(info))
