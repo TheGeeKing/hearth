@@ -149,9 +149,11 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37"
       - run: pnpm install --frozen-lockfile
       - run: pnpm fetch:call
-      # Optional release keystore. Without it the APKs are signed with a
-      # throwaway debug key, so a new release cannot be installed over the old
-      # one: set the four ANDROID_* secrets (see build.gradle.kts).
+      # Release keystore. Without ANDROID_KEYSTORE_BASE64 the APKs are signed
+      # with a throwaway debug key, so a release cannot be installed over the
+      # previous one. ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD are optional:
+      # the alias defaults to the keystore's first entry and the key password
+      # to the store password (the norm for PKCS12).
       - name: Write the release keystore
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -164,11 +166,15 @@ jobs:
             exit 0
           fi
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          if [ -z "$KEY_ALIAS" ]; then
+            KEY_ALIAS=$(keytool -list -keystore "$RUNNER_TEMP/release.keystore" -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | awk -F, '/(PrivateKeyEntry|keyEntry)/ {print $1; exit}')
+            [ -n "$KEY_ALIAS" ] || { echo "::error::could not read a key alias from the keystore (wrong ANDROID_KEYSTORE_PASSWORD?)"; exit 1; }
+          fi
           cat > src-tauri/gen/android/keystore.properties <<EOF
           storeFile=$RUNNER_TEMP/release.keystore
           password=$KEYSTORE_PASSWORD
           keyAlias=$KEY_ALIAS
-          keyPassword=$KEY_PASSWORD
+          keyPassword=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}
           EOF
       - run: pnpm tauri android build --apk --split-per-abi --target aarch64 --target x86_64
       - name: Upload the APKs
