@@ -8,7 +8,7 @@ import { prefs, setPref, type RoomSort } from "./lib/prefs";
 import { isMutedNow, loadMutedUsers, loadMutes, mutedRoomIds, resetMutes } from "./lib/mute";
 import { clearMentionRequest } from "./lib/mentions";
 import { onSettledAsync } from "./lib/lifecycle";
-import { isNarrow } from "./lib/platform";
+import { isNarrow, NARROW_QUERY } from "./lib/platform";
 import { swipe } from "./lib/swipe";
 import { moveTo, reorderJustEnded, startReorder } from "./lib/reorder";
 import { clearPreviewCache } from "./LinkPreview";
@@ -99,12 +99,22 @@ export default function Chat(props: {
   const [selectedId, setSelectedIdRaw] = createSignal<string | null>(null);
   /** Open a room. On a narrow screen it becomes a history step, so the system back button returns to the list. */
   function setSelectedId(id: string | null) {
-    if (id && isNarrow() && !history.state?.room) history.pushState({ room: true }, "");
+    if (id) {
+      stepIn();
+      setHomeShown(false);
+    }
     setSelectedIdRaw(id);
   }
-  /** Back from a room to the room list (narrow screens). */
+  /** A space's home is on screen with no room open (on a phone it takes the screen like a room). */
+  const [homeShown, setHomeShown] = createSignal(false);
+  /** On a narrow screen what is open over the list is one history step: back returns to the list. */
+  function stepIn() {
+    if (isNarrow() && !history.state?.room) history.pushState({ room: true }, "");
+  }
+  /** Back from a room (or a space home) to the room list (narrow screens). Takes the history step out too. */
   function leaveRoom() {
     setSelectedIdRaw(null);
+    setHomeShown(false);
     if (history.state?.room) history.back();
   }
   let chatEl: HTMLDivElement | undefined;
@@ -311,7 +321,9 @@ export default function Chat(props: {
   function openSpaceHome(spaceId: string) {
     setNewDialog(null);
     setView(spaceId as View);
-    setSelectedId(null);
+    stepIn();
+    setSelectedIdRaw(null);
+    setHomeShown(true);
   }
 
   /** Switch to a top-level view and open its room with the latest activity. */
@@ -357,12 +369,12 @@ export default function Chat(props: {
       rooms.some((r) => r.room_id === other && other !== id && !r.is_invite && !r.is_knocked),
     );
     if (neighbour) selectRoom(neighbour);
-    else setSelectedId(null);
+    else leaveRoom();
   }
 
   /** An invitation or a request is gone: nothing to show in its place. */
   const closeRoom = (id: string) => {
-    if (selectedId() === id) setSelectedId(null);
+    if (selectedId() === id) leaveRoom();
   };
 
   /** Unread state of a rail entry: a count of mentions, a dot, or nothing. */
@@ -475,10 +487,20 @@ export default function Chat(props: {
   onSettledAsync((cleanup) => {
     const onPop = () => {
       // Back from a screen opened over the room (settings) lands in the room again.
-      if (isNarrow() && !history.state?.room) setSelectedIdRaw(null);
+      if (isNarrow() && !history.state?.room) {
+        setSelectedIdRaw(null);
+        setHomeShown(false);
+      }
     };
     window.addEventListener("popstate", onPop);
     cleanup(() => window.removeEventListener("popstate", onPop));
+    // A room opened on a wide screen has no history step yet: add it when the window narrows.
+    const narrow = window.matchMedia(NARROW_QUERY);
+    const onNarrow = () => {
+      if (narrow.matches && (selectedId() || homeShown())) stepIn();
+    };
+    narrow.addEventListener("change", onNarrow);
+    cleanup(() => narrow.removeEventListener("change", onNarrow));
   });
 
   onSettledAsync(async (cleanup) => {
@@ -506,7 +528,7 @@ export default function Chat(props: {
   });
 
   return (
-    <div ref={chatEl} class={["chat", { "room-open": !!selectedId() }]}>
+    <div ref={chatEl} class={["chat", { "room-open": !!selectedId() || homeShown() }]}>
       <ContextMenu />
       <ForwardDialog rooms={rooms} />
       <ViewSourceDialog />
@@ -580,7 +602,7 @@ export default function Chat(props: {
           }}
         </For>
         <div class="rail-separator" />
-        <RailButton label="Create a room or a space" variant="action" wideOnly onClick={openCreateMenu}>
+        <RailButton label="Create a room or a space" variant="action" onClick={openCreateMenu}>
           <PlusIcon size={24} />
         </RailButton>
         {/* A phone has Explore in its tab bar, and the packs in Settings. */}
@@ -721,7 +743,7 @@ export default function Chat(props: {
                     <div class="empty-main left-room">
                       <h2>You are no longer in this room</h2>
                       <p class="muted">{name()}</p>
-                      <button onClick={() => setSelectedId(null)}>Back to the list</button>
+                      <button onClick={leaveRoom}>Back to the list</button>
                     </div>
                   )}
                 </Show>

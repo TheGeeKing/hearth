@@ -13,6 +13,7 @@ import Roles from "./room-settings/Roles";
 import Security from "./room-settings/Security";
 import { ErrorLine } from "./room-settings/parts";
 import { createRoomSettings, type RoomSettingsState } from "./room-settings/state";
+import { STAY } from "./lib/backClose";
 import { BackCloses, keepTabInside, Modal, useEscape } from "./ui";
 import "./styles/room-settings.css";
 
@@ -65,7 +66,14 @@ export default function RoomSettingsDialog(props: {
 
   return (
     <>
-    <BackCloses onClose={close} />
+    {/* Unsaved changes keep the screen open behind the confirmation: Back must not drop its layer. */}
+    <BackCloses
+      onClose={() => {
+        const unsaved = s.unsaved();
+        close();
+        return unsaved ? STAY : undefined;
+      }}
+    />
     <div class="settings-screen" role="dialog" aria-modal="true" aria-label={title()} tabindex={-1} ref={screen} onKeyDown={(e) => keepTabInside(e, screen)}>
       <nav class="settings-nav" aria-label={title()}>
         <div class="settings-nav-inner">

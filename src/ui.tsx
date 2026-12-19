@@ -2,10 +2,24 @@
 import { createSignal, Errored, Loading, onCleanup, onSettled } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { closeOnBack, STAY } from "./lib/backClose";
+import { isNarrow, NARROW_QUERY } from "./lib/platform";
 
 /** Mount inside something that opens over the screen: the phone's back button closes it. */
 export function BackCloses(props: { onClose: () => unknown }) {
-  onSettled(() => closeOnBack(() => props.onClose()));
+  onSettled(() => {
+    let release: (() => void) | undefined;
+    // The window can narrow while this stays open: register then too.
+    const sync = () => {
+      if (isNarrow()) release ??= closeOnBack(() => props.onClose());
+    };
+    sync();
+    const narrow = typeof window.matchMedia === "function" ? window.matchMedia(NARROW_QUERY) : null;
+    narrow?.addEventListener("change", sync);
+    return () => {
+      narrow?.removeEventListener("change", sync);
+      release?.();
+    };
+  });
   return null;
 }
 
