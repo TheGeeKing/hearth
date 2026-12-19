@@ -82,8 +82,12 @@ export function closeOnBack(close: () => unknown): () => void {
 export function closeOnBackWhenNarrow(close: () => unknown): () => void {
   if (typeof window === "undefined") return () => {};
   let release: (() => void) | undefined;
+  // Registered again on each change, not kept: a layer opened since (a window over this
+  // one) must end up above it, as it would have if both had opened narrow.
   const sync = () => {
-    if (isNarrow()) release ??= closeOnBack(close);
+    release?.();
+    release = undefined;
+    if (isNarrow()) release = closeOnBack(close);
   };
   sync();
   const narrow = typeof window.matchMedia === "function" ? window.matchMedia(NARROW_QUERY) : null;
