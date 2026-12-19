@@ -1,6 +1,6 @@
 // Emoji, GIF and sticker pickers, and the composer panel that holds them.
 import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
-import { closeOnBack } from "./lib/backClose";
+import { closeOnBackWhenNarrow } from "./lib/backClose";
 import { isNarrow } from "./lib/platform";
 import type { JSX } from "@solidjs/web";
 import { Async, openLayers } from "./ui";
@@ -70,7 +70,7 @@ function useDismiss(el: () => HTMLElement | undefined, onClose: () => void) {
     // Capture: before the conversation's own gesture handlers see the press.
     const timer = setTimeout(() => document.addEventListener("pointerdown", onDown, true));
     // The phone's back button closes the picker before it leaves the room.
-    const release = closeOnBack(() => onClose());
+    const release = closeOnBackWhenNarrow(() => onClose());
     return () => {
       clearTimeout(timer);
       document.removeEventListener("keydown", onKey);

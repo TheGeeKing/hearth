@@ -4,7 +4,7 @@
 // Each open layer adds a history step. Back pops the top layer's step and
 // closes it; a layer closed another way takes its own step back out.
 
-import { isNarrow } from "./platform";
+import { isNarrow, NARROW_QUERY } from "./platform";
 
 /** Returned by `close` for a layer that must stay: Back then does nothing. */
 export const STAY = Symbol("stay");
@@ -72,6 +72,25 @@ export function closeOnBack(close: () => unknown): () => void {
         history.go(-steps);
       });
     }
+  };
+}
+
+/**
+ * Like [`closeOnBack`], for a layer that may already be open when the window
+ * narrows: it registers then too. Returns the function to call when it closes.
+ */
+export function closeOnBackWhenNarrow(close: () => unknown): () => void {
+  if (typeof window === "undefined") return () => {};
+  let release: (() => void) | undefined;
+  const sync = () => {
+    if (isNarrow()) release ??= closeOnBack(close);
+  };
+  sync();
+  const narrow = typeof window.matchMedia === "function" ? window.matchMedia(NARROW_QUERY) : null;
+  narrow?.addEventListener("change", sync);
+  return () => {
+    narrow?.removeEventListener("change", sync);
+    release?.();
   };
 }
 
