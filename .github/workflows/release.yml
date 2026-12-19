@@ -183,7 +183,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          version="${TAG#v}"
+          version="${TAG##*v}"
           mkdir out
           for pair in arm64:arm64 x86_64:x86_64; do
             flavor="${pair%%:*}"; name="${pair##*:}"
