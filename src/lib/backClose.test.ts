@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeOnBack, openLayers, STAY } from "./backClose";
+import { closeOnBack, openLayers, STAY, whenNoLayers } from "./backClose";
 
 // The module stops its own popstate events, so wait for them to have passed.
 const popped = () => new Promise((done) => setTimeout(done, 30));
@@ -35,5 +35,19 @@ describe("closeOnBack", () => {
     history.pushState({ room: true }, "");
     await popped();
     expect(history.state?.room).toBe(true);
+  });
+
+  it("waits for the layers over it, including one that opens as another closes", async () => {
+    const done = vi.fn();
+    const menu = closeOnBack(() => {});
+    whenNoLayers(done);
+    // The menu's action opens a dialog as the menu closes.
+    menu();
+    const dialog = closeOnBack(() => {});
+    await popped();
+    expect(done).not.toHaveBeenCalled();
+    dialog();
+    await popped();
+    expect(done).toHaveBeenCalledOnce();
   });
 });

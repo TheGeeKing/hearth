@@ -17,9 +17,18 @@ const idle: (() => void)[] = [];
 
 function layersChanged() {
   if (layers.length > 0 || idle.length === 0) return;
-  const run = idle.splice(0);
-  // After the step a closing layer takes back has settled.
-  setTimeout(() => run.forEach((f) => f()));
+  setTimeout(flushIdle);
+}
+
+function flushIdle() {
+  // A layer opened meanwhile (a menu's action opens a dialog): its close flushes instead.
+  if (layers.length > 0) return;
+  // A step we are taking back ourselves has not landed yet: wait for it.
+  if (ownPops > 0 || pending > 0) {
+    setTimeout(flushIdle, 20);
+    return;
+  }
+  idle.splice(0).forEach((f) => f());
 }
 
 /** Run `f` once no layer is open: now (next task), or when the last one closes. */
