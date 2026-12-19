@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.15.1](https://github.com/TheGeeKing/hearth/compare/hearth-v1.15.0...hearth-v1.15.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **ci:** take the APK version from a component-prefixed release tag ([#36](https://github.com/TheGeeKing/hearth/issues/36)) ([a17e254](https://github.com/TheGeeKing/hearth/commit/a17e2549a63de07cac2793ca2501262ca3a47e32))
+
 ## [1.15.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.14.0...hearth-v1.15.0) (2026-12-19)
 
 
