@@ -193,7 +193,7 @@ test.describe("phone layout", () => {
     await expect(app.locator(".sidebar-header h1")).toHaveText("Direct Messages");
   });
 
-  test("a quick swipe over the spaces does not reorder them", async ({ app }) => {
+  test("a quick drag over the spaces without holding does not reorder them", async ({ app }) => {
     await openWithSpaces(app);
     const [from, , last] = await spaceCentres(app);
     await press(app, '[data-space-id="!garden:x"]', [from, [from[0] + 40, from[1]], [last[0] + 30, last[1]]], 0);
