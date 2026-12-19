@@ -71,6 +71,9 @@ class PushReceiver : PushService() {
       return true
     }
     if (!filter.optBoolean("notifications", true)) return false
+    // An account the app does not list is signed out: nothing of it should surface.
+    val accounts = filter.optJSONObject("muted")
+    if (accounts != null && account.isNotEmpty() && !accounts.has(account)) return false
     // Each muted room maps to when its mute ends (ms since the epoch).
     val until = filter.optJSONObject("muted")?.optJSONObject(account)?.optLong(roomId, 0L) ?: 0L
     return until <= System.currentTimeMillis()

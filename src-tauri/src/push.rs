@@ -147,15 +147,24 @@ mod android {
         let settings = crate::settings::load(app);
         let now = crate::settings::now_ms();
         let mut muted = serde_json::Map::new();
-        for (account, client) in clients(app).await {
-            let Some(me) = client.user_id() else { continue };
+        let open: std::collections::HashMap<String, Client> =
+            clients(app).await.into_iter().collect();
+        // Every signed-in account gets an entry, open or not: the receiver treats one
+        // without an entry as signed out. An account that could not be opened has
+        // its own mutes, but its spaces can't be expanded.
+        let signed_in = crate::session::load_index()
+            .map(|i| i.accounts)
+            .unwrap_or_default();
+        for meta in signed_in {
+            let account = meta.id;
             let mut until: std::collections::HashMap<String, u64> = Default::default();
             let mut pending: Vec<(String, u64)> = settings
-                .mutes_of(me.as_str())
+                .mutes_of(&meta.user_id)
                 .rooms
                 .into_iter()
                 .filter(|(_, end)| *end > now)
                 .collect();
+            let client = open.get(&account);
             while let Some((id, end)) = pending.pop() {
                 // A room can sit in several muted spaces: the longest mute wins.
                 if until.get(&id).is_some_and(|known| *known >= end) {
@@ -165,7 +174,10 @@ mod android {
                 let Ok(id) = matrix_sdk::ruma::RoomId::parse(&id) else {
                     continue;
                 };
-                if let Some(space) = client.get_room(&id).filter(|r| r.is_space()) {
+                let space = client
+                    .and_then(|c| c.get_room(&id))
+                    .filter(|r| r.is_space());
+                if let Some(space) = space {
                     let children = crate::rooms::space_children(&space).await;
                     pending.extend(children.into_iter().map(|child| (child, end)));
                 }

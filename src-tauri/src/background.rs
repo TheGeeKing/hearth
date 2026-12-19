@@ -228,6 +228,8 @@ async fn count_task(app: AppHandle, id: String, client: Client) {
                 // A sync touches many rooms at once: count once for the burst.
                 tokio::time::sleep(Duration::from_millis(500)).await;
                 while updates.try_recv().is_ok() {}
+                // This account may have gained a room in a muted space.
+                crate::push::sync_filter_soon(&app);
             }
             Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
         }
