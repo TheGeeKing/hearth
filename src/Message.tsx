@@ -1,4 +1,6 @@
-import { createEffect, createMemo, createSignal, deep, For, Loading, Match, Show, Switch, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, deep, For, Loading, Match, onCleanup, Show, Switch, untrack } from "solid-js";
+import { isNarrow, isTouch } from "./lib/platform";
+import { swipe } from "./lib/swipe";
 import { Portal } from "@solidjs/web";
 import { prefs } from "./lib/prefs";
 import {
@@ -1106,7 +1108,11 @@ export default function Message(props: {
     if (target.closest("input, textarea, [contenteditable]")) return;
     const link = target.closest<HTMLAnchorElement>("a[href]");
     const { x, y } = menuPoint(e);
-    openContextMenu(e, menuItems(new DOMRect(x, y, 0, 0), link?.href ?? null, selectedIn(e.currentTarget as Element)));
+    const items = menuItems(new DOMRect(x, y, 0, 0), link?.href ?? null, selectedIn(e.currentTarget as Element));
+    // No hover to show the time of a follow-up message: the sheet says when it was sent.
+    if (isNarrow() || isTouch()) items.unshift({ heading: `${formatDay(ev().timestamp)}, ${formatTime(ev().timestamp)}` });
+    if (isNarrow()) navigator.vibrate?.(10);
+    openContextMenu(e, items);
   }
 
   /** The "More" button keeps the bar it is in on screen while its menu is open. */
@@ -1125,13 +1131,40 @@ export default function Message(props: {
     });
   }
 
+  /** Phones: drag a message sideways to reply to it. */
+  let stopReplySwipe: (() => void) | undefined;
+  onCleanup(() => stopReplySwipe?.());
+  function watchReplySwipe(el: HTMLElement) {
+    const REPLY_AT = 56;
+    stopReplySwipe = swipe(el, {
+        direction: "left",
+        canStart: () => isNarrow() && canReply(),
+        onMove: (d) => {
+          el.style.setProperty("--swipe", `${-Math.min(d, 88)}px`);
+          el.classList.toggle("swipe-armed", d >= REPLY_AT);
+        },
+        onEnd: (d, _v, cancelled) => {
+          el.style.removeProperty("--swipe");
+          el.classList.remove("swipe-armed");
+          // Checked again: the rights can change while the finger is down.
+          if (!cancelled && d >= REPLY_AT && canReply()) {
+            navigator.vibrate?.(10);
+            props.actions.onReply?.(ev());
+          }
+        },
+      });
+  }
+
   return (
     <Show
       when={kind() !== "state"}
       fallback={<StateEvent content={ev().content} onJump={props.actions.onJumpToEvent} onOpenProfile={props.actions.onOpenProfile} />}
     >
       <article
-        class={["message", { "group-start": props.showSender, "mentions-me": ev().mentions_me }]}
+        ref={watchReplySwipe}
+        // On a phone the actions bar is hidden until the keyboard reaches the message: give Tab a stop.
+        tabindex={isNarrow() ? 0 : undefined}
+        class={["message", { "group-start": props.showSender, "mentions-me": ev().mentions_me, own: ev().is_own }]}
         data-event-id={ev().event_id ?? undefined}
         onPointerEnter={() => setQuick(frequentEmoji(3))}
         onContextMenu={onContextMenu}
@@ -1233,7 +1266,7 @@ export default function Message(props: {
                 {(place) => <LocationCard place={place()} title={ev().content.body} />}
               </Show>
               <Show when={ev().content.body && kind() !== "poll" && kind() !== "live_location" && !(kind() === "location" && ev().content.location)}>
-                <div>
+                <div class="text-bubble">
                   <Show
                     when={kind() === "emote"}
                     fallback={

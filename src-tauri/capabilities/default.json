@@ -6,8 +6,6 @@
   "permissions": [
     "core:default",
     "opener:default",
-    "updater:default",
-    "process:allow-restart",
     "notification:allow-is-permission-granted"
   ]
 }

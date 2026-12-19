@@ -5,8 +5,8 @@
 //! index lists the accounts and remembers which one is active.
 //!
 //! Secrets (access/refresh tokens and the passphrase that encrypts the local
-//! SQLite store) live in the system credential store via `keyring`, never in
-//! plain files and never in the frontend.
+//! SQLite store) live in the system credential store (see `secrets`), never in
+//! the frontend.
 
 use std::path::{Path, PathBuf};
 
@@ -18,7 +18,8 @@ use matrix_sdk::{
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
 
-pub(crate) const KEYRING_SERVICE: &str = "io.github.thegeeking.hearth";
+use crate::secrets;
+
 /// Credential name of the single session older versions stored.
 const LEGACY_KEYRING_USER: &str = "session";
 const INDEX_KEYRING_USER: &str = "accounts";
@@ -99,40 +100,16 @@ impl Index {
     }
 }
 
-/// Turn a keyring error into a readable one; the usual cause is that no
-/// credential store is running (Linux without a Secret Service).
-pub(crate) fn keyring_error(e: keyring::Error) -> anyhow::Error {
-    match e {
-        keyring::Error::PlatformFailure(_) | keyring::Error::NoStorageAccess(_) => anyhow::anyhow!(
-            "Can't reach the system keyring. Hearth stores its keys there: on Linux, run a Secret Service such as GNOME Keyring or KWallet."
-        ),
-        e => e.into(),
-    }
-}
-
-fn entry(user: &str) -> Result<keyring::Entry> {
-    keyring::Entry::new(KEYRING_SERVICE, user)
-        .map_err(keyring_error)
-        .context("open credential store")
-}
-
 fn session_user(id: &str) -> String {
     format!("session:{id}")
 }
 
 fn read(user: &str) -> Result<Option<String>> {
-    match entry(user)?.get_password() {
-        Ok(json) => Ok(Some(json)),
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(e) => Err(keyring_error(e)).context("read credential"),
-    }
+    secrets::get(user)
 }
 
 fn delete(user: &str) -> Result<()> {
-    match entry(user)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(e) => Err(keyring_error(e)).context("delete credential"),
-    }
+    secrets::delete(user)
 }
 
 pub fn load_index() -> Result<Index> {
@@ -143,10 +120,7 @@ pub fn load_index() -> Result<Index> {
 }
 
 pub fn save_index(index: &Index) -> Result<()> {
-    entry(INDEX_KEYRING_USER)?
-        .set_password(&serde_json::to_string(index)?)
-        .map_err(keyring_error)
-        .context("write account index")
+    secrets::set(INDEX_KEYRING_USER, &serde_json::to_string(index)?).context("write account index")
 }
 
 pub fn load(id: &str) -> Result<Option<StoredSession>> {
@@ -157,10 +131,7 @@ pub fn load(id: &str) -> Result<Option<StoredSession>> {
 
 pub fn save(id: &str, session: &StoredSession) -> Result<()> {
     let json = serde_json::to_string(session)?;
-    entry(&session_user(id))?
-        .set_password(&json)
-        .map_err(keyring_error)
-        .context("write stored session")
+    secrets::set(&session_user(id), &json).context("write stored session")
 }
 
 pub fn clear(id: &str) -> Result<()> {

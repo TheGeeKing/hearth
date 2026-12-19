@@ -14,11 +14,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
-use crate::{
-    auth::AppState,
-    gifs,
-    session::{KEYRING_SERVICE, keyring_error},
-};
+use crate::{auth::AppState, gifs, secrets};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -167,7 +163,8 @@ impl Default for Settings {
             muted_users: BTreeSet::new(),
             // Many Linux desktops (stock GNOME) show no tray icon, so a hidden
             // window would have no visible way back.
-            close_to_tray: !cfg!(target_os = "linux"),
+            // A phone shows a permanent notification to stay connected: opt in.
+            close_to_tray: !cfg!(any(target_os = "linux", target_os = "android")),
             gif_provider: GifProvider::default(),
             gif_send_mode: GifSendMode::default(),
             gif_rating: GifRating::default(),
@@ -343,14 +340,8 @@ fn write_whole(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     std::fs::rename(&temp, path)
 }
 
-fn key_entry(provider: GifProvider) -> Result<keyring::Entry> {
-    keyring::Entry::new(KEYRING_SERVICE, provider.keyring_user())
-        .map_err(keyring_error)
-        .context("open credential store")
-}
-
 pub fn api_key(provider: GifProvider) -> Option<String> {
-    key_entry(provider).ok()?.get_password().ok()
+    secrets::get(provider.keyring_user()).ok().flatten()
 }
 
 /// What the Settings screen shows.
@@ -415,6 +406,8 @@ pub fn update_desktop_settings(
         settings.close_to_tray = close_to_tray;
     })
     .map_err(|e| format!("{e:#}"))?;
+    crate::background::update_keep_alive(&app);
+    crate::push::sync_filter(&app);
     Ok(view(&settings))
 }
 
@@ -502,6 +495,7 @@ pub async fn set_room_mute(
         mutes.rooms.retain(|_, until| *until > now);
     })
     .map_err(|e| format!("{e:#}"))?;
+    crate::push::sync_filter(&app);
     Ok(settings.mutes_of(&user).rooms)
 }
 
@@ -544,19 +538,13 @@ pub async fn set_gif_key(
     provider: GifProvider,
     key: Option<String>,
 ) -> CmdResult<SettingsView> {
-    let entry = key_entry(provider).map_err(|e| format!("{e:#}"))?;
     match key.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
         Some(key) => {
             let settings = load(&app);
             gifs::check_key(provider, key, &settings).await?;
-            entry
-                .set_password(key)
-                .map_err(|e| format!("{:#}", keyring_error(e)))?;
+            secrets::set(provider.keyring_user(), key).map_err(|e| format!("{e:#}"))?;
         }
-        None => match entry.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => {}
-            Err(e) => return Err(format!("{:#}", keyring_error(e))),
-        },
+        None => secrets::delete(provider.keyring_user()).map_err(|e| format!("{e:#}"))?,
     }
     Ok(view(&load(&app)))
 }

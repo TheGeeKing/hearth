@@ -363,6 +363,8 @@ async fn room_list_task(app: AppHandle, rooms: Arc<RoomListService>) {
         }
         let diffs = views;
         let _ = app.emit("room-list", &diffs);
+        // A space may have gained a room: muted spaces mute it too.
+        crate::push::sync_filter_soon(&app);
     }
 }
 
@@ -580,6 +582,11 @@ pub async fn start_sync(
     chat: State<'_, ChatState>,
 ) -> CmdResult<()> {
     let client = current_client(&auth).await?;
+    crate::background::request_notification_permission(&app);
+    crate::background::update_keep_alive(&app);
+    // Not awaited: a slow or unreachable server must not hold up the chat.
+    let push_app = app.clone();
+    tauri::async_runtime::spawn(async move { crate::push::register_all(&push_app).await });
     let mut sync = chat.sync.lock().await;
 
     let service = match sync.take() {

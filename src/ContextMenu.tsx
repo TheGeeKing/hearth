@@ -5,7 +5,8 @@ import type { JSX } from "@solidjs/web";
 import { Portal } from "@solidjs/web";
 import { CheckIcon, ChevronRightIcon } from "./icons";
 import { showError } from "./lib/toast";
-import { Async } from "./ui";
+import { isNarrow } from "./lib/platform";
+import { Async, BackCloses } from "./ui";
 import "./styles/menu.css";
 
 type Look = {
@@ -130,7 +131,8 @@ export function closeContextMenu() {
 export default function ContextMenu() {
   onSettled(() => {
     const onDown = (e: Event) => {
-      if (!root?.contains(e.target as Node)) closeContextMenu();
+      // The sheet's backdrop closes it on its own click, which then reaches nothing below.
+      if (!root?.contains(e.target as Node) && !(e.target as Element).closest?.(".sheet-backdrop")) closeContextMenu();
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || !untrack(open)) return;
@@ -154,7 +156,13 @@ export default function ContextMenu() {
     <Show when={open()} keyed>
       {(o) => (
         <Portal>
+          {/* On a phone the menu is a sheet along the bottom: the point it opened at does not matter. */}
+          <Show when={isNarrow()}>
+            <div class="sheet-backdrop" onClick={closeContextMenu} />
+            <BackCloses onClose={closeContextMenu} />
+          </Show>
           <Panel
+            class={isNarrow() ? "sheet" : undefined}
             items={o.items}
             place={(width, height) => ({
               left: Math.min(o.x, window.innerWidth - width - EDGE),

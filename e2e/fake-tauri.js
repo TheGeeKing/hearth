@@ -191,6 +191,7 @@
     room_link: ({ roomId }) => `https://matrix.to/#/${roomId}?via=matrix.org`,
     message_link: ({ roomId, eventId }) => `https://matrix.to/#/${roomId}/${eventId}?via=matrix.org`,
     get_settings: () => state.settings,
+    push_status: () => ({ supported: true, distributors: ["org.unifiedpush.distributor.ntfy"], distributor: null, ready: false, error: null }),
     update_desktop_settings: ({ notifications, closeToTray, notificationText }) => (state.settings = { ...state.settings, notifications, close_to_tray: closeToTray, notification_text: notificationText }),
     update_settings: ({ gifProvider, gifSendMode, gifRating }) => (state.settings = { ...state.settings, gif_provider: gifProvider, gif_send_mode: gifSendMode, gif_rating: gifRating }),
     // --- Own account and privacy ---

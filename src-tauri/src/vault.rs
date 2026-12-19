@@ -11,18 +11,12 @@ use chacha20poly1305::{
 };
 use rand::RngExt;
 
-use crate::session::{KEYRING_SERVICE, keyring_error};
+use crate::secrets;
 
 const KEYRING_USER: &str = "local-files-key";
 /// Marks (and versions) the file format.
 const MAGIC: &[u8] = b"HEARTH1";
 const NONCE_LEN: usize = 24;
-
-fn entry() -> Result<keyring::Entry> {
-    keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER)
-        .map_err(keyring_error)
-        .context("open credential store")
-}
 
 fn decode_key(hex: &str) -> Option<[u8; 32]> {
     if hex.len() != 64 || !hex.is_ascii() {
@@ -37,19 +31,14 @@ fn decode_key(hex: &str) -> Option<[u8; 32]> {
 
 /// The key from the credential store, created on first use.
 fn key() -> Result<[u8; 32]> {
-    let entry = entry()?;
-    match entry.get_password() {
-        Ok(hex) => decode_key(&hex).ok_or_else(|| anyhow!("stored key is malformed")),
-        Err(keyring::Error::NoEntry) => {
+    match secrets::get(KEYRING_USER).context("read the key")? {
+        Some(hex) => decode_key(&hex).ok_or_else(|| anyhow!("stored key is malformed")),
+        None => {
             let key: [u8; 32] = rand::rng().random();
             let hex: String = key.iter().map(|b| format!("{b:02x}")).collect();
-            entry
-                .set_password(&hex)
-                .map_err(keyring_error)
-                .context("store the key")?;
+            secrets::set(KEYRING_USER, &hex).context("store the key")?;
             Ok(key)
         }
-        Err(e) => Err(keyring_error(e)).context("read the key"),
     }
 }
 

@@ -1,5 +1,7 @@
 // Emoji, GIF and sticker pickers, and the composer panel that holds them.
 import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
+import { closeOnBackWhenNarrow } from "./lib/backClose";
+import { isNarrow } from "./lib/platform";
 import type { JSX } from "@solidjs/web";
 import { Async, openLayers } from "./ui";
 import {
@@ -31,6 +33,17 @@ import {
  * Close on Escape or on a click outside `el`. A control marked `data-keeps-open`
  * (the button that toggles the picker) is not "outside": it decides for itself.
  */
+/** On a phone the dimmed area only closes the sheet: the tap must not press what is under it. */
+function swallowClick() {
+  const swallow = (e: Event) => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  window.addEventListener("click", swallow, { capture: true, once: true });
+  // A drag makes no click: don't keep this for the next tap.
+  window.addEventListener("pointerdown", () => window.removeEventListener("click", swallow, true), { capture: true, once: true });
+}
+
 function useDismiss(el: () => HTMLElement | undefined, onClose: () => void) {
   onSettled(() => {
     // A window opened over the picker since takes Escape for itself.
@@ -43,15 +56,26 @@ function useDismiss(el: () => HTMLElement | undefined, onClose: () => void) {
     const onDown = (e: PointerEvent) => {
       const node = el();
       const target = e.target as Element;
-      if (node && !node.contains(target) && !target.closest?.("[data-keeps-open]")) onClose();
+      if (!node || node.contains(target) || target.closest?.("[data-keeps-open]")) return;
+      if (isNarrow()) {
+        // The press only closes the picker: it must not also start a swipe (or any
+        // other gesture) on what is behind it, nor click it.
+        e.stopPropagation();
+        swallowClick();
+      }
+      onClose();
     };
     document.addEventListener("keydown", onKey);
     // Next tick, so the click that opened the picker doesn't close it.
-    const timer = setTimeout(() => document.addEventListener("pointerdown", onDown));
+    // Capture: before the conversation's own gesture handlers see the press.
+    const timer = setTimeout(() => document.addEventListener("pointerdown", onDown, true));
+    // The phone's back button closes the picker before it leaves the room.
+    const release = closeOnBackWhenNarrow(() => onClose());
     return () => {
       clearTimeout(timer);
       document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("pointerdown", onDown, true);
+      release();
     };
   });
 }
@@ -109,7 +133,8 @@ export function EmojiPicker(props: { onPick: (emoji: string) => void; autofocus?
   const Search = () => {
     let input!: HTMLInputElement;
     onSettled(() => {
-      if (props.autofocus) input.focus();
+      // On a phone the keyboard would cover half the emoji: search is a tap away.
+      if (props.autofocus && !isNarrow()) input.focus();
     });
     return (
       <input

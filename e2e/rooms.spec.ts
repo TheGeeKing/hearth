@@ -109,6 +109,27 @@ test.describe("rooms and the live timeline", () => {
   });
 });
 
+test("dragging a space with the mouse reorders the rail", async ({ app }) => {
+  await openApp(app);
+  await app.evaluate(() => {
+    const f = (window as any).__fake;
+    const garden = f.rooms.find((r: any) => r.room_id === "!garden:x");
+    f.emit("room-list", [{ op: "append", values: [{ ...garden, room_id: "!tools:x", name: "Tool Shed", children: [] }] }]);
+  });
+  const order = () =>
+    app.locator("[data-space-id] .rail-button").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
+  await expect.poll(order).toEqual(["Garden Club", "Tool Shed"]);
+  const garden = (await app.locator('[data-space-id="!garden:x"]').boundingBox())!;
+  const tools = (await app.locator('[data-space-id="!tools:x"]').boundingBox())!;
+  await app.mouse.move(garden.x + garden.width / 2, garden.y + garden.height / 2);
+  await app.mouse.down();
+  await app.mouse.move(garden.x + garden.width / 2, tools.y + tools.height - 4, { steps: 8 });
+  await app.mouse.up();
+  await expect.poll(order).toEqual(["Tool Shed", "Garden Club"]);
+  // The drop is not a click on the space.
+  await expect(app.locator(".sidebar-header h1")).toHaveText("Direct Messages");
+});
+
 test("a video room has a camera and joins its call from the room", async ({ app }) => {
   await openApp(app);
   await fake.setTimeline(app, "!video:x", []);

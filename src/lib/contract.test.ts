@@ -13,7 +13,10 @@ const frontend = import.meta.glob(["../**/*.{ts,tsx}", "!../**/*.test.*", "!../t
 }) as Record<string, string>;
 
 const libRs = rustSources["../../src-tauri/src/lib.rs"];
-const commands = Object.values(rustSources).flatMap(parseCommands);
+// tray_mobile.rs stands in for tray.rs on phones, with the same commands.
+const commands = Object.entries(rustSources)
+  .filter(([path]) => !path.endsWith("/tray_mobile.rs"))
+  .flatMap(([, source]) => parseCommands(source));
 const names = (list: string[]) => [...new Set(list)].sort();
 /** What is in `a` and not in `b`. */
 const missing = (a: string[], b: string[]) => a.filter((x) => !b.includes(x));

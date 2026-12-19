@@ -1,6 +1,7 @@
 // Settings page: the version, and updates.
 import { createMemo, Loading, Show } from "solid-js";
 import { getVersion } from "@tauri-apps/api/app";
+import { isMobile } from "../lib/platform";
 import { openLink } from "../lib/share";
 import { checkForUpdate, installUpdate, RELEASES_URL, updateState } from "../lib/updater";
 
@@ -12,6 +13,8 @@ export default function AboutSettings() {
       <p>
         Hearth <strong><Loading fallback="">{version()}</Loading></strong>
       </p>
+      {/* A phone updates through its store. */}
+      <Show when={!isMobile}>
       <div class="settings-row">
         <button
           onClick={() => checkForUpdate()}
@@ -42,6 +45,7 @@ export default function AboutSettings() {
       </Show>
       <Show when={(state() as { message?: string }).message}>
         <p class="error small">Could not check for updates: {(state() as { message?: string }).message}</p>
+      </Show>
       </Show>
     </>
   );

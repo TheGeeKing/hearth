@@ -5,12 +5,13 @@ import { splitLinks } from "./lib/links";
 import { openProfile, roomName } from "./lib/people";
 import { describeAgo, presenceOf, watchPresence } from "./lib/presence";
 import { BareLink } from "./Message";
-import { Modal } from "./ui";
+import { BackCloses, Modal } from "./ui";
+import { isAndroid } from "./lib/platform";
 import PresenceDot from "./PresenceDot";
 import "./styles/finding.css";
 import { callProblem, callRoomId, openCall } from "./CallFrame";
 import { openRoomMenu } from "./RoomMenu";
-import { AtIcon, GearIcon, HashIcon, LockIcon, PinIcon, SearchIcon, UserPlusIcon, UsersIcon, VideoIcon } from "./icons";
+import { ArrowLeftIcon, AtIcon, GearIcon, MoreVerticalIcon, HashIcon, LockIcon, PinIcon, SearchIcon, UserPlusIcon, UsersIcon, VideoIcon } from "./icons";
 
 /** Who the other person of a DM is for now. */
 function PresenceLine(props: { userId: string }) {
@@ -68,18 +69,27 @@ export default function RoomHeader(props: {
   canInvite: boolean;
   onInvite: () => void;
   onRoomSettings: () => void;
+  /** On a phone: back to the list of rooms. */
+  onBack?: () => void;
   /** Something went wrong that the room should say. */
   onError: (message: string) => void;
 }) {
   const roomId = () => props.room.room_id;
   const name = () => roomName(props.room);
   const [topicOpen, setTopicOpen] = createSignal(false);
+  /** On a phone most actions are in a sheet that "More" opens. */
+  const [moreOpen, setMoreOpen] = createSignal(false);
   /** Without the word "encrypted" read from a room that may not be known yet. */
   const locked = () => props.room.encrypted && props.room.encryption_known;
   /** People count beside the name, for rooms; DMs show presence instead. */
   const showsCount = () => !props.room.dm_user && props.room.member_count > 0;
   return (
     <header class="timeline-header">
+      <Show when={props.onBack}>
+        <button class="icon-button mobile-back" title="Back to rooms" aria-label="Back to rooms" onClick={() => props.onBack?.()}>
+          <ArrowLeftIcon size={22} />
+        </button>
+      </Show>
       <span class="header-icon">
         <Show
           when={props.room.is_dm}
@@ -132,9 +142,13 @@ export default function RoomHeader(props: {
           )}
         </Show>
       </div>
-      <div class="header-actions">
+      <Show when={moreOpen()}>
+        <div class="more-backdrop" onClick={() => setMoreOpen(false)} />
+        <BackCloses onClose={() => setMoreOpen(false)} />
+      </Show>
+      <div class={["header-actions", { "more-open": moreOpen() }]} onClick={() => setMoreOpen(false)}>
         <button
-          class={["icon-button", { active: callRoomId() === roomId() }]}
+          class={["icon-button keep", { active: callRoomId() === roomId() }]}
           title={callProblem() || (props.room.is_video_room ? "Join the call" : "Start or join a call")}
           onClick={async () => {
             await openCall(roomId(), props.room.is_video_room);
@@ -144,8 +158,8 @@ export default function RoomHeader(props: {
           <VideoIcon size={20} />
         </button>
         <button
-          class={["icon-button", { active: props.searchOpen }]}
-          title="Search messages (Ctrl+F)"
+          class={["icon-button keep", { active: props.searchOpen }]}
+          title={isAndroid ? "Search messages" : "Search messages (Ctrl+F)"}
           onClick={() => props.onToggleSearch()}
         >
           <SearchIcon size={20} />
@@ -176,6 +190,17 @@ export default function RoomHeader(props: {
             <UserPlusIcon />
           </button>
         </Show>
+        <button
+          class="icon-button keep more-button"
+          title="Room actions"
+          aria-label="Room actions"
+          onClick={(e) => {
+            e.stopPropagation();
+            setMoreOpen(true);
+          }}
+        >
+          <MoreVerticalIcon size={22} />
+        </button>
       </div>
       <Show when={topicOpen()}>
         {/* Out of the header, whose own layer would keep the window under the panels. */}

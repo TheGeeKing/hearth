@@ -3,7 +3,9 @@ import type { RoomSummary } from "./lib/api";
 import { prefs, setPref } from "./lib/prefs";
 import { RoomAvatar } from "./Avatar";
 import { ChevronRightIcon, HashIcon, VideoIcon } from "./icons";
+import { formatShort } from "./lib/format";
 import { roomName } from "./lib/people";
+import { moveTo, reorderJustEnded, startReorder } from "./lib/reorder";
 import { roomsInSpaces, spaceTree, type SpaceNode } from "./lib/spaces";
 import { openRoomMenu } from "./RoomMenu";
 import PresenceDot from "./PresenceDot";
@@ -172,46 +174,26 @@ type Props = {
   onOpenSpace?: (spaceId: string) => void;
 };
 
-const [roomDrag, setRoomDrag] = createSignal<{ id: string; over: number; section: string } | null>(null);
-let justDragged = false;
+const [roomDrag, setRoomDrag] = createSignal<string | null>(null);
 
-/** Drag a room within its list (custom sort). Pointer events: file drops take the webview's own drag. */
-function startRoomDrag(e: PointerEvent, id: string, section: string, ids: () => string[]) {
-  if (e.button !== 0 || prefs().roomSort !== "custom") return;
-  const startY = e.clientY;
-  let active = false;
-  const slots = () =>
-    [...document.querySelectorAll<HTMLElement>("[data-room-id]")].filter((el) => el.dataset.section === section);
-  const slotAt = (y: number) => {
-    const found = slots().findIndex((el) => {
-      const r = el.getBoundingClientRect();
-      return y < r.top + r.height / 2;
-    });
-    return found < 0 ? slots().length : found;
-  };
-  const move = (ev: PointerEvent) => {
-    if (!active && Math.abs(ev.clientY - startY) > 6) active = true;
-    if (active) setRoomDrag({ id, over: slotAt(ev.clientY), section });
-  };
-  const up = (ev: PointerEvent) => {
-    window.removeEventListener("pointermove", move);
-    window.removeEventListener("pointerup", up);
-    window.removeEventListener("pointercancel", up);
-    setRoomDrag(null);
-    if (!active) return;
-    justDragged = true;
-    setTimeout(() => (justDragged = false), 0);
-    const list = ids();
-    const from = list.indexOf(id);
-    const over = slotAt(ev.clientY);
-    list.splice(from, 1);
-    list.splice(over > from ? over - 1 : over, 0, id);
-    // Rooms of this list first, in their new order; the rest keep their places.
-    setPref("roomOrder", [...list, ...prefs().roomOrder.filter((r) => !list.includes(r))]);
-  };
-  window.addEventListener("pointermove", move);
-  window.addEventListener("pointerup", up);
-  window.addEventListener("pointercancel", up);
+/** Drag a room within its section (custom sort): a mouse drags at once, a finger holds first. */
+function startRoomDrag(e: PointerEvent, id: string, section: string, ids: () => string[], menu: (e: MouseEvent) => void) {
+  if (prefs().roomSort !== "custom") return;
+  const el = e.currentTarget as HTMLElement;
+  const list = el.closest<HTMLElement>(".room-list");
+  startReorder(e, {
+    el,
+    items: () => [...(list?.querySelectorAll<HTMLElement>("[data-room-id]") ?? [])].filter((r) => r.dataset.section === section),
+    axis: "y",
+    scroller: list,
+    onActive: (on) => setRoomDrag(on ? id : null),
+    onDrop: (index) => {
+      const order = moveTo(ids(), id, index);
+      // Rooms of this section first, in their new order; the rest keep their places.
+      setPref("roomOrder", [...order, ...prefs().roomOrder.filter((r) => !order.includes(r))]);
+    },
+    onHold: (x, y) => menu(new MouseEvent("contextmenu", { clientX: x, clientY: y, cancelable: true })),
+  });
 }
 
 /** The header of a sub-space: fold it, open its home, or right-click for its menu. */
@@ -259,7 +241,7 @@ function Section(props: Props & { id: string; section: ListSection; shown: RoomS
         {(group) => <GroupHeader group={group()} onOpenSpace={props.onOpenSpace} />}
       </Show>
       <For each={props.shown}>
-        {(room, index) => {
+        {(room) => {
           const muted = () => props.muted.has(room.room_id);
           const unread = () => (muted() ? 0 : room.unread_notifications || (room.marked_unread ? 1 : 0));
           const usesAvatar = () => room.is_dm || room.is_invite;
@@ -270,18 +252,17 @@ function Section(props: Props & { id: string; section: ListSection; shown: RoomS
                 unread: unread() > 0 || room.is_invite,
                 channel: !usesAvatar(),
                 muted: muted(),
-                dragging: roomDrag()?.id === room.room_id,
-                "drop-before": roomDrag()?.section === props.id && roomDrag()?.over === index(),
-                "drop-after":
-                  roomDrag()?.section === props.id &&
-                  roomDrag()?.over === props.shown.length &&
-                  index() === props.shown.length - 1,
+                dragging: roomDrag() === room.room_id,
               }]}
               data-room-id={room.room_id}
               data-section={props.id}
-              onPointerDown={(e) => startRoomDrag(e, room.room_id, props.id, () => props.shown.map((r) => r.room_id))}
+              onPointerDown={(e) =>
+                startRoomDrag(e, room.room_id, props.id, () => props.shown.map((r) => r.room_id), (ev) => {
+                  if (!room.is_invite) void openRoomMenu(ev, room);
+                })
+              }
               onDragStart={(e) => e.preventDefault()}
-              onClick={() => !justDragged && props.onSelect(room.room_id)}
+              onClick={() => !reorderJustEnded() && props.onSelect(room.room_id)}
               onContextMenu={(e) => void openRoomMenu(e, room)}
               title={room.room_id}
             >
@@ -303,6 +284,9 @@ function Section(props: Props & { id: string; section: ListSection; shown: RoomS
                 </span>
               </Show>
               <span class="room-name">{roomName(room)}</span>
+              <Show when={room.last_activity}>
+                {(at) => <time class="room-time">{formatShort(at())}</time>}
+              </Show>
               <Show when={room.is_empty && roomName(room) !== "Empty room"}>
                 <span class="room-empty" title="Nobody else is in this conversation">
                   empty
@@ -310,6 +294,16 @@ function Section(props: Props & { id: string; section: ListSection; shown: RoomS
               </Show>
               <Show when={!muted() && (room.unread_mentions > 0 || (room.is_dm && room.unread_notifications > 0))}>
                 <span class="badge mention">{room.unread_mentions || room.unread_notifications}</span>
+              </Show>
+              <Show
+                when={
+                  !muted() &&
+                  room.unread_mentions === 0 &&
+                  !(room.is_dm && room.unread_notifications > 0) &&
+                  unread() > 0
+                }
+              >
+                <span class="badge count">{unread()}</span>
               </Show>
             </button>
           );

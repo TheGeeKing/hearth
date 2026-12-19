@@ -11,15 +11,21 @@
 //! Windows, WebView2 runs Tauri's IPC scripts in every frame, and Tauri trusts
 //! any custom protocol the app registers. So the files come from a WebView2
 //! virtual host there ([`init`]): to Tauri that is a remote site, and no
-//! capability lets a remote site call anything. Elsewhere the scripts stay in
+//! capability lets a remote site call anything. On Linux the scripts stay in
 //! the main frame, and the files are served on the `ecall` scheme ([`serve`]).
+//!
+//! Android's webview also runs the scripts in every frame. The files are served
+//! on the `ecall` scheme there too, but from `ecall.hearth.localhost`: wry
+//! hands any `ecall.*` address to [`serve`], while Tauri only trusts exactly
+//! `ecall.localhost`, so this one is a remote site to it. [`serve`] refuses the
+//! trusted address. This needs a webview that reports which frame sent a
+//! message; calls are refused on one that can't.
 
-use std::{
-    path::PathBuf,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+#[cfg(not(target_os = "android"))]
+use std::path::PathBuf;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
 };
 
 use matrix_sdk::{
@@ -53,10 +59,37 @@ const HOST: &str = "call.hearth.example";
 /// Origin of the call frame.
 #[cfg(windows)]
 const ORIGIN: &str = "https://call.hearth.example";
-#[cfg(not(windows))]
+#[cfg(target_os = "android")]
+const ORIGIN: &str = "http://ecall.hearth.localhost";
+#[cfg(not(any(windows, target_os = "android")))]
 const ORIGIN: &str = "ecall://localhost";
 
+/// Whether a request is for [`ORIGIN`] on Android, where it reaches [`serve`]
+/// as `ecall://hearth.localhost`. The files must not load anywhere else: on
+/// `ecall.localhost` the frame could call Tauri commands.
+#[cfg(any(target_os = "android", test))]
+fn is_call_host(uri: &tauri::http::Uri) -> bool {
+    uri.host() == Some("hearth.localhost")
+}
+
+/// Whether the Element Call build is there to serve.
+fn installed(app: &AppHandle) -> bool {
+    #[cfg(target_os = "android")]
+    {
+        let _ = app;
+        crate::android_bridge::read_asset("element-call/index.html")
+            .ok()
+            .flatten()
+            .is_some()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        call_dir(app).is_some()
+    }
+}
+
 /// Folder holding the Element Call build (see `scripts/fetch-element-call.mjs`).
+#[cfg(not(target_os = "android"))]
 fn call_dir(app: &AppHandle) -> Option<PathBuf> {
     let installed = app
         .path()
@@ -120,7 +153,29 @@ fn plain(status: StatusCode, text: &str) -> Response<Vec<u8>> {
 }
 
 /// Handler for the `ecall://` scheme: files of the Element Call build, nothing else.
-#[cfg(not(windows))]
+#[cfg(target_os = "android")]
+pub fn serve(_app: &AppHandle, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+    if !is_call_host(request.uri()) {
+        return plain(StatusCode::FORBIDDEN, "forbidden");
+    }
+    let path = request.uri().path().trim_start_matches('/');
+    let path = if path.is_empty() { "index.html" } else { path };
+    // Stay inside the build: no `..`, no absolute paths.
+    if path.split('/').any(|part| part == ".." || part.is_empty()) {
+        return plain(StatusCode::FORBIDDEN, "forbidden");
+    }
+    let Ok(Some(bytes)) = crate::android_bridge::read_asset(&format!("element-call/{path}")) else {
+        return plain(StatusCode::NOT_FOUND, "not found");
+    };
+    let mime = mime_guess::from_path(path).first_or_octet_stream();
+    Response::builder()
+        .header(header::CONTENT_TYPE, mime.as_ref())
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(bytes)
+        .expect("static response")
+}
+
+#[cfg(not(any(windows, target_os = "android")))]
 pub fn serve(app: &AppHandle, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     let Some(root) = call_dir(app) else {
         return plain(StatusCode::NOT_FOUND, "Element Call is not installed");
@@ -281,8 +336,12 @@ pub async fn start_call(
     intent: String,
     dark: bool,
 ) -> CmdResult<CallStart> {
-    if call_dir(&app).is_none() {
+    if !installed(&app) {
         return Err("Element Call is not installed. Run `pnpm fetch:call`.".to_owned());
+    }
+    #[cfg(target_os = "android")]
+    if !crate::android_bridge::can_identify_frames().map_err(err)? {
+        return Err("Update Android System WebView to make calls.".to_owned());
     }
     let client = current_client(&auth).await?;
     let room = get_room(&client, &room_id)?;
@@ -402,10 +461,22 @@ mod tests {
 
     #[test]
     fn frame_origin_is_allowed_by_the_csp() {
-        let config = include_str!("../tauri.conf.json");
+        let config = if cfg!(target_os = "android") {
+            include_str!("../tauri.android.conf.json")
+        } else {
+            include_str!("../tauri.conf.json")
+        };
         assert_eq!(config.matches(ORIGIN).count(), 2, "csp and devCsp");
         #[cfg(windows)]
         assert_eq!(ORIGIN, format!("https://{HOST}"));
+    }
+
+    #[test]
+    fn android_serves_the_call_only_where_tauri_does_not_trust_it() {
+        let uri = |s: &str| s.parse::<tauri::http::Uri>().unwrap();
+        assert!(is_call_host(&uri("ecall://hearth.localhost/index.html")));
+        assert!(!is_call_host(&uri("ecall://localhost/index.html")));
+        assert!(!is_call_host(&uri("ecall://a.hearth.localhost/index.html")));
     }
 
     #[test]

@@ -92,3 +92,14 @@ export function formatStamp(ms: number): string {
   if (days === 1) return `Yesterday at ${formatTime(ms)}`;
   return `${date.toLocaleDateString()} ${formatTime(ms)}`;
 }
+
+/** Room-list stamp: the time today, "Yesterday", the weekday this week, else a short date. */
+export function formatShort(ms: number): string {
+  const date = new Date(ms);
+  const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((dayStart(new Date()) - dayStart(date)) / 86_400_000);
+  if (days <= 0) return formatTime(ms);
+  if (days === 1) return "Yesterday";
+  if (days < 7) return date.toLocaleDateString(undefined, { weekday: "short" });
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}

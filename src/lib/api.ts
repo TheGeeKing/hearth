@@ -567,7 +567,7 @@ export function mediaUrl(
 export const openMedia = (src: string, filename: string) =>
   invoke<void>("open_media", { src, filename });
 
-/** Saves into Downloads and reveals the file. Resolves to the saved path. */
+/** Saves into Downloads and reveals the file (Android shows a toast). Resolves to the saved path. */
 export const saveMedia = (src: string, filename: string) =>
   invoke<string>("save_media", { src, filename });
 
@@ -855,6 +855,18 @@ export const updateSettings = (s: {
   gifSendMode: GifSendMode;
   gifRating: GifRating;
 }) => invoke<Settings>("update_settings", s);
+/** Android: receiving messages while the app is closed, through a UnifiedPush app. */
+export type PushStatus = {
+  supported: boolean;
+  distributors: string[];
+  distributor: string | null;
+  /** Hearth has an address and told the homeservers about it. */
+  ready: boolean;
+  error: string | null;
+};
+export const pushStatus = () => invoke<PushStatus>("push_status");
+export const enablePush = (distributor?: string) => invoke<void>("enable_push", { distributor: distributor ?? null });
+export const disablePush = () => invoke<void>("disable_push");
 export const updateDesktopSettings = (s: {
   notifications: boolean;
   closeToTray: boolean;

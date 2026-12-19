@@ -1,4 +1,6 @@
 import { createEffect, createSignal, flush, For, onCleanup, onSettled, Show, untrack } from "solid-js";
+import { isMobile } from "./lib/platform";
+import { BackCloses } from "./ui";
 import {
   editMessage,
   listRoomMembers,
@@ -34,7 +36,7 @@ import {
 } from "./lib/emoji";
 import { displayName } from "./Message";
 import { ExpressionPanel } from "./Pickers";
-import { CloseIcon, MapPinIcon, PlusCircleIcon, PlusIcon, PollIcon, SmileIcon } from "./icons";
+import { CloseIcon, MapPinIcon, PaperclipIcon, PlusCircleIcon, PlusIcon, PollIcon, SendIcon, SmileIcon } from "./icons";
 import PollDialog from "./PollDialog";
 import LocationDialog from "./LocationDialog";
 import "./styles/messages.css";
@@ -79,6 +81,8 @@ export default function Composer(props: {
   // else this room's and thread's unsent text.
   const [text, setText] = createSignal(() => props.editing?.content.body ?? loadDraft(props.roomId, props.threadId));
   const [panelOpen, setPanelOpen] = createSignal(false);
+  /** Phones: the attach menu (files, poll, location) behind the + button. */
+  const [attachOpen, setAttachOpen] = createSignal(false);
   const [pollOpen, setPollOpen] = createSignal(false);
   const [locationOpen, setLocationOpen] = createSignal(false);
   const [staged, setStaged] = createSignal<Staged[]>([]);
@@ -545,33 +549,50 @@ export default function Composer(props: {
             e.currentTarget.value = "";
           }}
         />
-        <button
-          type="button"
-          class="attach"
-          title="Send pictures or files"
-          disabled={!!progress() || !!props.editing}
-          onClick={() => filePicker.click()}
-        >
-          <PlusCircleIcon size={22} />
-        </button>
-        <button
-          type="button"
-          class="attach"
-          title="Create a poll"
-          disabled={!!progress() || !!props.editing}
-          onClick={() => setPollOpen(true)}
-        >
-          <PollIcon size={22} />
-        </button>
-        <button
-          type="button"
-          class="attach"
-          title="Share a location"
-          disabled={!!progress() || !!props.editing}
-          onClick={() => setLocationOpen(true)}
-        >
-          <MapPinIcon size={22} />
-        </button>
+        <Show when={attachOpen()}>
+          <BackCloses onClose={() => setAttachOpen(false)} />
+        </Show>
+        <div class={["attach-group", { open: attachOpen() }]}>
+          <button
+            type="button"
+            class="attach attach-toggle"
+            title="Attach"
+            aria-label="Attach"
+            aria-expanded={attachOpen() ? "true" : "false"}
+            onClick={() => setAttachOpen(!attachOpen())}
+          >
+            <PlusCircleIcon size={26} />
+          </button>
+          <div class="attach-items" onClick={() => setAttachOpen(false)}>
+          <button
+            type="button"
+            class="attach"
+            title="Send pictures or files"
+            disabled={!!progress() || !!props.editing}
+            onClick={() => filePicker.click()}
+          >
+            <PaperclipIcon size={22} />
+          </button>
+          <button
+            type="button"
+            class="attach"
+            title="Create a poll"
+            disabled={!!progress() || !!props.editing}
+            onClick={() => setPollOpen(true)}
+          >
+            <PollIcon size={22} />
+          </button>
+          <button
+            type="button"
+            class="attach"
+            title="Share a location"
+            disabled={!!progress() || !!props.editing}
+            onClick={() => setLocationOpen(true)}
+          >
+            <MapPinIcon size={22} />
+          </button>
+          </div>
+        </div>
         <textarea
           ref={input}
           rows={1}
@@ -637,7 +658,8 @@ export default function Composer(props: {
                 return;
               }
             }
-            if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+            // A phone keyboard's Enter makes a new line: the send button sends.
+            if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !isMobile) {
               e.preventDefault();
               send();
             } else if (e.key === "Escape" && staged().length > 0 && !progress()) {
@@ -662,6 +684,20 @@ export default function Composer(props: {
         >
           <SmileIcon size={22} />
         </button>
+        <Show when={text().trim() !== "" || staged().length > 0}>
+          <button
+            type="submit"
+            // Where Enter makes a new line, this is the only way to send, at any width.
+            class={["send-button", { always: isMobile }]}
+            title="Send"
+            aria-label="Send"
+            disabled={!!progress()}
+            // Keep the focus (and the phone's keyboard) in the message box.
+            onPointerDown={(e) => e.preventDefault()}
+          >
+            <SendIcon size={20} />
+          </button>
+        </Show>
       </form>
       <Show when={locationOpen()}>
         <LocationDialog roomId={props.roomId} threadId={props.threadId} onClose={() => setLocationOpen(false)} />

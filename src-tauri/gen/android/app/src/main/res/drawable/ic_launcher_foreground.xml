@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- The 1024-unit flame from public/favicon.svg, centred and scaled into the 66dp safe zone. -->
+    <group
+        android:pivotX="0"
+        android:pivotY="0"
+        android:scaleX="0.0765"
+        android:scaleY="0.0765"
+        android:translateX="14.84"
+        android:translateY="15.77">
+        <path android:pathData="M512,160C600,300 748,400 748,596C748,736 644,840 512,840C380,840 276,736 276,596C276,506 322,444 376,392C382,452 416,490 456,500C438,380 468,260 512,160Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:startX="0"
+                    android:startY="160"
+                    android:endX="0"
+                    android:endY="840"
+                    android:type="linear">
+                    <item android:color="#FFFFFFFF" android:offset="0.0" />
+                    <item android:color="#FFDFE3FF" android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path
+            android:fillColor="#FF5865F2"
+            android:pathData="M512,500C562,580 624,626 624,702C624,764 576,806 512,806C448,806 400,764 400,702C400,626 462,580 512,500Z" />
+    </group>
+</vector>

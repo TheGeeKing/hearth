@@ -1,6 +1,7 @@
 import { createEffect, createSignal, Show } from "solid-js";
 import { readCoordinates, sendLocation, type GeoPoint } from "./lib/api";
 import { formatPoint } from "./lib/geo";
+import { isAndroid } from "./lib/platform";
 import { Modal, useAction } from "./ui";
 import { startShare } from "./lib/liveShare";
 import { MapPinIcon } from "./icons";
@@ -57,7 +58,7 @@ export default function LocationDialog(props: {
         setLocating(false);
         setError(
           e.code === e.PERMISSION_DENIED
-            ? "Location is turned off for Hearth. Allow it in Windows settings, or enter coordinates instead."
+            ? `Location is turned off for Hearth. Allow it in ${isAndroid ? "Android" : "Windows"} settings, or enter coordinates instead.`
             : "Could not find your position. Enter coordinates instead.",
         );
       },

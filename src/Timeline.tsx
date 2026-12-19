@@ -40,7 +40,7 @@ import { prefs, setPref } from "./lib/prefs";
 import { FloatingEmojiPicker } from "./Pickers";
 import { rememberEmoji } from "./lib/emoji";
 import { hasKnownName, openProfile, rememberNames, roomName } from "./lib/people";
-import { useAction, useEscape } from "./ui";
+import { BackCloses, useAction, useEscape } from "./ui";
 import { ArrowDownIcon } from "./icons";
 import MembersPanel from "./MembersPanel";
 import RoomHeader from "./RoomHeader";
@@ -98,6 +98,8 @@ export default function Timeline(props: {
   onOpenMessage: (roomId: string, eventId: string) => void;
   onOpenSettings: () => void;
   onOpenStore: () => void;
+  /** Back to the room list: the button only shows on narrow screens. */
+  onBack?: () => void;
 }) {
   // The Timeline is keyed by room in Chat, so these are fixed for its lifetime.
   const roomId = untrack(() => props.room.room_id);
@@ -121,6 +123,7 @@ export default function Timeline(props: {
   const [error, setError] = createSignal("");
   const [threadId, setThreadIdRaw] = createSignal<string | null>(null);
   const [showPins, setShowPins] = createSignal(false);
+  /** Phones: the rest of the header actions, in a sheet. */
   // One side panel at a time.
   const [showSearch, setShowSearch] = createSignal(false);
   const [showMembers, setShowMembers] = createSignal(false);
@@ -900,6 +903,7 @@ export default function Timeline(props: {
         canInvite={permissions().can_invite}
         onInvite={props.onInvite}
         onRoomSettings={props.onRoomSettings}
+        onBack={props.onBack}
         onError={setError}
       />
 
@@ -1095,22 +1099,31 @@ export default function Timeline(props: {
         )}
       </Show>
       <Show when={viewing()}>
-        {(media) => <ImageViewer media={media()} onClose={() => setViewing(null)} />}
+        {(media) => (
+          <>
+            <BackCloses onClose={() => setViewing(null)} />
+            <ImageViewer media={media()} onClose={() => setViewing(null)} />
+          </>
+        )}
       </Show>
     </section>
     {/* Keyed: a new look-up from outside starts the panel again with its text. */}
     <Show when={showSearch() ? searchStart() : null} keyed>
       {(start) => (
-      <SearchPanel
-        initial={start}
-        roomId={roomId}
-        roomName={name()}
-        onOpen={(hit) => (hit.room_id === roomId ? void goToMessage(hit.event_id) : props.onOpenMessage(hit.room_id, hit.event_id))}
-        onClose={() => setShowSearch(false)}
-      />
+        <>
+          <BackCloses onClose={() => setShowSearch(false)} />
+          <SearchPanel
+            initial={start}
+            roomId={roomId}
+            roomName={name()}
+            onOpen={(hit) => (hit.room_id === roomId ? void goToMessage(hit.event_id) : props.onOpenMessage(hit.room_id, hit.event_id))}
+            onClose={() => setShowSearch(false)}
+          />
+        </>
       )}
     </Show>
     <Show when={showMembers()}>
+      <BackCloses onClose={() => setShowMembers(false)} />
       <MembersPanel
         roomId={roomId}
         onOpenProfile={(userId, anchor) => openProfile(userId, anchor, roomId)}
@@ -1118,6 +1131,7 @@ export default function Timeline(props: {
       />
     </Show>
     <Show when={showPins()}>
+      <BackCloses onClose={() => setShowPins(false)} />
       <PinnedPanel
         roomId={roomId}
         pinned={pinned()}
@@ -1129,6 +1143,8 @@ export default function Timeline(props: {
     </Show>
     <Show when={threadId()} keyed>
       {(id) => (
+        <>
+        <BackCloses onClose={() => setThreadId(null)} />
         <Thread
           roomId={roomId}
           threadId={id}
@@ -1137,6 +1153,7 @@ export default function Timeline(props: {
           onOpenSettings={props.onOpenSettings}
           onOpenStore={props.onOpenStore}
         />
+        </>
       )}
     </Show>
     </div>

@@ -3,7 +3,9 @@
 import { createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import type { UserInfo } from "./lib/api";
-import { CloseIcon } from "./icons";
+import { ArrowLeftIcon, CloseIcon } from "./icons";
+import { closeOnBack } from "./lib/backClose";
+import { isNarrow, NARROW_QUERY } from "./lib/platform";
 import { keepTabInside, useEscape } from "./ui";
 import SessionsSettings from "./SessionsSettings";
 import EncryptionSettings from "./EncryptionSettings";
@@ -33,6 +35,46 @@ export default function SettingsDialog(props: {
   let content!: HTMLDivElement;
   let searchBox!: HTMLInputElement;
 
+  // A phone shows the list of sections first, then one section over it.
+  const [narrow, setNarrow] = createSignal(isNarrow());
+  const [pageOpen, setPageOpen] = createSignal(false);
+  /** Lets the system back button close the open section first (phones). */
+  let releasePage: (() => void) | undefined;
+  onCleanup(() => releasePage?.());
+
+  function openPage(id: PageId) {
+    setPage(id);
+    if (!narrow() || pageOpen()) return;
+    setPageOpen(true);
+    releasePage = closeOnBack(() => {
+      releasePage = undefined;
+      setPageOpen(false);
+    });
+  }
+
+  function closePage() {
+    releasePage?.();
+    releasePage = undefined;
+    setPageOpen(false);
+  }
+
+  onSettled(() => {
+    let release = closeOnBack(() => props.onClose());
+    // The window can be resized, or the phone turned, while this is open.
+    const media = window.matchMedia?.(NARROW_QUERY);
+    const changed = () => {
+      closePage();
+      release();
+      release = closeOnBack(() => props.onClose());
+      setNarrow(isNarrow());
+    };
+    media?.addEventListener?.("change", changed);
+    return () => {
+      media?.removeEventListener?.("change", changed);
+      release();
+    };
+  });
+
   useEscape(() => props.onClose());
 
   // The keyboard goes into the window, and back where it was afterwards.
@@ -52,7 +94,7 @@ export default function SettingsDialog(props: {
   /** Go to a setting found by the search, waiting for its page to load. */
   function show(entry: Entry) {
     setQuery("");
-    setPage(entry.page);
+    openPage(entry.page);
     const until = Date.now() + 3000;
     const look = () => {
       if (!revealSetting(content, entry.title) && Date.now() < until) searching = setTimeout(look, 50);
@@ -97,8 +139,24 @@ export default function SettingsDialog(props: {
   };
 
   return (
-    <div class="settings-screen" role="dialog" aria-modal="true" aria-label="Settings" tabindex={-1} ref={screen} onKeyDown={(e) => keepTabInside(e, screen)}>
+    <div
+      class={["settings-screen", { narrow: narrow(), "page-open": pageOpen() }]}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Settings"
+      tabindex={-1}
+      ref={screen}
+      onKeyDown={(e) => keepTabInside(e, screen)}
+    >
       <nav class="settings-nav">
+        <Show when={narrow()}>
+          <header class="settings-phone-header">
+            <h1>Settings</h1>
+            <button class="icon-button" title="Close settings" aria-label="Close settings" onClick={() => props.onClose()}>
+              <CloseIcon size={22} />
+            </button>
+          </header>
+        </Show>
         <div class="settings-nav-inner" onKeyDown={moveInResults}>
           <form
             class="settings-search"
@@ -131,7 +189,7 @@ export default function SettingsDialog(props: {
                           <button
                             class={["settings-nav-item", { active: page() === p.id }]}
                             aria-current={page() === p.id ? "page" : undefined}
-                            onClick={() => setPage(p.id)}
+                            onClick={() => openPage(p.id)}
                           >
                             {p.label}
                           </button>
@@ -160,6 +218,14 @@ export default function SettingsDialog(props: {
       </nav>
 
       <main class="settings-content">
+        <Show when={narrow()}>
+          <header class="settings-phone-header">
+            <button class="icon-button" title="Back to settings" aria-label="Back to settings" onClick={closePage}>
+              <ArrowLeftIcon size={22} />
+            </button>
+            <h1>{pageLabel(page())}</h1>
+          </header>
+        </Show>
         <div class="settings-content-inner" ref={content}>
           <Show when={page()} keyed>
             {(id) => (

@@ -1,4 +1,5 @@
 // The pages of the settings screen, and what its search finds on them.
+import { isMobile } from "../lib/platform";
 export type PageId =
   | "account"
   | "sessions"
@@ -28,7 +29,7 @@ export const NAV: { heading: string; pages: Page[] }[] = [
     heading: "App settings",
     pages: [
       { id: "appearance", label: "Appearance" },
-      { id: "notifications", label: "Notifications & tray" },
+      { id: "notifications", label: isMobile ? "Notifications" : "Notifications & tray" },
       { id: "rooms", label: "Rooms & spaces" },
       { id: "messages", label: "Messages & search" },
       { id: "gifs", label: "GIFs" },

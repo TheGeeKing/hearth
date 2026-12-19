@@ -10,6 +10,7 @@ import {
   stopLiveShare,
   type GeoPoint,
 } from "./api";
+import { isAndroid } from "./platform";
 
 /** How often the latest position is sent. */
 const SEND_EVERY_MS = 30_000;
@@ -63,7 +64,7 @@ const toPoint = (pos: GeolocationPosition): GeoPoint => ({
 
 const failure = (e: GeolocationPositionError) =>
   e.code === e.PERMISSION_DENIED
-    ? "Location is turned off for Hearth. Allow it in Windows settings."
+    ? `Location is turned off for Hearth. Allow it in ${isAndroid ? "Android" : "Windows"} settings.`
     : "Could not find your position.";
 
 /** Ask for one position, to know sharing can work before starting. */

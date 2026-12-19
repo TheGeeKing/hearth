@@ -1,4 +1,6 @@
 mod account;
+#[cfg(target_os = "android")]
+mod android_bridge;
 mod auth;
 mod background;
 mod calls;
@@ -26,6 +28,7 @@ mod polls;
 mod presence;
 mod previews;
 mod profile;
+mod push;
 mod push_settings;
 mod receipts;
 mod retry;
@@ -39,6 +42,7 @@ mod room_upgrade;
 mod rooms;
 mod search;
 mod search_index;
+mod secrets;
 mod session;
 mod settings;
 mod spaces;
@@ -46,6 +50,10 @@ mod spoilers;
 mod stickers;
 mod threads;
 mod timeline_view;
+#[cfg(desktop)]
+mod tray;
+#[cfg(mobile)]
+#[path = "tray_mobile.rs"]
 mod tray;
 mod updates;
 mod vault;
@@ -89,13 +97,22 @@ pub fn run() {
     });
     #[cfg(feature = "e2e")]
     let builder = builder.plugin(e2e::plugin());
-    builder
+    let builder = builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_notification::init());
+    // Android and iOS update through their stores.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    builder
         .setup(|app| {
+            #[cfg(target_os = "android")]
+            {
+                use tauri::Manager;
+                android_bridge::init_tls();
+                secrets::init(app.path().app_data_dir()?.join("secrets"));
+            }
             tray::init(app.handle())?;
             #[cfg(feature = "e2e")]
             {
@@ -313,6 +330,9 @@ pub fn run() {
             settings::set_user_muted,
             tray::set_tray_unread,
             updates::can_self_update,
+            push::push_status,
+            push::enable_push,
+            push::disable_push,
             gifs::search_gifs,
             gifs::send_gif,
             stickers::sticker_packs,
