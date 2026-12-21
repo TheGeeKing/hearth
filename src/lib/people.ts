@@ -86,6 +86,12 @@ export function localpart(userId: string) {
   return userId.replace(/^@/, "").split(":")[0];
 }
 
+/** The name in a mention's text, or "" when the sender's client only wrote the user ID there. */
+export function mentionName(userId: string, text: string): string {
+  const name = text.replace(/^@/, "");
+  return name === userId.slice(1) ? "" : name;
+}
+
 /** Alias if set, else the given or known display name, else the localpart. */
 export function userName(userId: string, displayName?: string | null): string {
   return (aliasOf(userId) ?? displayName) || knownNames[userId] || localpart(userId);

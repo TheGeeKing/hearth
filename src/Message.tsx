@@ -25,7 +25,7 @@ import {
   formatStamp,
   formatTime,
 } from "./lib/format";
-import { aliasOf, ensureRoomMembers, notes, userName } from "./lib/people";
+import { aliasOf, ensureRoomMembers, mentionName, notes, userName } from "./lib/people";
 import { formatPoint, mapUrl } from "./lib/geo";
 import { highlightHtml, splitFences } from "./lib/code";
 import { frequentEmoji } from "./lib/emoji";
@@ -494,7 +494,7 @@ function describeLink(
   const link = parseMatrixLink(href);
   if (!link) return { title: href, pill: null };
   if (link.kind === "user") {
-    const shown = text.replace(/^@/, "");
+    const shown = mentionName(link.userId, text);
     // With `known`, the names were read where the caller can follow their changes.
     const person = known?.get(link.userId);
     const name = person ? (person.alias ?? shown) || person.name : userName(link.userId, shown);
@@ -718,7 +718,7 @@ function MessageProse(props: {
             title={piece.userId}
             onClick={(e) => props.onOpenProfile(piece.userId, e.currentTarget)}
           >
-            @{userName(piece.userId, piece.text.replace(/^@/, ""))}
+            @{userName(piece.userId, mentionName(piece.userId, piece.text))}
           </button>
         )
       }

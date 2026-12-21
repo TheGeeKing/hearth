@@ -21,7 +21,7 @@ describe("links in formatted messages", () => {
   });
 });
 
-describe("room addresses in messages", () => {
+describe("people and rooms in messages", () => {
   const show = async (body: string, html?: string) => {
     const event = eventItem({ body });
     if (html) event.content.html = html;
@@ -31,6 +31,14 @@ describe("room addresses in messages", () => {
     await settle();
     return host;
   };
+
+  it("names a person whose mention only carries their ID", async () => {
+    const host = await show(
+      "@maya:hs.org",
+      '<a href="https://matrix.to/#/@maya:hs.org">@maya:hs.org</a>',
+    );
+    expect($(host, ".formatted a")?.textContent).toBe("@maya");
+  });
 
   it("makes a typed room address a link to the room", async () => {
     const host = await show("come to #garden:hs.org");
