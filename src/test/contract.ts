@@ -120,8 +120,9 @@ export function parseCommands(source: string): Command[] {
   for (const attr of text.matchAll(/#\[tauri::command(?:\([^\]]*\))?\]/g)) {
     // The attributes around it, before and after: `#[cfg(feature = "e2e")]` may sit on either side.
     const before = text.slice(0, attr.index);
-    const around = before.match(/(?:#\[[^\n]*\]\s*)*$/)![0];
-    const fn = /^(?:\s*#\[[^\n]*\])*\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)\s*(?:<[^(]*>)?\s*\(/.exec(
+    // An attribute's content never holds `#[`, so each one can only be matched one way.
+    const around = before.match(/(?:#\[(?:[^\n#]|#(?!\[))*\]\s*)*$/)![0];
+    const fn = /^(?:\s*#\[(?:[^\n#]|#(?!\[))*\])*\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)\s*(?:<[^(]*>)?\s*\(/.exec(
       text.slice(attr.index! + attr[0].length),
     );
     if (!fn) throw new Error(`#[tauri::command] without a function at offset ${attr.index}`);
