@@ -18,6 +18,8 @@ import { openContextMenuAt, type MenuItem } from "./ContextMenu";
 import { GearIcon, HashIcon, LayersIcon, PlusIcon, UserPlusIcon, VideoIcon } from "./icons";
 import { openDialog } from "./lib/dialogs";
 import { hrefOf, splitLinks } from "./lib/links";
+import { parseMatrixLink } from "./lib/matrixLink";
+import { openRoomLink } from "./lib/roomLinks";
 import { roomName } from "./lib/people";
 import { plainRoom } from "./lib/spaces";
 import { showToast } from "./lib/toast";
@@ -28,7 +30,7 @@ import "./styles/spaces.css";
 /** The part of the answer that says a page came for a list that was replaced. */
 const REPLACED = "This list was replaced";
 
-/** Text with its links, which open in the browser. Only https and matrix links are made. */
+/** Text with its links: rooms open here, the rest in the browser. */
 function Linked(props: { text: string }) {
   return (
     <For each={splitLinks(props.text)}>
@@ -41,7 +43,9 @@ function Linked(props: { text: string }) {
             rel="noopener noreferrer"
             onClick={(e) => {
               e.preventDefault();
-              openLink(hrefOf(part.url));
+              const link = parseMatrixLink(hrefOf(part.url));
+              if (link?.kind === "room") openRoomLink(link);
+              else openLink(hrefOf(part.url));
             }}
           >
             {part.url}

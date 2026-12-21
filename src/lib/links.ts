@@ -31,10 +31,13 @@ const WWW = String.raw`(?<![\w.@/-])${NOT_ID_SERVER}www\.[^\s<>"]+`;
 const BARE = String.raw`(?<![\w.@/-])${NOT_ID_SERVER}(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}(?::\d{1,5})?(?:[/?#][^\s<>"]*)?(?![\w@-])`;
 // Only the forms a Matrix link can have: "matrix:" alone is a word.
 const MATRIX = String.raw`(?<![\w.@/-])matrix:(?:u|user|r|room|roomid)\/[^\s<>"]+`;
-const URL_RE = new RegExp(`${SCHEME}|${MATRIX}|${WWW}|${BARE}`, "gi");
+// A room address written as such: `#room:example.org`.
+const ROOM = String.raw`(?<![\w.@#/-])#[^\s:#<>"%?/]+:(?:[a-z0-9-]+\.)+[a-z]{2,24}(?::\d{1,5})?(?![\w-])`;
+const URL_RE = new RegExp(`${SCHEME}|${MATRIX}|${ROOM}|${WWW}|${BARE}`, "gi");
 
 /** Where a link found in text leads: one without a scheme is https. */
 export function hrefOf(url: string): string {
+  if (url.startsWith("#")) return `https://matrix.to/#/${url}`;
   return /^(https?:\/\/|matrix:)/i.test(url) ? url : `https://${url}`;
 }
 
@@ -65,6 +68,8 @@ export function splitLinks(text: string): (string | { url: string })[] {
     const schemed = /^(https?:\/\/|matrix:)/i.test(url);
     if (schemed) {
       if (url.length <= "https://".length) continue;
+    } else if (url.startsWith("#")) {
+      // A room address: its server is not looked up in the TLD list.
     } else if (/^www\./i.test(url)) {
       if (url.length <= "www.x".length) continue;
     } else if (!isLinkableTld(tldOf(url))) {

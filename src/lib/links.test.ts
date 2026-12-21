@@ -43,8 +43,14 @@ describe("splitLinks", () => {
   });
 
   it("does not link the server of a Matrix ID", () => {
-    expect(urls("@user:matrix.org, #room:chat.example.org and (@a.b:www.example.org)")).toEqual([]);
+    expect(urls("@user:matrix.org and (@a.b:www.example.org)")).toEqual([]);
     expect(urls("see:example.com")).toEqual(["example.com"]);
+  });
+
+  it("links a room address to the room", () => {
+    expect(urls("go to #room:chat.example.org, (#été:hs.org).")).toEqual(["#room:chat.example.org", "#été:hs.org"]);
+    expect(hrefOf("#room:hs.org")).toBe("https://matrix.to/#/#room:hs.org");
+    expect(urls("issue #12: done, a#b:hs.org and #1:30")).toEqual([]);
   });
 
   it("finds matrix: links, not the word", () => {

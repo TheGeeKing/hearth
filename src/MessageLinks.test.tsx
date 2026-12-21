@@ -20,3 +20,20 @@ describe("links in formatted messages", () => {
     expect($<HTMLAnchorElement>(host, ".formatted a")?.title).toBe("https://elsewhere.example/login");
   });
 });
+
+describe("room addresses in messages", () => {
+  const show = async (body: string, html?: string) => {
+    const event = eventItem({ body });
+    if (html) event.content.html = html;
+    const host = mount(() => (
+      <Message event={event} showSender={false} actions={actions} linkPreviews={false} />
+    ));
+    await settle();
+    return host;
+  };
+
+  it("makes a typed room address a link to the room", async () => {
+    const host = await show("come to #garden:hs.org");
+    expect($(host, "a.mention-pill")?.textContent).toBe("#garden:hs.org");
+  });
+});
