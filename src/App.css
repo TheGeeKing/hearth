@@ -68,6 +68,9 @@
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
+/* The update banner stacks above the screen, which takes the height left over. */
+#root { display: flex; flex-direction: column; }
+#root > .banner { flex-shrink: 0; }
 body { background: var(--surface); }
 
 ::-webkit-scrollbar { width: 14px; height: 14px; }
@@ -171,7 +174,7 @@ a { color: var(--link); }
 
 /* --- Chat layout ----------------------------------------------------- */
 
-.chat { display: flex; height: 100%; background: var(--rail); }
+.chat { display: flex; flex: 1; min-height: 0; background: var(--rail); }
 
 /* Server-style rail of round icons on the far left. */
 .rail {
