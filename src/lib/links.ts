@@ -25,8 +25,10 @@ export const EXCLUDED_TLDS: ReadonlySet<string> = new Set([
 ]);
 
 const SCHEME = String.raw`https?:\/\/[^\s<>"]+`;
-const WWW = String.raw`(?<![\w.@/-])www\.[^\s<>"]+`;
-const BARE = String.raw`(?<![\w.@/-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}(?::\d{1,5})?(?:[/?#][^\s<>"]*)?(?![\w@-])`;
+// The server of a Matrix ID (`@alice:example.org`, `#room:example.org`) is not a link.
+const NOT_ID_SERVER = String.raw`(?<![@#!][^\s:]*:)`;
+const WWW = String.raw`(?<![\w.@/-])${NOT_ID_SERVER}www\.[^\s<>"]+`;
+const BARE = String.raw`(?<![\w.@/-])${NOT_ID_SERVER}(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}(?::\d{1,5})?(?:[/?#][^\s<>"]*)?(?![\w@-])`;
 // Only the forms a Matrix link can have: "matrix:" alone is a word.
 const MATRIX = String.raw`(?<![\w.@/-])matrix:(?:u|user|r|room|roomid)\/[^\s<>"]+`;
 const URL_RE = new RegExp(`${SCHEME}|${MATRIX}|${WWW}|${BARE}`, "gi");
