@@ -3,20 +3,9 @@
 (() => {
   const params = new URLSearchParams(location.search);
   const scene = params.get("scene") || "chat";
-  const light = params.get("theme") === "light";
-  // The theme follows the OS (prefers-color-scheme), which a screenshot run
-  // can't switch: copy the light rules out of their media query instead.
-  if (scene === "dm" || light) window.addEventListener("DOMContentLoaded", () => setTimeout(() => {
-    let css = "";
-    for (const sheet of document.styleSheets) {
-      let rules; try { rules = sheet.cssRules; } catch { continue; }
-      for (const r of rules) if (r.media && /prefers-color-scheme:\s*light/.test(r.media.mediaText))
-        for (const inner of r.cssRules) css += inner.cssText + " ";
-    }
-    const st = document.createElement("style");
-    st.textContent = css + ":root{color-scheme:light}";
-    document.head.appendChild(st);
-  }, 100));
+  const light = scene === "dm" || params.get("theme") === "light";
+  // Set the theme the way the app stores it, so a shot never follows the OS.
+  localStorage.setItem("prefs", JSON.stringify({ theme: light ? "light" : "dark" }));
 
   const d0 = new Date(); d0.setHours(10, 55, 0, 0);
   const NOW = d0.getTime();
@@ -30,8 +19,8 @@
 
   const me = { account_id: "a1", user_id: "@alex:matrix.org", device_id: "HEARTH", homeserver: "https://matrix.org" };
   const room = (o) => ({
-    room_id: "", name: "", is_empty: false, is_dm: false, dm_user: null, former_user: null, is_invite: false, is_space: false, encrypted: true, encryption_known: true, topic: null, member_count: 2,
-    unread_messages: 0, unread_notifications: 0, unread_mentions: 0, marked_unread: false,
+    room_id: "", name: "", is_empty: false, is_dm: false, dm_user: null, former_user: null, is_invite: false, is_knocked: false, is_space: false, is_video_room: false, encrypted: true, encryption_known: true, topic: null, member_count: 2,
+    unread_messages: 0, unread_notifications: 0, unread_mentions: 0, marked_unread: false, favourite: false, low_priority: false, aliases: [],
     last_activity: NOW, avatar: null, children: [], ...o,
   });
   const rooms = [
@@ -40,7 +29,7 @@
     room({ room_id: "!rust:matrix.org", name: "Rust Study Group", is_space: true, avatar: "sp-rust", children: ["!borrow:matrix.org"], last_activity: NOW - 90 * MIN }),
     room({ room_id: "!music:matrix.org", name: "Open Mic", is_space: true, avatar: "sp-music", children: [], last_activity: NOW - 400 * MIN }),
     room({ room_id: "!welcome:matrix.org", name: "welcome", encrypted: false, last_activity: NOW - 3000 * MIN }),
-    room({ room_id: "!general:matrix.org", name: "general", last_activity: NOW - 2 * MIN }),
+    room({ room_id: "!general:matrix.org", name: "general", member_count: 5, last_activity: NOW - 2 * MIN }),
     room({ room_id: "!photos:matrix.org", name: "photos", unread_messages: 3, unread_notifications: 3, last_activity: NOW - 20 * MIN }),
     room({ room_id: "!recipes:matrix.org", name: "recipes", last_activity: NOW - 300 * MIN }),
     room({ room_id: "!meetups:matrix.org", name: "meetups", unread_messages: 1, unread_notifications: 1, unread_mentions: 1, last_activity: NOW - 45 * MIN }),
@@ -103,7 +92,15 @@
     get_settings: () => ({ gif_provider: "giphy", gif_send_mode: "upload", gif_rating: "g", has_giphy_key: true, has_klipy_key: false, notifications: true, notification_text: "always", close_to_tray: false }),
     get_muted_rooms: () => ({}), get_muted_users: () => [], get_user_notes: () => ({}),
     get_user_profile: ({ userId }) => ({ user_id: userId, display_name: (people[userId] || [userId])[0], avatar: (people[userId] || [])[1] || null }),
-    room_permissions: () => ({ can_redact_others: true, can_pin: true }),
+    room_permissions: () => ({ can_redact_others: true, can_pin: true, can_send: true, can_react: true, can_invite: true }),
+    room_upgrade_info: () => ({ version: "11", default_version: "11", available: [], can_upgrade: false, successor: null, predecessor: null }),
+    user_presence: () => ({}),
+    // The whole history is already there.
+    paginate_back: () => true,
+    room_menu_info: () => ({ can_invite: true, can_edit_space: false, can_be_dm: false, spaces: [], verified: false, ignored: false }),
+    mark_read: () => null, set_tray_unread: () => null, start_search_index: () => null, take_open_request: () => null,
+    live_share_status: () => null, knock_requests: () => ({ requests: [], can_answer: false }),
+    space_home: () => null,
     pinned_events: () => [],
     member_names: ({ userIds }) => Object.fromEntries(userIds.filter((u) => people[u]).map((u) => [u, people[u][0]])),
     list_room_members: () => ({ members: Object.entries(people).map(([user_id, [display_name, avatar]]) => ({ user_id, display_name, avatar, power_level: 0, membership: "joined" })), can_mention_room: true }),
@@ -159,7 +156,7 @@
       }
       if (cmd.startsWith("plugin:")) return null;
       const h = handlers[cmd];
-      if (!h) { console.debug("[mock] unhandled", cmd); return null; }
+      if (!h) { console.warn("[mock] unhandled", cmd); return null; }
       return h(args || {});
     },
   };
