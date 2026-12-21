@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.16.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.15.1...hearth-v1.16.0) (2026-12-21)
+
+
+### Features
+
+* **links:** open a typed room address in the app ([91c3a36](https://github.com/TheGeeKing/hearth/commit/91c3a361f1533eccf954516df640c12d1eea0732))
+
+
+### Bug Fixes
+
+* **ci:** install the android-37.0 SDK platform in the release build ([#38](https://github.com/TheGeeKing/hearth/issues/38)) ([c34b4e5](https://github.com/TheGeeKing/hearth/commit/c34b4e58355b2b1de974d3b7520f69ff22fcda61))
+* **deps:** update matrix-sdk to 0.20.1 for its security advisories ([3619b17](https://github.com/TheGeeKing/hearth/commit/3619b17eb833bac21ce343be3d38072622aadeef))
+* **links:** do not link the server of a Matrix ID ([d44e1de](https://github.com/TheGeeKing/hearth/commit/d44e1de4c8e2e12bc4e1a1d5f1c5e55f5664b338))
+* **mentions:** show a name when a mention only carries the user ID ([0f0e8c4](https://github.com/TheGeeKing/hearth/commit/0f0e8c4412a6aca9e3a29d3e2c643e2f7df05604))
+* **test:** stop the attribute patterns backtracking exponentially ([7e20955](https://github.com/TheGeeKing/hearth/commit/7e2095512047822b3ca247fe56bb3e5b5c57a083))
+
 ## [1.15.1](https://github.com/TheGeeKing/hearth/compare/hearth-v1.15.0...hearth-v1.15.1) (2026-12-19)
 
 
