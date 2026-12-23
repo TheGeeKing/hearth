@@ -1232,7 +1232,7 @@ export default function Message(props: {
               </Show>
               <Show when={props.linkPreviews && kind() === "text" && ev().content.body}>
                 <For each={firstLinks(ev().content.body)}>
-                  {(url) => <LinkPreviewCard url={url} eventKey={ev().id} />}
+                  {(url) => <LinkPreviewCard url={url} eventKey={ev().id} onOpenImage={props.actions.onOpenImage} />}
                 </For>
               </Show>
               <Show when={ev().send_state === "failed"}>

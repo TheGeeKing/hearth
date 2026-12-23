@@ -1,4 +1,4 @@
-// A picture in the timeline: an attachment or a sticker.
+// A picture in the timeline: an attachment, a sticker, or a linked GIF.
 import { createSignal, Show } from "solid-js";
 import { isAnimatable, mediaUrl, type Media } from "./lib/api";
 import { prefs } from "./lib/prefs";

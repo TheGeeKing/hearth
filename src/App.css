@@ -1255,6 +1255,8 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
   border-left: 4px solid var(--accent);
   border-radius: 4px;
 }
+/* A link straight to a GIF: just the picture, like one sent as a file. */
+.link-preview.bare { width: fit-content; max-width: 100%; margin-top: 0; padding: 0 2rem 0 0; background: none; border-left: none; }
 .link-preview-title { display: block; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
 @media (hover: hover) { .link-preview-title:hover { text-decoration: underline; } }
 .link-preview-desc { margin-top: 0.25rem; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }

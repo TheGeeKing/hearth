@@ -1,8 +1,9 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { createSignal } from "solid-js";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { LinkPreviewCard, clearPreviewCache } from "./LinkPreview";
-import type { LinkPreview } from "./lib/api";
+import type { LinkPreview, Media } from "./lib/api";
+import { setPref } from "./lib/prefs";
 import { backend, callsTo, deferred } from "./test/backend";
 import { $, click, mount, settle } from "./test/mount";
 
@@ -11,6 +12,7 @@ const preview = (over: Partial<LinkPreview> = {}): LinkPreview => ({
   description: "About a page",
   site: "example.com",
   image: null,
+  image_type: null,
   image_width: null,
   image_height: null,
   ...over,
@@ -41,6 +43,65 @@ describe("LinkPreviewCard", () => {
     expect($(host, ".link-preview-site")).toBeNull();
     expect($(host, ".link-preview-desc")).toBeNull();
     expect($(host, ".link-preview-image")).not.toBeNull();
+  });
+
+  describe("a GIF", () => {
+    const direct = { site: null, title: null, description: null, image: '{"url":"mxc://x/y"}' };
+    const show = async (url: string, over: Partial<LinkPreview>, onOpenImage?: (m: Media) => void) => {
+      backend({ link_preview: preview({ ...direct, ...over }) });
+      const host = mount(() => <LinkPreviewCard url={url} eventKey={key()} onOpenImage={onOpenImage} />);
+      await settle();
+      return host;
+    };
+    const src = (host: HTMLElement) => $(host, "img")!.getAttribute("src")!;
+    afterEach(() => setPref("animatedImages", "hover"));
+
+    it("plays from the original file, not a thumbnail", async () => {
+      setPref("animatedImages", "always");
+      const host = await show("https://media.example/a/giphy.gif", { image_type: "image/gif" });
+      expect(src(host)).toContain("mime=image%2Fgif");
+      expect(src(host)).not.toMatch(/thumb=|still=/);
+      expect($(host, ".link-preview.bare")).not.toBeNull();
+    });
+
+    it("follows the animated images setting: still until played", async () => {
+      setPref("animatedImages", "click");
+      const host = await show("https://media.example/a.gif", { image_type: "image/gif" });
+      expect(src(host)).toContain("still=1");
+      click($(host, ".gif-badge")!);
+      await settle();
+      expect(src(host)).not.toContain("still=1");
+    });
+
+    it("is known by its link when the homeserver gives no type, or converted it to WebP", async () => {
+      for (const image_type of [null, "image/webp"]) {
+        clearPreviewCache();
+        const host = await show("https://media.example/a.GIF?cid=1", { image_type });
+        expect($(host, ".gif-badge")).not.toBeNull();
+      }
+    });
+
+    it("keeps the card around a page whose image is a GIF", async () => {
+      const host = await show("https://example.com/page", { title: "A page", image_type: "image/gif" });
+      expect($(host, ".gif-badge")).not.toBeNull();
+      expect($(host, ".link-preview.bare")).toBeNull();
+    });
+
+    it("leaves other images as they were", async () => {
+      for (const image_type of ["image/webp", "image/png", null]) {
+        clearPreviewCache();
+        const host = await show("https://example.com/page", { image_type });
+        expect($(host, ".link-preview-image")).not.toBeNull();
+        expect($(host, ".gif-badge")).toBeNull();
+      }
+    });
+
+    it("opens in the image viewer", async () => {
+      const opened: Media[] = [];
+      const host = await show("https://media.example/a/giphy.gif", { image_type: "image/gif" }, (m) => opened.push(m));
+      click($(host, ".image-button")!);
+      expect(opened).toMatchObject([{ filename: "giphy.gif", mime: "image/gif" }]);
+    });
   });
 
   it("shows no card while loading, and none when the lookup fails", async () => {

@@ -1027,6 +1027,8 @@ export type LinkPreview = {
   site: string | null;
   /** JSON-encoded MediaSource of the preview image (see `mediaUrl`). */
   image: string | null;
+  /** MIME type of the preview image, when the homeserver gives it. */
+  image_type: string | null;
   image_width: number | null;
   image_height: number | null;
 };
