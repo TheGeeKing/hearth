@@ -15,7 +15,6 @@ import {
   stickerPacks,
   type Gif,
   type GifProvider,
-  type Settings,
 } from "./lib/api";
 import {
   frequentEmoji,
@@ -287,8 +286,6 @@ export function GifPicker(props: {
   onOpenSettings: () => void;
 }) {
   const settings = createMemo(getSettings);
-  /** What the person picked; until then the default provider that has a key. */
-  const [chosen, setChosen] = createSignal<GifProvider | null>(null);
   const [query, setQuery] = createSignal("");
   const [gifs, setGifs] = createSignal<Gif[]>([]);
   const [next, setNext] = createSignal<number | null>(null);
@@ -297,15 +294,13 @@ export function GifPicker(props: {
   const [error, setError] = createSignal("");
   let requestId = 0;
 
-  const available = (s: Settings): GifProvider[] => {
-    const list: GifProvider[] = [];
-    if (s.has_giphy_key) list.push("giphy");
-    if (s.has_klipy_key) list.push("klipy");
-    // The default provider first.
-    return list.sort((a, b) => Number(b === s.gif_provider) - Number(a === s.gif_provider));
-  };
-
-  const provider = createMemo(() => chosen() ?? available(settings())[0] ?? null);
+  /** The one chosen in the settings, or the other when only that one has a key. */
+  const provider = createMemo((): GifProvider | null => {
+    const s = settings();
+    const keys = { giphy: s.has_giphy_key, klipy: s.has_klipy_key };
+    if (keys[s.gif_provider]) return s.gif_provider;
+    return keys.giphy ? "giphy" : keys.klipy ? "klipy" : null;
+  });
 
   /** Search `q` on `p`; with a cursor, the page after it is added to the list. */
   async function load(p: GifProvider, q: string, cursor: number | null) {
@@ -375,20 +370,6 @@ export function GifPicker(props: {
             value={query()}
             onInput={(e) => setQuery(e.currentTarget.value)}
           />
-          <Show when={available(settings()).length > 1}>
-            <div class="segmented">
-              <For each={available(settings())}>
-                {(p) => (
-                  <button
-                    type="button" class={{ active: provider() === p }}
-                    onClick={() => provider() !== p && (setGifs([]), setChosen(p))}
-                  >
-                    {PROVIDER_NAMES[p]}
-                  </button>
-                )}
-              </For>
-            </div>
-          </Show>
         </div>
         <Show when={error()}>
           <p class="error small pad-x">{error()}</p>

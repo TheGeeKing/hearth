@@ -1054,10 +1054,6 @@ audio { display: block; margin: 0.2rem 0; }
 .pad-y { padding: 0.5rem 0; }
 .block { display: block; }
 
-.segmented { display: flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-.segmented button { border: none; border-radius: 0; padding: 0.3em 0.6em; font-size: 0.8em; background: none; }
-.segmented button.active { background: var(--accent-soft); color: var(--accent); }
-
 .gif-scroll { flex: 1; overflow-y: auto; padding: 0 0.5rem 0.5rem; }
 .gif-grid { columns: 2; column-gap: 0.4rem; }
 .gif-cell {
