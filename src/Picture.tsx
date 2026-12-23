@@ -1,7 +1,9 @@
 // A picture in the timeline: an attachment, a sticker, or a linked GIF.
 import { createSignal, Show } from "solid-js";
 import { isAnimatable, mediaUrl, type Media } from "./lib/api";
+import type { FavouriteGif } from "./lib/favouriteGifs";
 import { prefs } from "./lib/prefs";
+import { FavouriteStar } from "./FavouriteStar";
 
 const MAX_IMAGE = { width: 360, height: 320 };
 /** Largest sticker in the timeline, in CSS pixels (see `.image-button.sticker img`). */
@@ -30,6 +32,8 @@ export function Picture(props: {
   sticker?: boolean;
   onOpen?: (m: Media) => void;
   onError?: () => void;
+  /** What starring it keeps; without it there is no star. */
+  favourite?: FavouriteGif;
 }) {
   const m = () => props.media;
   const animatable = () => isAnimatable(m().mime);
@@ -77,6 +81,7 @@ export function Picture(props: {
           {mode() === "click" && playing() ? "❚❚" : "GIF"}
         </button>
       </Show>
+      <Show when={animatable() && props.favourite}>{(gif) => <FavouriteStar gif={gif()} />}</Show>
     </span>
   );
 }

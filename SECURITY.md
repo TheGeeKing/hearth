@@ -62,6 +62,8 @@ worse than described.
   Software running as your user may be able to read them.
 - Unsent message drafts are saved as plain text, even for encrypted rooms.
   Signing out deletes them.
+- Favourite GIFs are saved the same way. One starred in an encrypted room is kept
+  with the key to its file. Signing out deletes them too.
 - Files you save, and pictures you open in another app, are written decrypted.
 - Link previews are fetched by your homeserver. They are off by default in
   encrypted rooms, because turning them on tells the homeserver which links those

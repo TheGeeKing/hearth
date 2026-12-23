@@ -1092,6 +1092,7 @@ audio { display: block; margin: 0.2rem 0; }
   .gif-card:hover:not(:disabled) { background: var(--accent); outline: 2px solid var(--accent); }
   .gif-card:hover img + span { background: rgb(0 0 0 / 0.3); }
 }
+.gif-item { position: relative; }
 .gif-cell {
   display: block;
   width: 100%;
@@ -1105,7 +1106,32 @@ audio { display: block; margin: 0.2rem 0; }
 .gif-cell img { width: 100%; height: 100%; object-fit: cover; display: block; }
 @media (hover: hover) { .gif-cell:hover:not(:disabled) { outline: 2px solid var(--accent); } }
 .gif-cell.sending { opacity: 0.5; }
+.gif-name { display: block; padding: 0.4rem; overflow-wrap: anywhere; }
 .gif-back { display: grid; place-items: center; flex: none; width: 36px; padding: 0; background: none; color: var(--text-muted); }
+.gif-star.on svg { fill: currentColor; }
+/* The star of a GIF, in the picker and in the chat. */
+.gif-star {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.65);
+  color: #fff;
+}
+.gif-star.on { color: #ffc83d; }
+/* With a mouse it waits for the pointer; touch has no hover, so there it always shows. */
+@media (hover: hover) {
+  .gif-star { opacity: 0; }
+  .gif-star:hover:not(:disabled) { background: rgb(0 0 0 / 0.85); }
+  .gif-star:focus-visible, .gif-item:hover .gif-star, .image-wrap:hover .gif-star { opacity: 1; }
+}
 
 .sticker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.5rem, 1fr)); gap: 0.3rem; }
 .sticker-cell { padding: 0.2rem; border: none; background: none; aspect-ratio: 1; border-radius: 8px; }

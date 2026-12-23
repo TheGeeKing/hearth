@@ -1,18 +1,26 @@
-// The GIF tab of the composer panel: cards to browse by (trending, the
-// provider's categories), and search. What a card or a search holds is one
+// The GIF tab of the composer panel: cards to browse by (favourites, trending,
+// the provider's categories), and search. What a card or a search holds is one
 // grid that loads more as it is scrolled.
-import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Loading, onSettled, Show, untrack } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Async } from "./ui";
+import { FavouriteStar } from "./FavouriteStar";
 import { ArrowLeftIcon } from "./icons";
+import { fetchPreview, gifOf } from "./LinkPreview";
+import { favouriteGifs, favouriteId, favouriteTitle, type FavouriteGif } from "./lib/favouriteGifs";
+import { prefs } from "./lib/prefs";
 import {
   getSettings,
   gifCategories,
+  mediaUrl,
   searchGifs,
   sendGif,
+  sendMessage,
+  sendSavedGif,
   type Gif,
   type GifCategory,
   type GifProvider,
+  type Media,
 } from "./lib/api";
 
 const PROVIDER_NAMES: Record<GifProvider, string> = { giphy: "GIPHY", klipy: "KLIPY" };
@@ -22,7 +30,7 @@ const SEARCH_DELAY_MS = 500;
 const LOAD_AHEAD = "400px";
 
 /** What is on show while nothing is searched for. */
-type View = { kind: "home" } | { kind: "trending" } | { kind: "category"; category: GifCategory };
+type View = { kind: "home" } | { kind: "favourites" } | { kind: "trending" } | { kind: "category"; category: GifCategory };
 
 /** One request per provider while the app runs: they hardly change, and count against the key. */
 const categoryCache = new Map<GifProvider, Promise<GifCategory[]>>();
@@ -72,6 +80,9 @@ function Columns<T extends object>(props: {
 const shapeOf = (size: { width: number | null; height: number | null }) =>
   size.width && size.height ? size.height / size.width : 1;
 
+const favouriteShape = (f: FavouriteGif) =>
+  f.kind === "provider" ? shapeOf(f.gif.preview) : f.kind === "media" ? shapeOf(f.media) : 1;
+
 /** Calls `onNear` once, when it is about to be scrolled into view. */
 function NearEnd(props: { onNear: () => void }) {
   let el!: HTMLDivElement;
@@ -90,24 +101,98 @@ function NearEnd(props: { onNear: () => void }) {
   return <div class="gif-more" ref={el} />;
 }
 
-/** One GIF of the grid: click it to send it. */
-function GifCell(props: { gif: Gif; sending: string | null; onSend: () => void }) {
+/** One GIF of a grid: click it to send it, or its star to keep it. */
+function GifCell(props: {
+  gif: FavouriteGif;
+  width: number | null;
+  height: number | null;
+  sending: string | null;
+  onSend: () => void;
+  children: JSX.Element;
+}) {
   return (
-    <button
-      type="button"
-      class={["gif-cell", { sending: props.sending === props.gif.id }]}
-      title={props.gif.title}
-      disabled={!!props.sending}
-      onClick={props.onSend}
-      style={{
-        "aspect-ratio":
-          props.gif.preview.width && props.gif.preview.height
-            ? `${props.gif.preview.width} / ${props.gif.preview.height}`
-            : "1",
-      }}
+    <div class="gif-item">
+      <button
+        type="button"
+        class={["gif-cell", { sending: props.sending === favouriteId(props.gif) }]}
+        title={favouriteTitle(props.gif)}
+        disabled={!!props.sending}
+        onClick={props.onSend}
+        style={{ "aspect-ratio": props.width && props.height ? `${props.width} / ${props.height}` : "1" }}
+      >
+        {props.children}
+      </button>
+      <FavouriteStar gif={props.gif} />
+    </div>
+  );
+}
+
+const ProviderImage = (props: { gif: Gif }) => (
+  <img src={props.gif.preview.url} alt={props.gif.title} loading="lazy" referrerpolicy="no-referrer" />
+);
+
+/** A favourite that came from a chat. It plays as the "Animated images" setting says, or while hovered. */
+function SavedImage(props: { media: Media }) {
+  const [over, setOver] = createSignal(false);
+  const src = () =>
+    over() || prefs().animatedImages === "always"
+      ? mediaUrl(props.media.src, { mime: props.media.mime })
+      : mediaUrl(props.media.src, { thumb: 200, still: true, mime: props.media.mime });
+  return (
+    <img
+      src={src()}
+      alt={props.media.filename}
+      loading="lazy"
+      onMouseEnter={() => setOver(true)}
+      onMouseLeave={() => setOver(false)}
+    />
+  );
+}
+
+const providedGif = (f: FavouriteGif) => (f.kind === "provider" ? f.gif : null);
+
+/** The file of a favourite from a chat. The homeserver fetches a linked one, as it did for its message. */
+async function savedMedia(f: FavouriteGif): Promise<Media | null> {
+  if (f.kind === "media") return f.media;
+  if (f.kind === "provider") return null;
+  const preview = await fetchPreview(f.url);
+  return preview && gifOf(f.url, preview);
+}
+
+function FavouriteCell(props: { gif: FavouriteGif; sending: string | null; onSend: () => void }) {
+  const media = createMemo(() => savedMedia(props.gif));
+  const named = () => (
+    <GifCell gif={props.gif} width={null} height={null} sending={props.sending} onSend={props.onSend}>
+      <span class="gif-name small">{favouriteTitle(props.gif)}</span>
+    </GifCell>
+  );
+  return (
+    <Show
+      when={providedGif(props.gif)}
+      fallback={
+        <Loading fallback={named()}>
+          <Show when={media()} fallback={named()}>
+            {(m) => (
+              <GifCell gif={props.gif} width={m().width} height={m().height} sending={props.sending} onSend={props.onSend}>
+                <SavedImage media={m()} />
+              </GifCell>
+            )}
+          </Show>
+        </Loading>
+      }
     >
-      <img src={props.gif.preview.url} alt={props.gif.title} loading="lazy" referrerpolicy="no-referrer" />
-    </button>
+      {(gif) => (
+        <GifCell
+          gif={props.gif}
+          width={gif().preview.width}
+          height={gif().preview.height}
+          sending={props.sending}
+          onSend={props.onSend}
+        >
+          <ProviderImage gif={gif()} />
+        </GifCell>
+      )}
+    </Show>
   );
 }
 
@@ -121,11 +206,35 @@ function Card(props: { name: string; onOpen: () => void; children?: JSX.Element 
   );
 }
 
+/** The picture of the favourites card: the GIF starred last. */
+function FavouriteCover(props: { gif: FavouriteGif }) {
+  const media = createMemo(() => savedMedia(props.gif));
+  return (
+    <Show
+      when={providedGif(props.gif)}
+      fallback={
+        <Loading>
+          <Show when={media()}>{(m) => <SavedImage media={m()} />}</Show>
+        </Loading>
+      }
+    >
+      {(gif) => <ProviderImage gif={gif()} />}
+    </Show>
+  );
+}
+
 function Home(props: { provider: GifProvider; onOpen: (view: View) => void }) {
   const categories = createMemo(() => categoriesOf(props.provider));
   return (
     <div class="gif-scroll">
       <div class="gif-cards">
+        <Show when={favouriteGifs()[0]}>
+          {(latest) => (
+            <Card name="Favourites" onOpen={() => props.onOpen({ kind: "favourites" })}>
+              <FavouriteCover gif={latest()} />
+            </Card>
+          )}
+        </Show>
         <Card name="Trending" onOpen={() => props.onOpen({ kind: "trending" })} />
         <Async
           loading={<p class="muted center small gif-cards-note">Loading categories…</p>}
@@ -172,9 +281,19 @@ export function GifPicker(props: {
     if (keys[s.gif_provider]) return s.gif_provider;
     return keys.giphy ? "giphy" : keys.klipy ? "klipy" : null;
   });
-  const view = opened;
+  /** Favourites need no API key: without one they are all there is. */
+  const view = (): View => (provider() ? opened() : { kind: "favourites" });
   const typed = () => query().trim();
+  const onFavourites = () => view().kind === "favourites";
   const onHome = () => view().kind === "home" && !typed();
+
+  const favourites = createMemo(() => {
+    const words = typed().toLowerCase().split(/\s+/).filter(Boolean);
+    return favouriteGifs().filter((f) => {
+      const title = favouriteTitle(f).toLowerCase();
+      return words.every((w) => title.includes(w));
+    });
+  });
 
   /** What the grid of the provider's GIFs holds. */
   const title = () => {
@@ -213,7 +332,7 @@ export function GifPicker(props: {
   }
 
   /** The provider's GIFs to show: whose, what to ask for, and whether it is being typed. */
-  const wantedProvider = () => (onHome() ? null : provider());
+  const wantedProvider = () => (onFavourites() || onHome() ? null : provider());
   const wantedQuery = () => {
     const v = view();
     return typed() || (v.kind === "category" ? v.category.query : "");
@@ -242,13 +361,15 @@ export function GifPicker(props: {
     return () => clearTimeout(timer);
   });
 
-  async function send(gif: Gif) {
-    const p = provider();
-    if (!p || sending()) return;
-    setSending(gif.id);
+  async function send(f: FavouriteGif) {
+    if (sending()) return;
+    setSending(favouriteId(f));
     setSendError("");
+    const thread = props.threadId ?? null;
     try {
-      await sendGif(props.roomId, p, gif, props.replyTo, props.threadId ?? null);
+      if (f.kind === "provider") await sendGif(props.roomId, f.provider, f.gif, props.replyTo, thread);
+      else if (f.kind === "link") await sendMessage(props.roomId, f.url, props.replyTo, [], false, thread);
+      else await sendSavedGif(props.roomId, f.media.src, f.media.filename, props.replyTo, thread);
       props.onSent();
     } catch (e) {
       setSendError(String(e));
@@ -261,7 +382,7 @@ export function GifPicker(props: {
     <div class="gif-picker">
       <Async loading={<p class="muted center small">Loading…</p>} failed="Couldn't load the GIF settings">
         <Show
-          when={provider()}
+          when={provider() || favouriteGifs().length > 0}
           fallback={
             <div class="picker-empty">
               <p>GIF search needs a free API key from GIPHY or KLIPY.</p>
@@ -272,7 +393,7 @@ export function GifPicker(props: {
           }
         >
           <div class="picker-search">
-            <Show when={!onHome()}>
+            <Show when={provider() && !onHome()}>
               <button
                 type="button"
                 class="gif-back"
@@ -287,7 +408,7 @@ export function GifPicker(props: {
             </Show>
             <input
               type="search"
-              placeholder={`Search ${PROVIDER_NAMES[provider()!]}`}
+              placeholder={onFavourites() ? "Search favourites" : `Search ${PROVIDER_NAMES[provider()!]}`}
               value={query()}
               onInput={(e) => setQuery(e.currentTarget.value)}
             />
@@ -296,11 +417,37 @@ export function GifPicker(props: {
             <p class="error small pad-x">{sendError()}</p>
           </Show>
           <Show when={onHome() && provider()}>{(p) => <Home provider={p()} onOpen={open} />}</Show>
+          <Show when={onFavourites()}>
+            <div class="gif-scroll">
+              <h4 class="gif-title">Favourites</h4>
+              <Columns items={favourites()} shape={favouriteShape}>
+                {(f) => <FavouriteCell gif={f} sending={sending()} onSend={() => send(f)} />}
+              </Columns>
+              <Show when={favourites().length === 0}>
+                <p class="muted center small">
+                  {typed() ? "No favourite matches." : "Star a GIF here or in a chat to keep it."}
+                </p>
+              </Show>
+            </div>
+          </Show>
           <Show when={wantedProvider()}>
             <div class="gif-scroll" ref={scroller}>
               <h4 class="gif-title">{title()}</h4>
               <Columns items={gifs()} shape={(gif) => shapeOf(gif.preview)}>
-                {(gif) => <GifCell gif={gif} sending={sending()} onSend={() => send(gif)} />}
+                {(gif) => {
+                  const f: FavouriteGif = { kind: "provider", provider: untrack(provider)!, gif };
+                  return (
+                    <GifCell
+                      gif={f}
+                      width={gif.preview.width}
+                      height={gif.preview.height}
+                      sending={sending()}
+                      onSend={() => send(f)}
+                    >
+                      <ProviderImage gif={gif} />
+                    </GifCell>
+                  );
+                }}
               </Columns>
               <Show when={loading()}>
                 <p class="muted center small">Loading…</p>
@@ -323,7 +470,9 @@ export function GifPicker(props: {
           </Show>
           <div class="picker-footer small muted">
             <span>{sending() ? "Sending…" : onHome() ? "Categories" : "Click a GIF to send it"}</span>
-            <strong class="attribution">Powered by {PROVIDER_NAMES[provider()!]}</strong>
+            <Show when={!onFavourites() && provider()}>
+              {(p) => <strong class="attribution">Powered by {PROVIDER_NAMES[p()]}</strong>}
+            </Show>
           </div>
         </Show>
       </Async>

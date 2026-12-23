@@ -187,7 +187,7 @@
     mark_read: () => undefined, set_room_unread: () => undefined, mark_unread_from: () => undefined,
     typing_notice: () => undefined,
     send_message: () => undefined, edit_message: () => undefined, delete_message: () => undefined,
-    toggle_reaction: () => undefined, send_sticker: () => undefined, send_gif: () => undefined,
+    toggle_reaction: () => undefined, send_sticker: () => undefined, send_gif: () => undefined, send_saved_gif: () => undefined,
     room_link: ({ roomId }) => `https://matrix.to/#/${roomId}?via=matrix.org`,
     message_link: ({ roomId, eventId }) => `https://matrix.to/#/${roomId}/${eventId}?via=matrix.org`,
     get_settings: () => state.settings,

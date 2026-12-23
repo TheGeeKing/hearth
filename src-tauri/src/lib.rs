@@ -252,6 +252,7 @@ pub fn run() {
             previews::link_preview,
             media::send_files,
             media::send_file_bytes,
+            media::send_saved_gif,
             crypto::start_encryption,
             crypto::verify_this_device,
             crypto::verify_user,

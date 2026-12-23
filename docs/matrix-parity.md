@@ -18,7 +18,7 @@ in `src-tauri/src/lib.rs`; their wrappers are in `src/lib/api.ts`.
 | Images, video, audio, files | Yes | Pick, drag onto the room (`Timeline.tsx`, `onDragDropEvent`) or paste an image (`Composer.tsx`). `media.rs`. Captions are supported. Opening a picture or a file uses the system's viewer (`Message.tsx`, "Open externally"): there is no gallery inside Hearth. |
 | Voice messages | No | Audio is shown as an audio file; nothing records or marks a voice message. |
 | Stickers, custom emoji, packs | Yes | `stickers.rs`, `pack_store.rs`, `PackStore.tsx`. Beyond the spec: a pack store and pack spaces. |
-| GIFs | Yes | `gifs.rs`: searched with your own GIPHY or KLIPY key, sent as a link or an upload (`settings/Gifs.tsx`); browsed by category (`GifPicker.tsx`). |
+| GIFs | Yes | `gifs.rs`: searched with your own GIPHY or KLIPY key, sent as a link or an upload (`settings/Gifs.tsx`); browsed by category (`GifPicker.tsx`). Favourites are kept on the device, per account (`lib/favouriteGifs.ts`). |
 | Edit, delete | Yes | `rooms.rs` `edit_message`, `delete_message`. The edit history is not browsable. |
 | Replies, threads | Yes | Thread panel (`Thread.tsx`). There is no list of all threads of a room. |
 | Reactions | Yes | `toggle_reaction`; "More reactions" in the message menu. |

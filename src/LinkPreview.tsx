@@ -30,7 +30,7 @@ function dismiss(key: string) {
 
 // One lookup per URL for the whole session; failures are cached as "no preview".
 const cache = new Map<string, Promise<LinkPreview | null>>();
-function fetchPreview(url: string) {
+export function fetchPreview(url: string) {
   let p = cache.get(url);
   if (!p) {
     p = linkPreview(url).catch(() => null);
@@ -49,7 +49,7 @@ export const clearPreviewCache = () => {
  * The preview image as a picture that plays, when it is a GIF. Not for WebP:
  * sites use it for ordinary photos too, unless the link itself says `.gif`.
  */
-function gifOf(url: string, p: LinkPreview): Media | null {
+export function gifOf(url: string, p: LinkPreview): Media | null {
   if (!p.image) return null;
   const path = URL.parse(url)?.pathname ?? "";
   const gifLink = /\.gif$/i.test(path);
@@ -153,6 +153,7 @@ export function LinkPreviewCard(props: {
                     media={gif()}
                     onOpen={props.onOpenImage}
                     onError={() => setBroken((all) => new Set(all).add(props.url))}
+                    favourite={{ kind: "link", url: props.url }}
                   />
                 )}
               </Show>

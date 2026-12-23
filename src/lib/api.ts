@@ -929,6 +929,15 @@ export const sendGif = (
     threadId,
   });
 
+/** Send a GIF someone posted as a file again. `src` is its JSON-encoded MediaSource. */
+export const sendSavedGif = (
+  roomId: string,
+  src: string,
+  filename: string,
+  replyTo: string | null,
+  threadId: string | null = null,
+) => invoke<void>("send_saved_gif", { roomId, src, filename, replyTo, threadId });
+
 export type Sticker = {
   shortcode: string;
   body: string;

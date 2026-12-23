@@ -766,6 +766,7 @@ function MediaContent(props: {
           media={m()}
           sticker={props.kind === "sticker"}
           onOpen={props.kind === "image" ? props.onOpenImage : undefined}
+          favourite={props.kind === "image" ? { kind: "media", media: m() } : undefined}
         />
       </Match>
       <Match when={props.kind === "video"}>

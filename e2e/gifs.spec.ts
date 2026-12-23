@@ -1,4 +1,4 @@
-// GIFs: linked ones in the chat, and the picker.
+// GIFs: linked ones in the chat, where the picker opens, and favourites.
 import { bodies, expect, fake, message, openApp, openRoom, roomView, test } from "./fixtures";
 import type { Page } from "@playwright/test";
 
@@ -10,6 +10,9 @@ const GIF_PREVIEW = {
 };
 const rendition = (url: string) => ({ url, width: 200, height: 140, size: 1 });
 const FOUND = { id: "g1", title: "Happy wave", preview: rendition(PIXEL), full: rendition(URL_) };
+const FILE = {
+  src: '{"url":"mxc://hs.org/file"}', thumb: null, mime: "image/gif", filename: "dance.gif", size: 1, width: 300, height: 200,
+};
 
 async function withMessages(app: Page, items: unknown[], preview: unknown = GIF_PREVIEW) {
   await app.addInitScript(() => {
@@ -71,6 +74,48 @@ test("the picker opens above its button", async ({ app }) => {
   expect(box.x + box.width).toBeGreaterThanOrEqual(button.x + button.width);
   expect(box.x + box.width - (button.x + button.width)).toBeLessThan(24);
   expect(box.y + box.height).toBeLessThanOrEqual(button.y);
+});
+
+test("a GIF starred in the picker is sent again from the favourites", async ({ app }) => {
+  await withMessages(app, []);
+  await openGifs(app);
+  await expect(card(app, "Trending")).toBeVisible();
+  await expect(card(app, "Favourites")).toHaveCount(0);
+  await card(app, "Trending").click();
+  await panel(app).locator(".gif-item").hover();
+  await panel(app).getByRole("button", { name: "Add to favourite GIFs" }).click();
+  expect(await fake.calls(app, "send_gif")).toEqual([]);
+  await back(app).click();
+  // The first card, now that there is one.
+  await expect(panel(app).locator(".gif-card").first()).toHaveText("Favourites");
+  await card(app, "Favourites").click();
+  await expect(panel(app).locator(".gif-cell")).toHaveCount(1);
+  await panel(app).getByPlaceholder("Search favourites").fill("nothing");
+  await expect(panel(app).getByText("No favourite matches.")).toBeVisible();
+  await panel(app).getByPlaceholder("Search favourites").fill("wave");
+  await panel(app).locator(".gif-cell").click();
+  await expect(panel(app)).toHaveCount(0);
+  expect(await fake.calls(app, "send_gif")).toMatchObject([{ roomId: "!general:x", provider: "giphy", id: "g1", url: URL_ }]);
+});
+
+test("GIFs starred in a chat, linked or posted as files, are sent again without an API key", async ({ app }) => {
+  const posted = message("$f", ...MAYA, "", { content: { kind: "image", body: "", media: FILE } });
+  await withMessages(app, [message("$g", ...MAYA, URL_), posted]);
+  await fake.answer(app, "get_settings", { gif_provider: "giphy", gif_send_mode: "upload", gif_rating: "g", has_giphy_key: false, has_klipy_key: false, notifications: true, close_to_tray: false });
+  for (const picture of [".link-preview .image-wrap", ".message-body > .image-wrap"]) {
+    await roomView(app).locator(picture).hover();
+    await roomView(app).locator(picture).getByRole("button", { name: "Add to favourite GIFs" }).click();
+  }
+  await openGifs(app);
+  await expect(panel(app).locator(".gif-cell img")).toHaveCount(2);
+  // The latest starred comes first.
+  await panel(app).locator(".gif-cell").first().click();
+  await expect(panel(app)).toHaveCount(0);
+  expect(await fake.calls(app, "send_saved_gif")).toMatchObject([{ roomId: "!general:x", src: FILE.src, filename: "dance.gif" }]);
+  await openGifs(app);
+  await panel(app).locator(".gif-cell").last().click();
+  await expect(panel(app)).toHaveCount(0);
+  expect((await fake.calls(app, "send_message")).at(-1)).toMatchObject({ roomId: "!general:x", body: URL_ });
 });
 
 /** Answers `search_gifs` with pages of 24, three of them. */
