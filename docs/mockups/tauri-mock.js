@@ -79,6 +79,8 @@
   };
 
   const gif = (i, title) => ({ id: `g${i}`, title, preview: { url: `/docs/mockups/media/gif-${i}.svg`, width: 200, height: 140, size: 1 }, full: { url: `/docs/mockups/media/gif-${i}.svg`, width: 200, height: 140, size: 1 } });
+  // One starred GIF, so the picker shows its Favourites card.
+  localStorage.setItem(`hearth.favourite-gifs.${me.user_id}`, JSON.stringify([{ kind: "provider", provider: "giphy", gif: gif("dance", "dance") }]));
   const stickers = ["sun", "tomato", "tea", "bee", "leaf", "snail", "frog", "rain"].map((n) => ({ shortcode: n, body: n, src: `st-${n}`, mime: "image/svg+xml", width: 128, height: 128 }));
 
   const handlers = {
@@ -107,7 +109,7 @@
     list_room_people: () => Object.entries(people).map(([user_id, [display_name, avatar]]) => ({ user_id, display_name, avatar, power_level: 0, membership: "joined" })),
     sticker_packs: () => [{ id: "garden", name: "Garden friends", avatar: "st-sun", stickers }],
     search_gifs: () => ({ provider: "giphy", gifs: [1, 2, 3, 4, 5, 6].map((i) => gif(i, "celebrate")), next: null }),
-    gif_categories: () => ["reactions", "celebrate", "animals", "hugs", "yes", "good night"].map((name, i) => ({ name, query: name, preview_url: `/docs/mockups/media/gif-${i + 1}.svg` })),
+    gif_categories: () => ["celebrate", "party", "yes", "cheers", "dance", "magic"].map((name, i) => ({ name, query: name, preview_url: `/docs/mockups/media/gif-${i + 1}.svg` })),
     link_preview: () => null,
   };
 
