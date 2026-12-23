@@ -49,6 +49,14 @@ test("a message that is only a GIF link shows the GIF, not the link", async ({ a
   await expect(bodies(roomView(app))).toHaveText([URL_]);
 });
 
+test("the hidden link of a GIF can be copied from its menu", async ({ app }) => {
+  await app.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await withMessages(app, [message("$g", ...MAYA, URL_)]);
+  await roomView(app).locator(".link-preview img").click({ button: "right" });
+  await app.getByRole("menuitem", { name: "Copy link", exact: true }).click();
+  await expect.poll(() => app.evaluate(() => navigator.clipboard.readText())).toBe(URL_);
+});
+
 test("a GIF link stays in a sentence", async ({ app }) => {
   await withMessages(app, [message("$g", ...MAYA, `look ${URL_}`)]);
   await expect(roomView(app).locator(".link-preview img")).toBeVisible();

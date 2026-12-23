@@ -1044,9 +1044,13 @@ export default function Message(props: {
     const target = e.target as Element;
     // The webview's own menu can do more in a text field, such as pasting.
     if (target.closest("input, textarea, [contenteditable]")) return;
-    const link = target.closest<HTMLAnchorElement>("a[href]");
+    // A preview stands for its link, which is hidden when the message is only a GIF.
+    const link =
+      target.closest<HTMLAnchorElement>("a[href]")?.href ??
+      target.closest<HTMLElement>("[data-link]")?.dataset.link ??
+      null;
     const { x, y } = menuPoint(e);
-    const items = menuItems(new DOMRect(x, y, 0, 0), link?.href ?? null, selectedIn(e.currentTarget as Element));
+    const items = menuItems(new DOMRect(x, y, 0, 0), link, selectedIn(e.currentTarget as Element));
     // No hover to show the time of a follow-up message: the sheet says when it was sent.
     if (isNarrow() || isTouch()) items.unshift({ heading: `${formatDay(ev().timestamp)}, ${formatTime(ev().timestamp)}` });
     if (isNarrow()) navigator.vibrate?.(10);

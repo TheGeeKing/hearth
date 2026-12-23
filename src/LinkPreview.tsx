@@ -107,7 +107,7 @@ export function LinkPreviewCard(props: {
     <Loading>
     <Show when={!dismissed().has(key()) && preview()}>
       {(p) => (
-        <div class={["link-preview", { bare: isBareGif(props.url, p()) }]}>
+        <div class={["link-preview", { bare: isBareGif(props.url, p()) }]} data-link={props.url}>
           <button
             type="button"
             class="link-preview-close"
