@@ -978,8 +978,9 @@ audio { display: block; margin: 0.2rem 0; }
 .expression-panel {
   position: absolute;
   bottom: calc(100% + 0.25rem);
-  left: 1.25rem;
-  width: min(380px, calc(100% - 2.5rem));
+  /* Over the button that opens it, at the right end of the message box. */
+  right: 16px;
+  width: min(380px, calc(100% - 32px));
   height: min(440px, 60vh);
 }
 .floating-picker { position: fixed; z-index: 20; }

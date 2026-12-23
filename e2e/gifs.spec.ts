@@ -1,4 +1,4 @@
-// GIFs linked in the chat.
+// GIFs: linked ones in the chat, and the picker.
 import { bodies, expect, fake, message, openApp, openRoom, roomView, test } from "./fixtures";
 import type { Page } from "@playwright/test";
 
@@ -24,6 +24,8 @@ async function withMessages(app: Page, items: unknown[], preview: unknown = GIF_
   await fake.setTimeline(app, "!general:x", items);
   await openRoom(app, "Garden Club", "general");
 }
+const toggle = (app: Page) => app.getByRole("button", { name: "Emoji, GIFs and stickers" });
+const panel = (app: Page) => app.locator(".expression-panel");
 
 test("a message that is only a GIF link shows the GIF, not the link", async ({ app }) => {
   await withMessages(app, [message("$g", ...MAYA, URL_)]);
@@ -50,3 +52,14 @@ for (const [when, preview] of Object.entries({
     await expect(bodies(roomView(app)).getByText(URL_)).toBeVisible();
   });
 }
+
+test("the picker opens above its button", async ({ app }) => {
+  await withMessages(app, []);
+  await toggle(app).click();
+  const button = (await toggle(app).boundingBox())!;
+  const box = (await panel(app).boundingBox())!;
+  expect(box.x).toBeLessThan(button.x);
+  expect(box.x + box.width).toBeGreaterThanOrEqual(button.x + button.width);
+  expect(box.x + box.width - (button.x + button.width)).toBeLessThan(24);
+  expect(box.y + box.height).toBeLessThanOrEqual(button.y);
+});
