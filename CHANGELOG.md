@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.17.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.16.0...hearth-v1.17.0) (2026-12-23)
+
+
+### Features
+
+* **gifs:** play linked GIFs, and add categories and favourites to the picker ([#41](https://github.com/TheGeeKing/hearth/issues/41)) ([bbda26a](https://github.com/TheGeeKing/hearth/commit/bbda26a5edcf2cf36e3d6ae0da998d2686f3e535))
+
+
+### Bug Fixes
+
+* **docs:** bring the screenshot mock up to date with the app ([99cfc84](https://github.com/TheGeeKing/hearth/commit/99cfc8497db19ba1e73a7940b71dc43a6a7a3b17))
+* **ui:** stop the update banner adding a page scrollbar ([6999cd5](https://github.com/TheGeeKing/hearth/commit/6999cd5d6284bd4a82774982933b4d3674fafcc1))
+
 ## [1.16.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.15.1...hearth-v1.16.0) (2026-12-21)
 
 
