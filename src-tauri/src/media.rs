@@ -767,6 +767,49 @@ pub(crate) async fn send(
         .map_err(|e| format!("Could not send the file: {e}"))
 }
 
+/// The type of a picture that can move, from its bytes. `None` for anything else.
+fn animated_mime(bytes: &[u8]) -> Option<Mime> {
+    use image::ImageFormat;
+
+    let format = image::guess_format(bytes).ok()?;
+    // PNG: an APNG has the same signature.
+    matches!(
+        format,
+        ImageFormat::Gif | ImageFormat::WebP | ImageFormat::Png
+    )
+    .then(|| format.to_mime_type().parse().ok())
+    .flatten()
+}
+
+/// Send again a GIF that was posted as a file, in any room: a favourite. It is
+/// uploaded anew, so it is encrypted for the room it goes to.
+#[tauri::command]
+pub async fn send_saved_gif(
+    app: AppHandle,
+    chat: State<'_, ChatState>,
+    room_id: String,
+    src: String,
+    filename: String,
+    reply_to: Option<String>,
+    thread_id: Option<String>,
+) -> CmdResult<()> {
+    let source: MediaSource = serde_json::from_str(&src).map_err(err)?;
+    if !askable(&source) {
+        return Err("This GIF has no valid address".into());
+    }
+    let client = current_client(&app).await.ok_or("Not signed in")?;
+    let timeline = timeline_in(&chat, &room_id, thread_id.as_deref()).await?;
+    let bytes = fetch(&client, source, None)
+        .await
+        .map_err(|e| format!("Could not get this GIF, it may have been deleted: {e}"))?;
+    let mime = animated_mime(&bytes).ok_or("This file isn't a GIF")?;
+    let filename = picture_filename(&filename, &bytes).ok_or("This file isn't a GIF")?;
+    let info = attachment_info(&mime, bytes.len(), imagesize::blob_size(&bytes).ok());
+    let source = AttachmentSource::Data { bytes, filename };
+    let options = SendOptions::new(reply_to.as_deref(), None);
+    send(&timeline, source, mime, info, options).await
+}
+
 async fn send_path(timeline: &Timeline, path: &Path, options: SendOptions<'_>) -> CmdResult<()> {
     let mime = mime_guess::from_path(path).first_or_octet_stream();
     let size = tokio::fs::metadata(path).await.map_err(err)?.len() as usize;
@@ -937,6 +980,15 @@ mod tests {
         );
         assert_eq!(picture_filename("photo.png", b"import os"), None);
         assert_eq!(picture_filename("a.svg", b"<svg xmlns='x'/>"), None);
+    }
+
+    #[test]
+    fn only_pictures_that_can_move_are_sent_again() {
+        let mime = |bytes: &[u8]| animated_mime(bytes).map(|m| m.to_string());
+        assert_eq!(mime(b"GIF89a....").as_deref(), Some("image/gif"));
+        assert_eq!(mime(b"RIFF\0\0\0\0WEBPVP8X").as_deref(), Some("image/webp"));
+        assert_eq!(mime(b"\xff\xd8\xff\xe0"), None);
+        assert_eq!(mime(b"%PDF-1.7"), None);
     }
 
     #[test]

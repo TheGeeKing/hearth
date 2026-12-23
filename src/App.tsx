@@ -10,6 +10,7 @@ import { listenKnocks } from "./lib/knocks";
 import { startOpenRequests } from "./lib/openRequest";
 import { clearAccountUnread, listenAccountUnread } from "./lib/accounts";
 import { clearDrafts, setDraftOwner } from "./lib/drafts";
+import { clearFavouriteGifs, setFavouriteGifsOwner } from "./lib/favouriteGifs";
 // Bundled colour emoji, so emoji the OS font lacks still render.
 import "@fontsource/noto-color-emoji/emoji.css";
 import "./App.css";
@@ -35,6 +36,12 @@ function App() {
     return s.kind === "signed-in" ? s.user : undefined;
   };
 
+  /** Delete what this webview kept for an account that is signed out. */
+  function forget(userId: string) {
+    clearDrafts(userId);
+    clearFavouriteGifs(userId);
+  }
+
   onSettledAsync(async (cleanup) => {
     const unlisten = await listen("session-expired", async () => {
       // Drop the dead account (so it can be added again), then fall back to another one.
@@ -42,7 +49,7 @@ function App() {
       setAdding(false);
       const gone = signedInUser()?.user_id;
       await logout().catch(() => {});
-      if (gone) clearDrafts(gone);
+      if (gone) forget(gone);
       const next = await restoreSession().catch(() => null);
       if (next) {
         setScreen({ kind: "signed-in", user: next });
@@ -56,7 +63,7 @@ function App() {
     const unlistenUnread = await listenAccountUnread();
     cleanup(unlistenUnread);
     const unlistenExpired = await listen<string | null>("account-expired", (e) => {
-      if (e.payload) clearDrafts(e.payload);
+      if (e.payload) forget(e.payload);
       setNotice(`${e.payload ?? "An account"} was signed out: its session has ended.`);
     });
     cleanup(unlistenExpired);
@@ -91,7 +98,7 @@ function App() {
     const gone = signedInUser()?.user_id;
     try {
       await logout();
-      if (gone) clearDrafts(gone);
+      if (gone) forget(gone);
       const next = await restoreSession();
       setScreen(next ? { kind: "signed-in", user: next } : { kind: "signed-out" });
     } catch (e) {
@@ -136,6 +143,7 @@ function App() {
             {(_accountId) => {
               // Before Chat: its message box loads a draft right away.
               setDraftOwner(untrack(() => user().user_id));
+              setFavouriteGifsOwner(untrack(() => user().user_id));
               return (
                 <Chat
                   user={user()}

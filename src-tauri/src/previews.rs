@@ -22,6 +22,8 @@ pub struct LinkPreview {
     pub site: Option<String>,
     /// JSON-encoded MediaSource of the preview image (see `mediaUrl`).
     pub image: Option<String>,
+    /// MIME type of that image, so the frontend knows a GIF from a still.
+    pub image_type: Option<String>,
     pub image_width: Option<u64>,
     pub image_height: Option<u64>,
 }
@@ -86,6 +88,7 @@ async fn preview_of(client: &Client, url: String) -> Result<Option<LinkPreview>,
         description,
         site: text(&data, "og:site_name"),
         image,
+        image_type: text(&data, "og:image:type"),
         image_width: data.get("og:image:width").and_then(Value::as_u64),
         image_height: data.get("og:image:height").and_then(Value::as_u64),
     }))
@@ -146,5 +149,27 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(preview.title.as_deref(), Some("Seeds"));
+    }
+
+    #[tokio::test]
+    async fn a_link_to_a_gif_says_its_image_is_one() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        server
+            .mock_authed_media_preview()
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "og:image": "mxc://example.org/gif",
+                "og:image:type": "image/gif",
+                "og:image:width": 480,
+                "og:image:height": 264,
+            })))
+            .mount()
+            .await;
+        let preview = preview_of(&client, "https://example.org/a.gif".into())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(preview.image.is_some());
+        assert_eq!(preview.image_type.as_deref(), Some("image/gif"));
     }
 }

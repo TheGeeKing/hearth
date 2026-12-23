@@ -908,6 +908,10 @@ export type GifPage = { provider: GifProvider; gifs: Gif[]; next: number | null 
 export const searchGifs = (provider: GifProvider | null, query: string, cursor: number | null) =>
   invoke<GifPage>("search_gifs", { provider, query, cursor });
 
+/** `query` is what to search for to get its GIFs. */
+export type GifCategory = { name: string; query: string; preview_url: string | null };
+export const gifCategories = (provider: GifProvider) => invoke<GifCategory[]>("gif_categories", { provider });
+
 export const sendGif = (
   roomId: string,
   provider: GifProvider,
@@ -924,6 +928,15 @@ export const sendGif = (
     replyTo,
     threadId,
   });
+
+/** Send a GIF someone posted as a file again. `src` is its JSON-encoded MediaSource. */
+export const sendSavedGif = (
+  roomId: string,
+  src: string,
+  filename: string,
+  replyTo: string | null,
+  threadId: string | null = null,
+) => invoke<void>("send_saved_gif", { roomId, src, filename, replyTo, threadId });
 
 export type Sticker = {
   shortcode: string;
@@ -1027,6 +1040,8 @@ export type LinkPreview = {
   site: string | null;
   /** JSON-encoded MediaSource of the preview image (see `mediaUrl`). */
   image: string | null;
+  /** MIME type of the preview image, when the homeserver gives it. */
+  image_type: string | null;
   image_width: number | null;
   image_height: number | null;
 };

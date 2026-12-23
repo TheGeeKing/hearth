@@ -5,7 +5,6 @@ import { Portal } from "@solidjs/web";
 import { prefs } from "./lib/prefs";
 import {
   endPoll,
-  isAnimatable,
   mediaUrl,
   messageLink,
   openMedia,
@@ -31,7 +30,8 @@ import { highlightHtml, splitFences } from "./lib/code";
 import { frequentEmoji } from "./lib/emoji";
 import { UserAvatar } from "./Avatar";
 import { useAction } from "./ui";
-import { LinkPreviewCard } from "./LinkPreview";
+import { LinkPreviewCard, LinkText } from "./LinkPreview";
+import { Picture } from "./Picture";
 import { menuPoint, openContextMenu, openContextMenuAt, type MenuAction, type MenuItem } from "./ContextMenu";
 import { openUserMenu } from "./UserActions";
 import ReportDialog from "./ReportDialog";
@@ -737,23 +737,6 @@ function selectedIn(message: Element): string {
 const MEDIA_KINDS = ["image", "sticker", "video", "audio", "file"];
 /** Kinds whose `body` was written by the sender, not made up by the app. */
 const COPYABLE_KINDS = ["text", "notice", "emote", ...MEDIA_KINDS];
-const MAX_IMAGE = { width: 360, height: 320 };
-/** Largest sticker in the timeline, in CSS pixels (see `.image-button.sticker img`). */
-const STICKER_SIZE = 160;
-
-/** Display size that fits MAX_IMAGE while keeping the aspect ratio. */
-function fitSize(media: Media) {
-  if (!media.width || !media.height) return undefined;
-  const scale = Math.min(
-    1,
-    MAX_IMAGE.width / media.width,
-    MAX_IMAGE.height / media.height,
-  );
-  return {
-    width: `${Math.round(media.width * scale)}px`,
-    height: `${Math.round(media.height * scale)}px`,
-  };
-}
 
 function MediaContent(props: {
   kind: string;
@@ -763,26 +746,6 @@ function MediaContent(props: {
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal("");
   const m = () => props.media;
-  // A GIF or animated WebP shows a still frame until it should play (see the
-  // "Animated images" setting): a still is small, a playing 4K GIF is not.
-  const animatable = () =>
-    (props.kind === "image" || props.kind === "sticker") && isAnimatable(m().mime);
-  const [active, setActive] = createSignal(false);
-  const mode = () => prefs().animatedImages;
-  const playing = () => animatable() && (mode() === "always" || active());
-  const boxSize = () => (props.kind === "sticker" ? STICKER_SIZE : true);
-  const stillSrc = () =>
-    m().thumb
-      ? mediaUrl(m().thumb!, { mime: "image/jpeg" })
-      : mediaUrl(m().src, { thumb: boxSize(), still: true, mime: m().mime });
-  // Server thumbnails don't animate, so playing pictures are loaded in full.
-  // Stickers are shown at most STICKER_SIZE px, so they get a smaller one.
-  const imageSrc = () => {
-    if (animatable()) return playing() ? mediaUrl(m().src, { mime: m().mime }) : stillSrc();
-    return m().thumb
-      ? mediaUrl(m().thumb!, { mime: "image/jpeg" })
-      : mediaUrl(m().src, { thumb: boxSize(), mime: m().mime });
-  };
 
   async function save() {
     setSaving(true);
@@ -799,37 +762,12 @@ function MediaContent(props: {
   return (
     <Switch>
       <Match when={props.kind === "image" || props.kind === "sticker"}>
-        <span
-          class="image-wrap"
-          onMouseEnter={() => mode() === "hover" && setActive(true)}
-          onMouseLeave={() => mode() === "hover" && setActive(false)}
-        >
-          <button
-            class={["image-button", { sticker: props.kind === "sticker" }]}
-            onClick={() => props.kind === "image" && props.onOpenImage(m())}
-            title={m().filename}
-          >
-            <img
-              src={imageSrc()}
-              alt={m().filename}
-              style={fitSize(m())}
-              loading="lazy"
-              decoding="async"
-            />
-          </button>
-          <Show when={animatable() && mode() !== "always"}>
-            <button
-              class={["gif-badge", { playing: playing() }]}
-              title={mode() === "click" ? "Play or pause" : "Plays while hovered"}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (mode() === "click") setActive(!active());
-              }}
-            >
-              {mode() === "click" && playing() ? "❚❚" : "GIF"}
-            </button>
-          </Show>
-        </span>
+        <Picture
+          media={m()}
+          sticker={props.kind === "sticker"}
+          onOpen={props.kind === "image" ? props.onOpenImage : undefined}
+          favourite={props.kind === "image" ? { kind: "media", media: m() } : undefined}
+        />
       </Match>
       <Match when={props.kind === "video"}>
         {/* preload="none": media:// serves whole files, so "metadata" would
@@ -1106,9 +1044,13 @@ export default function Message(props: {
     const target = e.target as Element;
     // The webview's own menu can do more in a text field, such as pasting.
     if (target.closest("input, textarea, [contenteditable]")) return;
-    const link = target.closest<HTMLAnchorElement>("a[href]");
+    // A preview stands for its link, which is hidden when the message is only a GIF.
+    const link =
+      target.closest<HTMLAnchorElement>("a[href]")?.href ??
+      target.closest<HTMLElement>("[data-link]")?.dataset.link ??
+      null;
     const { x, y } = menuPoint(e);
-    const items = menuItems(new DOMRect(x, y, 0, 0), link?.href ?? null, selectedIn(e.currentTarget as Element));
+    const items = menuItems(new DOMRect(x, y, 0, 0), link, selectedIn(e.currentTarget as Element));
     // No hover to show the time of a follow-up message: the sheet says when it was sent.
     if (isNarrow() || isTouch()) items.unshift({ heading: `${formatDay(ev().timestamp)}, ${formatTime(ev().timestamp)}` });
     if (isNarrow()) navigator.vibrate?.(10);
@@ -1130,6 +1072,43 @@ export default function Message(props: {
       onClose: () => setMenuOpen(false),
     });
   }
+
+  /** The link the message is made of, when it is nothing else and previews are on. */
+  const soleLink = () => {
+    if (!props.linkPreviews || kind() !== "text" || ev().content.html) return null;
+    const parts = splitLinks(ev().content.body.trim());
+    if (parts.length !== 1 || typeof parts[0] === "string") return null;
+    return firstLinks(parts[0].url)[0] ?? null;
+  };
+
+  const bubble = () => (
+    <div class="text-bubble">
+      <Show
+        when={kind() === "emote"}
+        fallback={
+          <MessageText
+            body={ev().content.body}
+            html={ev().content.html}
+            mentions={ev().mentions}
+            onOpenProfile={props.actions.onOpenProfile}
+          />
+        }
+      >
+        <em>
+          * {displayName(ev())}{" "}
+          <MessageText
+            body={ev().content.body}
+            html={ev().content.html}
+            mentions={ev().mentions}
+            onOpenProfile={props.actions.onOpenProfile}
+          />
+        </em>
+      </Show>
+      <Show when={ev().edited}>
+        <span class="muted small"> (edited)</span>
+      </Show>
+    </div>
+  );
 
   /** Phones: drag a message sideways to reply to it. */
   let stopReplySwipe: (() => void) | undefined;
@@ -1266,36 +1245,21 @@ export default function Message(props: {
                 {(place) => <LocationCard place={place()} title={ev().content.body} />}
               </Show>
               <Show when={ev().content.body && kind() !== "poll" && kind() !== "live_location" && !(kind() === "location" && ev().content.location)}>
-                <div class="text-bubble">
-                  <Show
-                    when={kind() === "emote"}
-                    fallback={
-                      <MessageText
-                        body={ev().content.body}
-                        html={ev().content.html}
-                        mentions={ev().mentions}
-                        onOpenProfile={props.actions.onOpenProfile}
-                      />
-                    }
-                  >
-                    <em>
-                      * {displayName(ev())}{" "}
-                      <MessageText
-                        body={ev().content.body}
-                        html={ev().content.html}
-                        mentions={ev().mentions}
-                        onOpenProfile={props.actions.onOpenProfile}
-                      />
-                    </em>
-                  </Show>
-                  <Show when={ev().edited}>
-                    <span class="muted small"> (edited)</span>
-                  </Show>
-                </div>
+                <Show when={soleLink()} fallback={bubble()}>
+                  {(url) => (
+                    <LinkText
+                      url={url()}
+                      eventKey={ev().id}
+                      instead={ev().edited ? <span class="muted small">(edited)</span> : undefined}
+                    >
+                      {bubble()}
+                    </LinkText>
+                  )}
+                </Show>
               </Show>
               <Show when={props.linkPreviews && kind() === "text" && ev().content.body}>
                 <For each={firstLinks(ev().content.body)}>
-                  {(url) => <LinkPreviewCard url={url} eventKey={ev().id} />}
+                  {(url) => <LinkPreviewCard url={url} eventKey={ev().id} onOpenImage={props.actions.onOpenImage} />}
                 </For>
               </Show>
               <Show when={ev().send_state === "failed"}>

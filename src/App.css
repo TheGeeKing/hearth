@@ -978,8 +978,9 @@ audio { display: block; margin: 0.2rem 0; }
 .expression-panel {
   position: absolute;
   bottom: calc(100% + 0.25rem);
-  left: 1.25rem;
-  width: min(380px, calc(100% - 2.5rem));
+  /* Over the button that opens it, at the right end of the message box. */
+  right: 16px;
+  width: min(380px, calc(100% - 32px));
   height: min(440px, 60vh);
 }
 .floating-picker { position: fixed; z-index: 20; }
@@ -1053,26 +1054,84 @@ audio { display: block; margin: 0.2rem 0; }
 .pad-y { padding: 0.5rem 0; }
 .block { display: block; }
 
-.segmented { display: flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
-.segmented button { border: none; border-radius: 0; padding: 0.3em 0.6em; font-size: 0.8em; background: none; }
-.segmented button.active { background: var(--accent-soft); color: var(--accent); }
-
 .gif-scroll { flex: 1; overflow-y: auto; padding: 0 0.5rem 0.5rem; }
-.gif-grid { columns: 2; column-gap: 0.4rem; }
+.gif-grid { display: flex; align-items: flex-start; gap: 0.4rem; }
+.gif-column { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.gif-title { margin: 0.1rem 0 0.4rem; overflow-wrap: anywhere; }
+.gif-title::first-letter { text-transform: uppercase; }
+.gif-more { height: 1px; }
+.gif-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; }
+.gif-cards-note, .gif-cards > .error { grid-column: 1 / -1; }
+.gif-card {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 88px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--accent);
+  color: #fff;
+}
+.gif-card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* Dark enough for the name to read on any picture. */
+.gif-card img + span { background: rgb(0 0 0 / 0.45); }
+.gif-card span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 0.4rem;
+  font-weight: 700;
+  text-align: center;
+  overflow-wrap: anywhere;
+  text-transform: capitalize;
+}
+@media (hover: hover) {
+  .gif-card:hover:not(:disabled) { background: var(--accent); outline: 2px solid var(--accent); }
+  .gif-card:hover img + span { background: rgb(0 0 0 / 0.3); }
+}
+.gif-item { position: relative; }
 .gif-cell {
   display: block;
   width: 100%;
-  margin: 0 0 0.4rem;
+  margin: 0;
   padding: 0;
   border: none;
   border-radius: 6px;
   overflow: hidden;
   background: var(--accent-soft);
-  break-inside: avoid;
 }
 .gif-cell img { width: 100%; height: 100%; object-fit: cover; display: block; }
 @media (hover: hover) { .gif-cell:hover:not(:disabled) { outline: 2px solid var(--accent); } }
 .gif-cell.sending { opacity: 0.5; }
+.gif-name { display: block; padding: 0.4rem; overflow-wrap: anywhere; }
+.gif-back { display: grid; place-items: center; flex: none; width: 36px; padding: 0; background: none; color: var(--text-muted); }
+.gif-star.on svg { fill: currentColor; }
+/* The star of a GIF, in the picker and in the chat. */
+.gif-star {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.65);
+  color: #fff;
+}
+.gif-star.on { color: #ffc83d; }
+/* With a mouse it waits for the pointer; touch has no hover, so there it always shows. */
+@media (hover: hover) {
+  .gif-star { opacity: 0; }
+  .gif-star:hover:not(:disabled) { background: rgb(0 0 0 / 0.85); }
+  .gif-star:focus-visible, .gif-item:hover .gif-star, .image-wrap:hover .gif-star { opacity: 1; }
+}
 
 .sticker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(4.5rem, 1fr)); gap: 0.3rem; }
 .sticker-cell { padding: 0.2rem; border: none; background: none; aspect-ratio: 1; border-radius: 8px; }
@@ -1255,6 +1314,8 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
   border-left: 4px solid var(--accent);
   border-radius: 4px;
 }
+/* A link straight to a GIF: just the picture, like one sent as a file. */
+.link-preview.bare { width: fit-content; max-width: 100%; margin-top: 0; padding: 0 2rem 0 0; background: none; border-left: none; }
 .link-preview-title { display: block; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
 @media (hover: hover) { .link-preview-title:hover { text-decoration: underline; } }
 .link-preview-desc { margin-top: 0.25rem; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
