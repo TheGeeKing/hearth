@@ -92,7 +92,7 @@ const paged = (app: Page) =>
   }, PIXEL);
 const asked = (app: Page) => app.evaluate(() => (window as any).__asked);
 
-test("a category opens like a search", async ({ app }) => {
+test("a category opens like a search, and loads more as it is scrolled", async ({ app }) => {
   await withMessages(app, []);
   await fake.answer(app, "gif_categories", [
     { name: "high five", query: "high five gif", preview_url: PIXEL },
@@ -108,12 +108,44 @@ test("a category opens like a search", async ({ app }) => {
   await expect(panel(app).locator(".gif-cell")).toHaveCount(24);
   expect(await asked(app)).toEqual([["high five gif", null]]);
 
+  const places = () => panel(app).locator(".gif-column").evaluateAll((columns) => columns.map((c) => [...c.querySelectorAll(".gif-cell")].map((g) => g.getAttribute("title"))));
+  const before = await places();
+  const toEnd = () => panel(app).locator(".gif-scroll").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await toEnd();
+  await expect(panel(app).locator(".gif-cell")).toHaveCount(48);
+  // What was already there has not moved.
+  const after = await places();
+  before.forEach((column, i) => expect(after[i].slice(0, column.length)).toEqual(column));
+  await toEnd();
+  await expect(panel(app).locator(".gif-cell")).toHaveCount(72);
+  await toEnd();
+  expect(await asked(app)).toEqual([["high five gif", null], ["high five gif", 24], ["high five gif", 48]]);
+
   await back(app).click();
   await expect(card(app, "aww")).toBeVisible();
   await panel(app).getByPlaceholder("Search GIPHY").fill("cat");
   await expect(panel(app).locator(".gif-cell").first()).toHaveAttribute("title", "cat 0");
   await panel(app).getByPlaceholder("Search GIPHY").fill("");
   await expect(card(app, "aww")).toBeVisible();
+});
+
+test("a page that fails keeps the GIFs there are, and can be tried again", async ({ app }) => {
+  await withMessages(app, []);
+  await fake.answer(app, "search_gifs", { provider: "giphy", gifs: [FOUND], next: 1 });
+  await openGifs(app);
+  await fake.hold(app, "search_gifs");
+  await card(app, "Trending").click();
+  await fake.unhold(app, "search_gifs");
+  // The second page holds the same GIF: that is the end, not a loop.
+  await expect(panel(app).locator(".gif-cell")).toHaveCount(1);
+  await expect.poll(async () => (await fake.calls(app, "search_gifs")).length).toBe(2);
+  await fake.fail(app, "search_gifs", "rate limited");
+  await panel(app).getByPlaceholder("Search GIPHY").fill("wave");
+  await expect(panel(app).getByText("rate limited")).toBeVisible();
+  await expect(panel(app).locator(".gif-cell")).toHaveCount(1);
+  await fake.answer(app, "search_gifs", { provider: "giphy", gifs: [FOUND, { ...FOUND, id: "g2" }], next: null });
+  await panel(app).getByRole("button", { name: "Try again" }).click();
+  await expect(panel(app).locator(".gif-cell")).toHaveCount(2);
 });
 
 test("without categories the other cards still work", async ({ app }) => {

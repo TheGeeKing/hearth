@@ -1,7 +1,7 @@
 // The GIF tab of the composer panel: cards to browse by (trending, the
-// provider's categories), and search. What a card or a search holds is
-// one grid.
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+// provider's categories), and search. What a card or a search holds is one
+// grid that loads more as it is scrolled.
+import { createEffect, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Async } from "./ui";
 import { ArrowLeftIcon } from "./icons";
@@ -18,6 +18,9 @@ import {
 const PROVIDER_NAMES: Record<GifProvider, string> = { giphy: "GIPHY", klipy: "KLIPY" };
 /** Wait before searching while typing: free API keys have tight rate limits. */
 const SEARCH_DELAY_MS = 500;
+/** How far below what is on screen the next page starts loading. */
+const LOAD_AHEAD = "400px";
+
 /** What is on show while nothing is searched for. */
 type View = { kind: "home" } | { kind: "trending" } | { kind: "category"; category: GifCategory };
 
@@ -32,6 +35,59 @@ function categoriesOf(provider: GifProvider) {
     p.catch(() => categoryCache.delete(provider));
   }
   return p;
+}
+
+/**
+ * Two columns, each item under the shorter one. Items keep their place when more
+ * are added at the end, which CSS columns don't promise.
+ */
+function Columns<T extends object>(props: {
+  items: T[];
+  /** Height for a width of 1. */
+  shape: (item: T) => number;
+  children: (item: T) => JSX.Element;
+}) {
+  const split = createMemo(() => {
+    const columns: [T[], T[]] = [[], []];
+    const heights = [0, 0];
+    for (const item of props.items) {
+      const i = heights[1] < heights[0] ? 1 : 0;
+      columns[i].push(item);
+      heights[i] += props.shape(item);
+    }
+    return columns;
+  });
+  return (
+    <div class="gif-grid">
+      <div class="gif-column">
+        <For each={split()[0]}>{(item) => props.children(item)}</For>
+      </div>
+      <div class="gif-column">
+        <For each={split()[1]}>{(item) => props.children(item)}</For>
+      </div>
+    </div>
+  );
+}
+
+const shapeOf = (size: { width: number | null; height: number | null }) =>
+  size.width && size.height ? size.height / size.width : 1;
+
+/** Calls `onNear` once, when it is about to be scrolled into view. */
+function NearEnd(props: { onNear: () => void }) {
+  let el!: HTMLDivElement;
+  onSettled(() => {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        observer.disconnect();
+        props.onNear();
+      },
+      { root: el.closest(".gif-scroll"), rootMargin: `0px 0px ${LOAD_AHEAD} 0px` },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  });
+  return <div class="gif-more" ref={el} />;
 }
 
 /** One GIF of the grid: click it to send it. */
@@ -243,11 +299,9 @@ export function GifPicker(props: {
           <Show when={wantedProvider()}>
             <div class="gif-scroll" ref={scroller}>
               <h4 class="gif-title">{title()}</h4>
-              <div class="gif-grid">
-                <For each={gifs()}>
-                  {(gif) => <GifCell gif={gif} sending={sending()} onSend={() => send(gif)} />}
-                </For>
-              </div>
+              <Columns items={gifs()} shape={(gif) => shapeOf(gif.preview)}>
+                {(gif) => <GifCell gif={gif} sending={sending()} onSend={() => send(gif)} />}
+              </Columns>
               <Show when={loading()}>
                 <p class="muted center small">Loading…</p>
               </Show>
@@ -263,11 +317,7 @@ export function GifPicker(props: {
                 <p class="muted center small">No GIFs found.</p>
               </Show>
               <Show when={!loading() && !loadError() && next() !== null}>
-                <div class="center pad-y">
-                  <button type="button" onClick={loadMore}>
-                    Load more
-                  </button>
-                </div>
+                <NearEnd onNear={loadMore} />
               </Show>
             </div>
           </Show>
