@@ -5,7 +5,6 @@ import { Portal } from "@solidjs/web";
 import { prefs } from "./lib/prefs";
 import {
   endPoll,
-  isAnimatable,
   mediaUrl,
   messageLink,
   openMedia,
@@ -32,6 +31,7 @@ import { frequentEmoji } from "./lib/emoji";
 import { UserAvatar } from "./Avatar";
 import { useAction } from "./ui";
 import { LinkPreviewCard } from "./LinkPreview";
+import { Picture } from "./Picture";
 import { menuPoint, openContextMenu, openContextMenuAt, type MenuAction, type MenuItem } from "./ContextMenu";
 import { openUserMenu } from "./UserActions";
 import ReportDialog from "./ReportDialog";
@@ -737,23 +737,6 @@ function selectedIn(message: Element): string {
 const MEDIA_KINDS = ["image", "sticker", "video", "audio", "file"];
 /** Kinds whose `body` was written by the sender, not made up by the app. */
 const COPYABLE_KINDS = ["text", "notice", "emote", ...MEDIA_KINDS];
-const MAX_IMAGE = { width: 360, height: 320 };
-/** Largest sticker in the timeline, in CSS pixels (see `.image-button.sticker img`). */
-const STICKER_SIZE = 160;
-
-/** Display size that fits MAX_IMAGE while keeping the aspect ratio. */
-function fitSize(media: Media) {
-  if (!media.width || !media.height) return undefined;
-  const scale = Math.min(
-    1,
-    MAX_IMAGE.width / media.width,
-    MAX_IMAGE.height / media.height,
-  );
-  return {
-    width: `${Math.round(media.width * scale)}px`,
-    height: `${Math.round(media.height * scale)}px`,
-  };
-}
 
 function MediaContent(props: {
   kind: string;
@@ -763,26 +746,6 @@ function MediaContent(props: {
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal("");
   const m = () => props.media;
-  // A GIF or animated WebP shows a still frame until it should play (see the
-  // "Animated images" setting): a still is small, a playing 4K GIF is not.
-  const animatable = () =>
-    (props.kind === "image" || props.kind === "sticker") && isAnimatable(m().mime);
-  const [active, setActive] = createSignal(false);
-  const mode = () => prefs().animatedImages;
-  const playing = () => animatable() && (mode() === "always" || active());
-  const boxSize = () => (props.kind === "sticker" ? STICKER_SIZE : true);
-  const stillSrc = () =>
-    m().thumb
-      ? mediaUrl(m().thumb!, { mime: "image/jpeg" })
-      : mediaUrl(m().src, { thumb: boxSize(), still: true, mime: m().mime });
-  // Server thumbnails don't animate, so playing pictures are loaded in full.
-  // Stickers are shown at most STICKER_SIZE px, so they get a smaller one.
-  const imageSrc = () => {
-    if (animatable()) return playing() ? mediaUrl(m().src, { mime: m().mime }) : stillSrc();
-    return m().thumb
-      ? mediaUrl(m().thumb!, { mime: "image/jpeg" })
-      : mediaUrl(m().src, { thumb: boxSize(), mime: m().mime });
-  };
 
   async function save() {
     setSaving(true);
@@ -799,37 +762,11 @@ function MediaContent(props: {
   return (
     <Switch>
       <Match when={props.kind === "image" || props.kind === "sticker"}>
-        <span
-          class="image-wrap"
-          onMouseEnter={() => mode() === "hover" && setActive(true)}
-          onMouseLeave={() => mode() === "hover" && setActive(false)}
-        >
-          <button
-            class={["image-button", { sticker: props.kind === "sticker" }]}
-            onClick={() => props.kind === "image" && props.onOpenImage(m())}
-            title={m().filename}
-          >
-            <img
-              src={imageSrc()}
-              alt={m().filename}
-              style={fitSize(m())}
-              loading="lazy"
-              decoding="async"
-            />
-          </button>
-          <Show when={animatable() && mode() !== "always"}>
-            <button
-              class={["gif-badge", { playing: playing() }]}
-              title={mode() === "click" ? "Play or pause" : "Plays while hovered"}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (mode() === "click") setActive(!active());
-              }}
-            >
-              {mode() === "click" && playing() ? "❚❚" : "GIF"}
-            </button>
-          </Show>
-        </span>
+        <Picture
+          media={m()}
+          sticker={props.kind === "sticker"}
+          onOpen={props.kind === "image" ? props.onOpenImage : undefined}
+        />
       </Match>
       <Match when={props.kind === "video"}>
         {/* preload="none": media:// serves whole files, so "metadata" would
