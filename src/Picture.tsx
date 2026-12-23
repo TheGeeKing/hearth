@@ -29,6 +29,7 @@ export function Picture(props: {
   media: Media;
   sticker?: boolean;
   onOpen?: (m: Media) => void;
+  onError?: () => void;
 }) {
   const m = () => props.media;
   const animatable = () => isAnimatable(m().mime);
@@ -61,6 +62,7 @@ export function Picture(props: {
           style={fitSize(m())}
           loading="lazy"
           decoding="async"
+          onError={() => props.onError?.()}
         />
       </button>
       <Show when={animatable() && mode() !== "always"}>

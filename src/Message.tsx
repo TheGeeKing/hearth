@@ -30,7 +30,7 @@ import { highlightHtml, splitFences } from "./lib/code";
 import { frequentEmoji } from "./lib/emoji";
 import { UserAvatar } from "./Avatar";
 import { useAction } from "./ui";
-import { LinkPreviewCard } from "./LinkPreview";
+import { LinkPreviewCard, LinkText } from "./LinkPreview";
 import { Picture } from "./Picture";
 import { menuPoint, openContextMenu, openContextMenuAt, type MenuAction, type MenuItem } from "./ContextMenu";
 import { openUserMenu } from "./UserActions";
@@ -1068,6 +1068,43 @@ export default function Message(props: {
     });
   }
 
+  /** The link the message is made of, when it is nothing else and previews are on. */
+  const soleLink = () => {
+    if (!props.linkPreviews || kind() !== "text" || ev().content.html) return null;
+    const parts = splitLinks(ev().content.body.trim());
+    if (parts.length !== 1 || typeof parts[0] === "string") return null;
+    return firstLinks(parts[0].url)[0] ?? null;
+  };
+
+  const bubble = () => (
+    <div class="text-bubble">
+      <Show
+        when={kind() === "emote"}
+        fallback={
+          <MessageText
+            body={ev().content.body}
+            html={ev().content.html}
+            mentions={ev().mentions}
+            onOpenProfile={props.actions.onOpenProfile}
+          />
+        }
+      >
+        <em>
+          * {displayName(ev())}{" "}
+          <MessageText
+            body={ev().content.body}
+            html={ev().content.html}
+            mentions={ev().mentions}
+            onOpenProfile={props.actions.onOpenProfile}
+          />
+        </em>
+      </Show>
+      <Show when={ev().edited}>
+        <span class="muted small"> (edited)</span>
+      </Show>
+    </div>
+  );
+
   /** Phones: drag a message sideways to reply to it. */
   let stopReplySwipe: (() => void) | undefined;
   onCleanup(() => stopReplySwipe?.());
@@ -1203,32 +1240,17 @@ export default function Message(props: {
                 {(place) => <LocationCard place={place()} title={ev().content.body} />}
               </Show>
               <Show when={ev().content.body && kind() !== "poll" && kind() !== "live_location" && !(kind() === "location" && ev().content.location)}>
-                <div class="text-bubble">
-                  <Show
-                    when={kind() === "emote"}
-                    fallback={
-                      <MessageText
-                        body={ev().content.body}
-                        html={ev().content.html}
-                        mentions={ev().mentions}
-                        onOpenProfile={props.actions.onOpenProfile}
-                      />
-                    }
-                  >
-                    <em>
-                      * {displayName(ev())}{" "}
-                      <MessageText
-                        body={ev().content.body}
-                        html={ev().content.html}
-                        mentions={ev().mentions}
-                        onOpenProfile={props.actions.onOpenProfile}
-                      />
-                    </em>
-                  </Show>
-                  <Show when={ev().edited}>
-                    <span class="muted small"> (edited)</span>
-                  </Show>
-                </div>
+                <Show when={soleLink()} fallback={bubble()}>
+                  {(url) => (
+                    <LinkText
+                      url={url()}
+                      eventKey={ev().id}
+                      instead={ev().edited ? <span class="muted small">(edited)</span> : undefined}
+                    >
+                      {bubble()}
+                    </LinkText>
+                  )}
+                </Show>
               </Show>
               <Show when={props.linkPreviews && kind() === "text" && ev().content.body}>
                 <For each={firstLinks(ev().content.body)}>

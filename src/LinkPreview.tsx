@@ -1,4 +1,5 @@
 import { createMemo, createSignal, Loading, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { openLink } from "./lib/share";
 import { linkPreview, mediaUrl, type LinkPreview, type Media } from "./lib/api";
 import { CloseIcon } from "./icons";
@@ -39,7 +40,10 @@ function fetchPreview(url: string) {
 }
 
 /** Forget fetched previews: they came through the previous account's homeserver. */
-export const clearPreviewCache = () => cache.clear();
+export const clearPreviewCache = () => {
+  cache.clear();
+  setBroken(new Set<string>());
+};
 
 /**
  * The preview image as a picture that plays, when it is a GIF. Not for WebP:
@@ -63,9 +67,32 @@ function gifOf(url: string, p: LinkPreview): Media | null {
   };
 }
 
+/** GIFs whose picture did not load, by address: their link must stay readable. */
+const [broken, setBroken] = createSignal<ReadonlySet<string>>(new Set());
+
 /** The preview is only a GIF: no title or text of a page around it. */
 const isBareGif = (url: string, p: LinkPreview) =>
   !p.site && !p.title && !p.description && !!gifOf(url, p);
+
+/**
+ * The text of a message that is nothing but the link `url`: `children`, or
+ * `instead` while the link shows as a GIF below. Hiding the GIF brings it back.
+ */
+export function LinkText(props: { url: string; eventKey: string; instead?: JSX.Element; children: JSX.Element }) {
+  const shown = () => !dismissed().has(`${props.eventKey}\n${props.url}`) && !broken().has(props.url);
+  const preview = createMemo(() => (shown() ? fetchPreview(props.url) : undefined));
+  const asGif = () => {
+    const p = preview();
+    return !!p && isBareGif(props.url, p);
+  };
+  return (
+    <Loading fallback={props.children}>
+      <Show when={asGif()} fallback={props.children}>
+        {props.instead}
+      </Show>
+    </Loading>
+  );
+}
 
 /** A card for `url` with a cross to hide it. `eventKey` scopes the dismissal to one message. */
 export function LinkPreviewCard(props: {
@@ -121,7 +148,13 @@ export function LinkPreviewCard(props: {
                   />
                 }
               >
-                {(gif) => <Picture media={gif()} onOpen={props.onOpenImage} />}
+                {(gif) => (
+                  <Picture
+                    media={gif()}
+                    onOpen={props.onOpenImage}
+                    onError={() => setBroken((all) => new Set(all).add(props.url))}
+                  />
+                )}
               </Show>
             )}
           </Show>
