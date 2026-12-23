@@ -334,6 +334,7 @@ pub fn run() {
             push::enable_push,
             push::disable_push,
             gifs::search_gifs,
+            gifs::gif_categories,
             gifs::send_gif,
             stickers::sticker_packs,
             stickers::send_sticker,

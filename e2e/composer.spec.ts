@@ -97,7 +97,9 @@ test.describe("writing messages", () => {
     await expect(app.getByTitle("Garden friends")).toBeVisible();
     await fake.fail(app, "search_gifs", "rate limited");
     await app.getByRole("tab", { name: "GIFs" }).click();
+    await app.getByRole("button", { name: "Trending" }).click();
     await expect(app.getByText(/rate limited/)).toBeVisible();
+    await expect(app.getByRole("button", { name: "Try again" })).toBeVisible();
   });
 
   test("with no GIF key the GIF tab points to the settings", async ({ app }) => {

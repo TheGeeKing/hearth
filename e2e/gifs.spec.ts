@@ -33,6 +33,8 @@ async function openGifs(app: Page) {
   await app.getByRole("tab", { name: "GIFs" }).click();
 }
 const panel = (app: Page) => app.locator(".expression-panel");
+const card = (app: Page, name: string) => panel(app).locator(".gif-card", { hasText: name });
+const back = (app: Page) => panel(app).getByRole("button", { name: "All categories" });
 
 test("a message that is only a GIF link shows the GIF, not the link", async ({ app }) => {
   await withMessages(app, [message("$g", ...MAYA, URL_)]);
@@ -69,6 +71,58 @@ test("the picker opens above its button", async ({ app }) => {
   expect(box.x + box.width).toBeGreaterThanOrEqual(button.x + button.width);
   expect(box.x + box.width - (button.x + button.width)).toBeLessThan(24);
   expect(box.y + box.height).toBeLessThanOrEqual(button.y);
+});
+
+/** Answers `search_gifs` with pages of 24, three of them. */
+const paged = (app: Page) =>
+  app.evaluate((pixel) => {
+    const internals = (window as any).__TAURI_INTERNALS__;
+    const usual = internals.invoke;
+    (window as any).__asked = [];
+    internals.invoke = async (cmd: string, args: any, options: unknown) => {
+      if (cmd !== "search_gifs") return usual(cmd, args, options);
+      (window as any).__asked.push([args.query, args.cursor]);
+      const from = args.cursor ?? 0;
+      const gifs = Array.from({ length: 24 }, (_, i) => {
+        const size = { url: `${pixel}#${args.query}${from + i}`, width: 200, height: 100 + ((from + i) % 5) * 40, size: 1 };
+        return { id: `${args.query}${from + i}`, title: `${args.query} ${from + i}`, preview: size, full: size };
+      });
+      return { provider: "giphy", gifs, next: from < 48 ? from + 24 : null };
+    };
+  }, PIXEL);
+const asked = (app: Page) => app.evaluate(() => (window as any).__asked);
+
+test("a category opens like a search", async ({ app }) => {
+  await withMessages(app, []);
+  await fake.answer(app, "gif_categories", [
+    { name: "high five", query: "high five gif", preview_url: PIXEL },
+    { name: "aww", query: "aww", preview_url: null },
+  ]);
+  await paged(app);
+  await openGifs(app);
+  await expect(panel(app).locator(".gif-card")).toHaveText(["Trending", "high five", "aww"]);
+  // Looking at the cards costs no search.
+  expect(await asked(app)).toEqual([]);
+  await card(app, "high five").click();
+  await expect(panel(app).getByRole("heading", { name: "high five" })).toBeVisible();
+  await expect(panel(app).locator(".gif-cell")).toHaveCount(24);
+  expect(await asked(app)).toEqual([["high five gif", null]]);
+
+  await back(app).click();
+  await expect(card(app, "aww")).toBeVisible();
+  await panel(app).getByPlaceholder("Search GIPHY").fill("cat");
+  await expect(panel(app).locator(".gif-cell").first()).toHaveAttribute("title", "cat 0");
+  await panel(app).getByPlaceholder("Search GIPHY").fill("");
+  await expect(card(app, "aww")).toBeVisible();
+});
+
+test("without categories the other cards still work", async ({ app }) => {
+  await withMessages(app, []);
+  await fake.fail(app, "gif_categories", "offline");
+  await openGifs(app);
+  await expect(panel(app).getByText("Couldn't load the categories: offline")).toBeVisible();
+  await card(app, "Trending").click();
+  await expect(panel(app).locator(".gif-cell")).toHaveCount(1);
 });
 
 test("the picker uses the provider chosen in the settings, or the only one with a key", async ({ app }) => {

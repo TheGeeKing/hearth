@@ -86,6 +86,15 @@ pub struct GifPage {
     next: Option<u32>,
 }
 
+/// A theme to browse GIFs by.
+#[derive(Serialize, Debug)]
+pub struct GifCategory {
+    name: String,
+    /// What to search for to get its GIFs.
+    query: String,
+    preview_url: Option<String>,
+}
+
 /// Numbers that GIPHY sends as strings ("320") and KLIPY as numbers.
 fn num(v: &Value) -> Option<u64> {
     v.as_u64().or_else(|| v.as_str()?.parse().ok())
@@ -185,6 +194,26 @@ async fn giphy_search(
     Ok((gifs, more.then_some(next)))
 }
 
+fn parse_giphy_categories(body: &Value) -> Vec<GifCategory> {
+    let items = body["data"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    items
+        .iter()
+        .filter_map(|item| {
+            let name = item["name"].as_str().filter(|n| !n.is_empty())?;
+            let image = &item["gif"]["images"]["fixed_width"];
+            let preview = rendition(image, "webp").or_else(|| rendition(image, "url"));
+            Some(GifCategory {
+                name: name.to_owned(),
+                query: name.to_owned(),
+                preview_url: preview.map(|r| r.url),
+            })
+        })
+        .collect()
+}
+
 // ---------------------------------------------------------------------------
 // KLIPY: https://docs.klipy.com/gifs-api
 // ---------------------------------------------------------------------------
@@ -259,6 +288,28 @@ async fn klipy_search(
     }
     let more = body["data"]["has_next"].as_bool().unwrap_or(false);
     Ok((parse_klipy(&body), more.then_some(page.max(1) + 1)))
+}
+
+fn parse_klipy_categories(body: &Value) -> Vec<GifCategory> {
+    let items = body["data"]["categories"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let field = |item: &Value, key: &str| {
+        let s = item[key].as_str().filter(|s| !s.is_empty())?;
+        Some(s.to_owned())
+    };
+    items
+        .iter()
+        .filter_map(|item| {
+            let name = field(item, "category")?;
+            Some(GifCategory {
+                query: field(item, "query").unwrap_or_else(|| name.clone()),
+                name,
+                preview_url: field(item, "preview_url"),
+            })
+        })
+        .collect()
 }
 
 /// The key goes in the URL path: keep it from changing the path.
@@ -358,6 +409,30 @@ pub async fn search_gifs(
         gifs,
         next,
     })
+}
+
+/// The themes a provider sorts its GIFs into.
+#[tauri::command]
+pub async fn gif_categories(provider: GifProvider) -> CmdResult<Vec<GifCategory>> {
+    let key = settings::api_key(provider).ok_or("No API key for this GIF service")?;
+    match provider {
+        GifProvider::Giphy => {
+            let url = "https://api.giphy.com/v1/gifs/categories";
+            let body = get_json(url, &[("api_key", key)]).await?;
+            Ok(parse_giphy_categories(&body))
+        }
+        GifProvider::Klipy => {
+            let url = format!(
+                "https://api.klipy.com/api/v1/{}/gifs/categories",
+                url_segment(&key)
+            );
+            let body = get_json(&url, &[]).await?;
+            if body["result"].as_bool() == Some(false) {
+                return Err("KLIPY refused the request (check the API key)".into());
+            }
+            Ok(parse_klipy_categories(&body))
+        }
+    }
 }
 
 /// Only fetch from the providers' own media hosts.
@@ -547,6 +622,42 @@ mod tests {
         assert_eq!(gifs[0].id, "hello-hi-662");
         assert_eq!(gifs[0].preview.url, "https://static.klipy.com/sm.webp");
         assert_eq!(gifs[0].full.url, "https://static.klipy.com/hd.gif");
+    }
+
+    #[test]
+    fn parses_giphy_categories() {
+        let body = serde_json::json!({ "data": [
+            { "name": "actions", "name_encoded": "actions", "subcategories": [], "gif": { "images": {
+                "fixed_width": { "url": "https://media.giphy.com/a/200w.gif", "webp": "https://media.giphy.com/a/200w.webp" }
+            } } },
+            { "name": "tv & movies", "name_encoded": "tv-movies" },
+            { "name": "" }
+        ] });
+        let categories = parse_giphy_categories(&body);
+        assert_eq!(categories.len(), 2);
+        assert_eq!(
+            categories[0].preview_url.as_deref(),
+            Some("https://media.giphy.com/a/200w.webp")
+        );
+        // Searched by its name as people read it, and shown even without a picture.
+        assert_eq!(categories[1].query, "tv & movies");
+        assert_eq!(categories[1].preview_url, None);
+    }
+
+    #[test]
+    fn parses_klipy_categories() {
+        let body = serde_json::json!({ "result": true, "data": { "locale": "en_US", "categories": [
+            { "category": "high five", "query": "high five gif", "preview_url": "https://static.klipy.com/ii/a.gif" },
+            { "category": "aww" }
+        ] } });
+        let categories = parse_klipy_categories(&body);
+        assert_eq!(categories[0].name, "high five");
+        assert_eq!(categories[0].query, "high five gif");
+        assert_eq!(
+            categories[0].preview_url.as_deref(),
+            Some("https://static.klipy.com/ii/a.gif")
+        );
+        assert_eq!(categories[1].query, "aww");
     }
 
     #[test]

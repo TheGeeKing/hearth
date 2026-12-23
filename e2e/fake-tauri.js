@@ -236,7 +236,7 @@
       return (state.pins[roomId] = pinned ? [...kept, eventId] : kept);
     },
     sticker_packs: () => [{ id: "garden", name: "Garden friends", avatar: null, stickers }],
-    search_gifs: () => ({ provider: "giphy", gifs: [], next: null }),
+    search_gifs: () => ({ provider: "giphy", gifs: [], next: null }), gif_categories: () => [],
     search_messages: () => [],
     search_status: () => ({ enabled: false, indexed: 0 }),
     link_preview: () => null,

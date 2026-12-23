@@ -1,20 +1,16 @@
-// Emoji, GIF and sticker pickers, and the composer panel that holds them.
-import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
+// Emoji and sticker pickers, and the composer panel that holds them and the GIF one.
+import { createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import { closeOnBackWhenNarrow } from "./lib/backClose";
 import { isNarrow } from "./lib/platform";
 import type { JSX } from "@solidjs/web";
 import { Async, openLayers } from "./ui";
+import { GifPicker } from "./GifPicker";
 import {
-  getSettings,
   canThumbnail,
   mediaUrl,
   STICKER_CELL_SIZE,
-  searchGifs,
-  sendGif,
   sendSticker,
   stickerPacks,
-  type Gif,
-  type GifProvider,
 } from "./lib/api";
 import {
   frequentEmoji,
@@ -266,158 +262,6 @@ export function FloatingEmojiPicker(props: {
   return (
     <div class="floating-picker" ref={el} style={style()}>
       <EmojiPicker autofocus onPick={props.onPick} />
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// GIFs
-// ---------------------------------------------------------------------------
-
-const PROVIDER_NAMES: Record<GifProvider, string> = { giphy: "GIPHY", klipy: "KLIPY" };
-/** Wait before searching while typing: free API keys have tight rate limits. */
-const SEARCH_DELAY_MS = 500;
-
-export function GifPicker(props: {
-  roomId: string;
-  threadId?: string;
-  replyTo: string | null;
-  onSent: () => void;
-  onOpenSettings: () => void;
-}) {
-  const settings = createMemo(getSettings);
-  const [query, setQuery] = createSignal("");
-  const [gifs, setGifs] = createSignal<Gif[]>([]);
-  const [next, setNext] = createSignal<number | null>(null);
-  const [loading, setLoading] = createSignal(false);
-  const [sending, setSending] = createSignal<string | null>(null);
-  const [error, setError] = createSignal("");
-  let requestId = 0;
-
-  /** The one chosen in the settings, or the other when only that one has a key. */
-  const provider = createMemo((): GifProvider | null => {
-    const s = settings();
-    const keys = { giphy: s.has_giphy_key, klipy: s.has_klipy_key };
-    if (keys[s.gif_provider]) return s.gif_provider;
-    return keys.giphy ? "giphy" : keys.klipy ? "klipy" : null;
-  });
-
-  /** Search `q` on `p`; with a cursor, the page after it is added to the list. */
-  async function load(p: GifProvider, q: string, cursor: number | null) {
-    const append = cursor !== null;
-    const id = ++requestId;
-    setLoading(true);
-    setError("");
-    try {
-      const page = await searchGifs(p, q, cursor);
-      if (id !== requestId) return;
-      setGifs(append ? [...gifs(), ...page.gifs] : page.gifs);
-      setNext(page.next);
-    } catch (e) {
-      if (id === requestId) setError(String(e));
-    } finally {
-      if (id === requestId) setLoading(false);
-    }
-  }
-
-  // First look and a new provider load right away; a new query waits for typing to pause.
-  createEffect(
-    () => [provider(), query()] as const,
-    ([p, q], previous) => {
-      if (!p) return;
-      if (!previous || previous[0] !== p) {
-        void load(p, q, null);
-        return;
-      }
-      const timer = setTimeout(() => load(p, q, null), SEARCH_DELAY_MS);
-      return () => clearTimeout(timer);
-    },
-  );
-
-  async function send(gif: Gif) {
-    const p = provider();
-    if (!p || sending()) return;
-    setSending(gif.id);
-    setError("");
-    try {
-      await sendGif(props.roomId, p, gif, props.replyTo, props.threadId ?? null);
-      props.onSent();
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setSending(null);
-    }
-  }
-
-  return (
-    <div class="gif-picker">
-      <Async loading={<p class="muted center small">Loading…</p>} failed="Couldn't load the GIF settings">
-      <Show
-        when={provider()}
-        fallback={
-          <div class="picker-empty">
-            <p>GIF search needs a free API key from GIPHY or KLIPY.</p>
-            <button type="button" onClick={props.onOpenSettings}>
-              Open GIF settings
-            </button>
-          </div>
-        }
-      >
-        <div class="picker-search">
-          <input
-            type="search"
-            placeholder={`Search ${PROVIDER_NAMES[provider()!]}`}
-            value={query()}
-            onInput={(e) => setQuery(e.currentTarget.value)}
-          />
-        </div>
-        <Show when={error()}>
-          <p class="error small pad-x">{error()}</p>
-        </Show>
-        <div class="gif-scroll">
-          <div class="gif-grid">
-            <For each={gifs()}>
-              {(gif) => (
-                <button
-                  type="button"
-                  class={["gif-cell", { sending: sending() === gif.id }]}
-                  title={gif.title}
-                  disabled={!!sending()}
-                  onClick={() => send(gif)}
-                  style={{
-                    "aspect-ratio":
-                      gif.preview.width && gif.preview.height
-                        ? `${gif.preview.width} / ${gif.preview.height}`
-                        : "1",
-                  }}
-                >
-                  <img src={gif.preview.url} alt={gif.title} loading="lazy" referrerpolicy="no-referrer" />
-                </button>
-              )}
-            </For>
-          </div>
-          <Show when={loading()}>
-            <p class="muted center small">Loading…</p>
-          </Show>
-          <Show when={!loading() && gifs().length === 0 && !error()}>
-            <p class="muted center small">No GIFs found.</p>
-          </Show>
-          <Show when={!loading() && next() !== null && gifs().length > 0}>
-            <div class="center pad-y">
-              <button type="button" onClick={() => load(provider()!, query(), next())}>
-                Load more
-              </button>
-            </div>
-          </Show>
-        </div>
-        <div class="picker-footer small muted">
-          <span>
-            {sending() ? "Sending…" : query().trim() ? "Click a GIF to send it" : "Trending"}
-          </span>
-          <strong class="attribution">Powered by {PROVIDER_NAMES[provider()!]}</strong>
-        </div>
-      </Show>
-      </Async>
     </div>
   );
 }

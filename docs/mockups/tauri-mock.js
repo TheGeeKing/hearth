@@ -107,6 +107,7 @@
     list_room_people: () => Object.entries(people).map(([user_id, [display_name, avatar]]) => ({ user_id, display_name, avatar, power_level: 0, membership: "joined" })),
     sticker_packs: () => [{ id: "garden", name: "Garden friends", avatar: "st-sun", stickers }],
     search_gifs: () => ({ provider: "giphy", gifs: [1, 2, 3, 4, 5, 6].map((i) => gif(i, "celebrate")), next: null }),
+    gif_categories: () => ["reactions", "celebrate", "animals", "hugs", "yes", "good night"].map((name, i) => ({ name, query: name, preview_url: `/docs/mockups/media/gif-${i + 1}.svg` })),
     link_preview: () => null,
   };
 
