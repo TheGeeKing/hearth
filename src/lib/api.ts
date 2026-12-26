@@ -1,5 +1,21 @@
 // Typed wrappers around the Rust commands in src-tauri/src/auth.rs.
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke as call } from "@tauri-apps/api/core";
+
+export const SESSION_ENDED = "Your session has ended. Please sign in again.";
+
+/** Whether a command failed because the server no longer accepts this sign-in. */
+const sessionEnded = (error: string) =>
+  error.includes("M_UNKNOWN_TOKEN") ||
+  (error.includes("failed to refresh token") && error.includes("invalid_grant"));
+
+/** Calls a command. An ended session is reported in plain words, whatever the command. */
+async function invoke<T>(...args: Parameters<typeof call>): Promise<T> {
+  try {
+    return await call<T>(...args);
+  } catch (e) {
+    throw sessionEnded(String(e)) ? SESSION_ENDED : e;
+  }
+}
 
 export type HomeserverInfo = {
   homeserver: string;
