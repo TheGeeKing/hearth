@@ -108,8 +108,10 @@ jobs:
           updaterJsonPreferNsis: true
           args: ${{ matrix.args }}
 
-  # Android is not a tauri-action bundle (no updater feed: APKs are installed
-  # by hand), so it builds on its own and uploads straight to the draft release.
+  # Android is not a tauri-action bundle, so it builds on its own and uploads
+  # straight to the draft release. The app updates itself from here: it takes the
+  # version from latest.json and builds the APK's address from it, so the tag and
+  # file names below must match src-tauri/src/updates.rs.
   android:
     needs: release-please
     if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.release-please.outputs.release_created == 'true') }}
