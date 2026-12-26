@@ -221,6 +221,7 @@ async fn finish_sign_in(app: &AppHandle, state: &AppState, fresh: Fresh) -> CmdR
     match register(&fresh) {
         Ok(()) => {
             let Fresh { client, id, .. } = fresh;
+            persist_tokens(&client, &id)?;
             track(app, state, &id, client).await;
             activate(app, state, &id).await
         }
@@ -272,24 +273,52 @@ async fn deactivate(app: &AppHandle, state: &AppState) -> Option<String> {
     state.active_id.lock().await.take()
 }
 
-/// Register a signed-in client: desktop notifications, and a watcher for token
-/// refreshes and revocation.
+/// Save the tokens each time the SDK renews them.
+///
+/// The SDK calls this during the refresh itself. The server may accept a refresh
+/// token only once, so a renewed one that is not saved ends the session at the
+/// next launch.
+fn save_renewed_tokens(
+    client: &Client,
+    save: impl Fn(&Client) -> anyhow::Result<()> + Send + Sync + 'static,
+) -> matrix_sdk::Result<()> {
+    client.set_session_callbacks(
+        // Only used when several processes share a session, which Hearth never does.
+        Box::new(|client| {
+            client
+                .session_tokens()
+                .ok_or_else(|| "the client has no session".into())
+        }),
+        Box::new(move |client| {
+            save(&client)
+                .or_else(|e| {
+                    tracing::warn!("could not save renewed tokens, trying again: {e:#}");
+                    save(&client)
+                })
+                .map_err(Into::into)
+        }),
+    )
+}
+
+/// Keep the saved session of this account up to date with its client.
+fn persist_tokens(client: &Client, id: &str) -> CmdResult<()> {
+    let id = id.to_owned();
+    save_renewed_tokens(client, move |client| session::update_tokens(&id, client)).map_err(err)
+}
+
+/// Register a signed-in client: desktop notifications, and a watcher for
+/// revocation.
 async fn track(app: &AppHandle, state: &AppState, id: &str, client: Client) {
     crate::notifications::register(&client, app.clone(), id.to_owned()).await;
     crate::knocking::register(&client, app.clone(), id.to_owned());
 
     let mut changes = client.subscribe_to_session_changes();
-    let watched = client.clone();
     let app_handle = app.clone();
     let watched_id = id.to_owned();
     let watcher = tauri::async_runtime::spawn(async move {
         while let Ok(change) = changes.recv().await {
             match change {
-                SessionChange::TokensRefreshed => {
-                    if let Err(e) = session::update_tokens(&watched_id, &watched) {
-                        tracing::warn!("could not save refreshed tokens: {e:#}");
-                    }
-                }
+                SessionChange::TokensRefreshed => {}
                 SessionChange::UnknownToken(_) => {
                     let state = app_handle.state::<AppState>();
                     if state.is_active(&watched_id).await {
@@ -384,6 +413,8 @@ pub(crate) async fn load_client(app: &AppHandle, id: &str) -> CmdResult<Client> 
     )
     .await
     .map_err(err)?;
+    // Before the session is restored: that already sends requests.
+    persist_tokens(&client, id)?;
     client
         .restore_session(stored.auth.into_auth_session())
         .await
@@ -648,4 +679,59 @@ pub async fn logout(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()>
     forget(&app, &id);
     crate::background::update_keep_alive(&app);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{
+        Mutex as StdMutex,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+    use serde_json::json;
+    use wiremock::{
+        Mock, ResponseTemplate,
+        matchers::{method, path},
+    };
+
+    use super::*;
+
+    /// Nobody listens to session changes here: the renewed tokens are saved by
+    /// the refresh itself, and a write that fails once is tried again.
+    #[tokio::test]
+    async fn renewed_tokens_are_saved_by_the_refresh() {
+        let server = MatrixMockServer::new().await;
+        Mock::given(method("POST"))
+            .and(path("/_matrix/client/v3/refresh"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "access_token": "new-access",
+                "refresh_token": "new-refresh",
+            })))
+            .expect(1)
+            .mount(server.server())
+            .await;
+        let signed_in = server.client_builder().build().await;
+        let mut session = signed_in.matrix_auth().session().unwrap();
+        session.tokens.refresh_token = Some("old-refresh".to_owned());
+        let client = server.client_builder().unlogged().build().await;
+
+        let tries = AtomicUsize::new(0);
+        let saved = Arc::new(StdMutex::new(None));
+        let store = saved.clone();
+        save_renewed_tokens(&client, move |client| {
+            if tries.fetch_add(1, Ordering::SeqCst) == 0 {
+                anyhow::bail!("the credential store is busy");
+            }
+            *store.lock().unwrap() = client.session_tokens();
+            Ok(())
+        })
+        .unwrap();
+        client.restore_session(session).await.unwrap();
+        client.refresh_access_token().await.unwrap();
+
+        let saved = saved.lock().unwrap().clone().expect("tokens were saved");
+        assert_eq!(saved.access_token, "new-access");
+        assert_eq!(saved.refresh_token.as_deref(), Some("new-refresh"));
+    }
 }

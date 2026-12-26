@@ -18,7 +18,7 @@ use crate::{auth::AppState, notifications, session, settings};
 /// A signed-in account that has been opened in this run.
 pub struct Loaded {
     pub client: Client,
-    /// Watches the client for token refreshes and revocation.
+    /// Watches the client for revocation.
     pub watcher: JoinHandle<()>,
     /// Set while the account syncs in the background.
     sync: Option<BackgroundSync>,
