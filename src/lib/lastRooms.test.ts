@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { loadLastRooms, saveLastRooms } from "./lastRooms";
+import { clearLastRooms, loadLastRooms, saveLastRooms } from "./lastRooms";
 
 describe("the last room of each space", () => {
   it("comes back after a save", () => {
@@ -13,6 +13,14 @@ describe("the last room of each space", () => {
     expect(loadLastRooms("@a:hs.org").get("!s:hs.org")).toBe("!one:hs.org");
     expect(loadLastRooms("@b:hs.org").get("!s:hs.org")).toBe("!two:hs.org");
     expect(loadLastRooms("@c:hs.org").size).toBe(0);
+  });
+
+  it("is deleted for the account that is signed out only", () => {
+    saveLastRooms("@a:hs.org", new Map([["!s:hs.org", "!one:hs.org"]]));
+    saveLastRooms("@b:hs.org", new Map([["!s:hs.org", "!two:hs.org"]]));
+    clearLastRooms("@a:hs.org");
+    expect(localStorage.getItem("last-rooms:@a:hs.org")).toBeNull();
+    expect(loadLastRooms("@b:hs.org").size).toBe(1);
   });
 
   it("starts empty when what was stored is corrupt", () => {

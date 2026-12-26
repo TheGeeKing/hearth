@@ -11,6 +11,15 @@ export function loadLastRooms(userId: string): Map<string, string> {
   }
 }
 
+/** Delete what is kept for an account that is signed out. */
+export function clearLastRooms(userId: string) {
+  try {
+    localStorage.removeItem(key(userId));
+  } catch {
+    // Storage unavailable: there is nothing to delete.
+  }
+}
+
 export function saveLastRooms(userId: string, rooms: Map<string, string>) {
   try {
     localStorage.setItem(key(userId), JSON.stringify(Object.fromEntries(rooms)));

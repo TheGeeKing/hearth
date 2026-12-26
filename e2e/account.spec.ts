@@ -105,16 +105,46 @@ test.describe("accounts", () => {
     await expect(app.getByPlaceholder("Homeserver, e.g. matrix.org")).toBeVisible();
   });
 
-  test("an ended session opens a pop-up, which signs out", async ({ app }) => {
+  const ended = async (app: import("@playwright/test").Page) => {
     await openApp(app);
-    await fake.answer(app, "logout", undefined);
-    await fake.answer(app, "restore_session", null);
+    await fake.answer(app, "check_homeserver", { homeserver: "https://matrix.org", login_flows: ["password"], supports_oauth: false });
     await fake.emit(app, "session-expired", "a1");
     const popup = app.getByRole("dialog", { name: "Your session has ended" });
     await expect(popup).toBeVisible();
-    expect(await fake.calls(app, "logout")).toHaveLength(0);
+    return popup;
+  };
+
+  test("an ended session opens a pop-up, and signing in again returns to the chat", async ({ app }) => {
+    const popup = await ended(app);
+    await fake.fail(app, "sign_in_again_password", "Wrong password.");
+    await popup.getByLabel("Password").fill("wrong");
     await popup.getByRole("button", { name: "Sign in again" }).click();
+    await expect(popup.getByText("4 attempts left.")).toBeVisible();
+    await fake.answer(app, "sign_in_again_password", me);
+    await popup.getByLabel("Password").fill("right");
+    await popup.getByRole("button", { name: "Sign in again" }).click();
+    await expect(popup).toBeHidden();
+    await expect(app.getByRole("button", { name: "Garden Club" })).toBeVisible();
+    expect(await fake.calls(app, "logout")).toHaveLength(0);
+  });
+
+  test("the pop-up of an ended session deletes the data once confirmed", async ({ app }) => {
+    const popup = await ended(app);
+    await fake.answer(app, "logout", undefined);
+    await fake.answer(app, "restore_session", null);
+    await popup.getByRole("button", { name: "Delete data" }).click();
+    expect(await fake.calls(app, "logout")).toHaveLength(0);
+    await app.getByRole("button", { name: "Delete and sign out" }).click();
     await expect(app.getByPlaceholder("Homeserver, e.g. matrix.org")).toBeVisible();
+    expect(await fake.calls(app, "logout")).toHaveLength(1);
+  });
+
+  test("the pop-up put off leaves a reminder that opens it again", async ({ app }) => {
+    const popup = await ended(app);
+    await popup.getByRole("button", { name: "Not now" }).click();
+    await expect(popup).toBeHidden();
+    await app.getByRole("button", { name: /Your session has ended/ }).click();
+    await expect(popup).toBeVisible();
   });
 });
 

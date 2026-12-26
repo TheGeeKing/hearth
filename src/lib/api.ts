@@ -39,6 +39,13 @@ export const loginPassword = (server: string, username: string, password: string
 
 export const loginOAuth = (server: string) => invoke<UserInfo>("login_oauth", { server });
 
+/** Signs the active account in again after its session ended, keeping its data. */
+export const signInAgainPassword = (password: string) =>
+  invoke<UserInfo>("sign_in_again_password", { password });
+
+/** The same, in the browser. */
+export const signInAgainOAuth = () => invoke<UserInfo>("sign_in_again_oauth");
+
 export const restoreSession = () => invoke<UserInfo | null>("restore_session");
 
 export const logout = () => invoke<void>("logout");

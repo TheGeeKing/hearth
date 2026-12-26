@@ -1,4 +1,4 @@
-import { createSignal, Match, Show, Switch, untrack } from "solid-js";
+import { createSignal, flush, Match, Show, Switch, untrack } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
 import Chat from "./Chat";
 import Login from "./Login";
@@ -11,6 +11,7 @@ import { listenKnocks } from "./lib/knocks";
 import { startOpenRequests } from "./lib/openRequest";
 import { clearAccountUnread, listenAccountUnread } from "./lib/accounts";
 import { clearDrafts, setDraftOwner } from "./lib/drafts";
+import { clearLastRooms } from "./lib/lastRooms";
 import { clearFavouriteGifs, setFavouriteGifsOwner } from "./lib/favouriteGifs";
 // Bundled colour emoji, so emoji the OS font lacks still render.
 import "@fontsource/noto-color-emoji/emoji.css";
@@ -48,6 +49,7 @@ function App() {
   function forget(userId: string) {
     clearDrafts(userId);
     clearFavouriteGifs(userId);
+    clearLastRooms(userId);
   }
 
   onSettledAsync(async (cleanup) => {
@@ -89,6 +91,15 @@ function App() {
       setScreen({ kind: "signed-out", notice: `Could not restore your session: ${e}` });
     }
   });
+
+  /** The account on screen has a working session again: open its chat afresh. */
+  function signedInAgain(user: UserInfo) {
+    setEnded(null);
+    // Chat is keyed by account, and this is the same one: take it down first.
+    setScreen({ kind: "loading" });
+    flush();
+    setScreen({ kind: "signed-in", user });
+  }
 
   /** Sign out of the current account; another signed-in account takes over. */
   async function signOut() {
@@ -180,8 +191,9 @@ function App() {
           }
         >
           <SessionEnded
-            userId={user().user_id}
-            onSignOut={signOut}
+            user={user()}
+            onSignedIn={signedInAgain}
+            onDelete={signOut}
             onLater={() => setEnded({ accountId: user().account_id, later: true })}
           />
         </Show>

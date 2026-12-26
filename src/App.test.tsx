@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { backend, callsTo, deferred, fire, listenerCount } from "./test/backend";
-import { $, click, mount, settle, unmountAll } from "./test/mount";
+import { $, click, mount, settle, type, unmountAll } from "./test/mount";
 
 // The screens are other files' business: stand-ins that expose what App hands them.
 vi.mock("./Chat", () => ({
@@ -22,7 +22,11 @@ vi.mock("./UpdateBanner", () => ({ default: () => <div id="update-banner" /> }))
 const user = (id: string) => ({ account_id: `acc-${id}`, user_id: `@${id}:hs.org`, device_id: "D", homeserver: "hs.org" });
 
 beforeEach(() => {
-  backend({ logout: undefined });
+  localStorage.clear();
+  backend({
+    logout: undefined,
+    check_homeserver: { homeserver: "https://hs.org", login_flows: ["password"], supports_oauth: false },
+  });
 });
 
 describe("App", () => {
@@ -79,20 +83,50 @@ describe("App", () => {
   const button = (host: HTMLElement, text: string) =>
     [...host.querySelectorAll("button")].find((b) => b.textContent!.includes(text)) ?? null;
 
-  it("an expired session opens a pop-up and deletes nothing until it is answered", async () => {
+  it("an expired session opens a pop-up; deleting the data needs a confirmation", async () => {
     const restores = [user("amy"), null];
     backend({ restore_session: () => restores.shift() });
+    localStorage.setItem("last-rooms:@amy:hs.org", "{}");
+    localStorage.setItem("hearth.draft.@amy:hs.org/!r:hs.org", "hello");
     const host = mount(() => <App />);
     await settle();
     fire("session-expired", "acc-amy");
     await settle();
     expect($(host, "[role=dialog]")!.textContent).toContain("Your session has ended");
     expect($(host, "#chat")).not.toBeNull();
+    await click(button(host, "Delete data"));
+    await click(button(host, "Back"));
+    await click(button(host, "Delete data"));
     expect(callsTo("logout")).toHaveLength(0);
-    await click(button(host, "Sign in again"));
+    expect(localStorage.length).toBeGreaterThanOrEqual(2);
+    await click(button(host, "Delete and sign out"));
     expect(callsTo("logout")).toHaveLength(1);
     expect($(host, "#login")).not.toBeNull();
     expect($(host, "[role=dialog]")).toBeNull();
+    expect(localStorage.getItem("last-rooms:@amy:hs.org")).toBeNull();
+    expect(localStorage.getItem("hearth.draft.@amy:hs.org/!r:hs.org")).toBeNull();
+  });
+
+  it("signing in again keeps the data and opens a fresh chat", async () => {
+    backend({ restore_session: user("amy"), sign_in_again_password: user("amy") });
+    localStorage.setItem("hearth.draft.@amy:hs.org/!r:hs.org", "hello");
+    const host = mount(() => <App />);
+    await settle();
+    const before = $(host, "#chat");
+    fire("session-expired", "acc-amy");
+    await settle();
+    await type($(host, "input[type=password]"), "secret");
+    await click(button(host, "Sign in again"));
+    expect(callsTo("sign_in_again_password")).toEqual([{ password: "secret" }]);
+    expect($(host, "[role=dialog]")).toBeNull();
+    expect($(host, "#chat")).not.toBeNull();
+    expect($(host, "#chat")).not.toBe(before);
+    expect(callsTo("logout")).toHaveLength(0);
+    expect(localStorage.getItem("hearth.draft.@amy:hs.org/!r:hs.org")).toBe("hello");
+    // A session that ends again is announced again.
+    fire("session-expired", "acc-amy");
+    await settle();
+    expect($(host, "[role=dialog]")).not.toBeNull();
   });
 
   it("the pop-up put off leaves a reminder that opens it again", async () => {
