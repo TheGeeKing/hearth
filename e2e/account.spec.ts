@@ -105,12 +105,16 @@ test.describe("accounts", () => {
     await expect(app.getByPlaceholder("Homeserver, e.g. matrix.org")).toBeVisible();
   });
 
-  test("an ended session is announced and signs out", async ({ app }) => {
+  test("an ended session opens a pop-up, which signs out", async ({ app }) => {
     await openApp(app);
     await fake.answer(app, "logout", undefined);
     await fake.answer(app, "restore_session", null);
-    await fake.emit(app, "session-expired", null);
-    await expect(app.getByText("Your session has ended. Please sign in again.")).toBeVisible();
+    await fake.emit(app, "session-expired", "a1");
+    const popup = app.getByRole("dialog", { name: "Your session has ended" });
+    await expect(popup).toBeVisible();
+    expect(await fake.calls(app, "logout")).toHaveLength(0);
+    await popup.getByRole("button", { name: "Sign in again" }).click();
+    await expect(app.getByPlaceholder("Homeserver, e.g. matrix.org")).toBeVisible();
   });
 });
 

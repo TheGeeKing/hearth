@@ -2,6 +2,7 @@ import { createSignal, Match, Show, Switch, untrack } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
 import Chat from "./Chat";
 import Login from "./Login";
+import SessionEnded from "./SessionEnded";
 import UpdateBanner from "./UpdateBanner";
 import { logout, restoreSession, switchAccount, type UserInfo } from "./lib/api";
 import { checkForUpdate } from "./lib/updater";
@@ -26,6 +27,13 @@ function App() {
   const [adding, setAdding] = createSignal(false);
   // A problem worth showing while the app stays signed in.
   const [notice, setNotice] = createSignal("");
+  // The account whose session the server ended, and whether its pop-up was put off.
+  const [ended, setEnded] = createSignal<{ accountId: string; later: boolean } | null>(null);
+  /** The account on screen, if its session has ended. */
+  const endedHere = () => {
+    const user = signedInUser();
+    return user && ended()?.accountId === user.account_id ? user : undefined;
+  };
   // Narrowed accessors so <Match> can hand typed values to its children.
   const signedOut = () => {
     const s = screen();
@@ -43,28 +51,17 @@ function App() {
   }
 
   onSettledAsync(async (cleanup) => {
-    const unlisten = await listen("session-expired", async () => {
-      // Drop the dead account (so it can be added again), then fall back to another one.
-      const ended = "Your session has ended. Please sign in again.";
-      setAdding(false);
-      const gone = signedInUser()?.user_id;
-      await logout().catch(() => {});
-      if (gone) forget(gone);
-      const next = await restoreSession().catch(() => null);
-      if (next) {
-        setScreen({ kind: "signed-in", user: next });
-        setNotice(ended);
-      } else {
-        setScreen({ kind: "signed-out", notice: ended });
-      }
+    // Nothing is deleted here: that waits for an answer in the pop-up. Every request
+    // that fails reports it again, which must not reopen a pop-up that was put off.
+    const unlisten = await listen<string>("session-expired", (e) => {
+      setEnded((now) => (now?.accountId === e.payload ? now : { accountId: e.payload, later: false }));
     });
     cleanup(unlisten);
 
     const unlistenUnread = await listenAccountUnread();
     cleanup(unlistenUnread);
     const unlistenExpired = await listen<string | null>("account-expired", (e) => {
-      if (e.payload) forget(e.payload);
-      setNotice(`${e.payload ?? "An account"} was signed out: its session has ended.`);
+      setNotice(`The session of ${e.payload ?? "another account"} has ended. Switch to it to sign in again.`);
     });
     cleanup(unlistenExpired);
 
@@ -168,6 +165,27 @@ function App() {
           }}
         />
       </div>
+    </Show>
+    <Show when={endedHere()}>
+      {(user) => (
+        <Show
+          when={!ended()?.later}
+          fallback={
+            <button
+              class="notice app-notice"
+              onClick={() => setEnded({ accountId: user().account_id, later: false })}
+            >
+              Your session has ended: no new messages. Sign in again
+            </button>
+          }
+        >
+          <SessionEnded
+            userId={user().user_id}
+            onSignOut={signOut}
+            onLater={() => setEnded({ accountId: user().account_id, later: true })}
+          />
+        </Show>
+      )}
     </Show>
     <Show when={notice()}>
       <p class="notice app-notice" onClick={() => setNotice("")} title="Dismiss">

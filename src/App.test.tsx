@@ -76,36 +76,50 @@ describe("App", () => {
     expect($(host, "#login")).not.toBeNull();
   });
 
-  it("an expired session signs out, then moves to the next account with a notice", async () => {
-    const restores = [user("amy"), user("bob")];
-    backend({ restore_session: () => restores.shift() });
-    const host = mount(() => <App />);
-    await settle();
-    fire("session-expired", null);
-    await settle();
-    expect(callsTo("logout")).toHaveLength(1);
-    expect($(host, "#chat")!.textContent).toContain("@bob:hs.org");
-    expect(host.textContent).toContain("Your session has ended. Please sign in again.");
-  });
+  const button = (host: HTMLElement, text: string) =>
+    [...host.querySelectorAll("button")].find((b) => b.textContent!.includes(text)) ?? null;
 
-  it("an expired session with no other account shows login with the reason", async () => {
+  it("an expired session opens a pop-up and deletes nothing until it is answered", async () => {
     const restores = [user("amy"), null];
     backend({ restore_session: () => restores.shift() });
     const host = mount(() => <App />);
     await settle();
-    fire("session-expired", null);
+    fire("session-expired", "acc-amy");
     await settle();
-    expect($(host, "#login")!.textContent).toContain("Your session has ended. Please sign in again.");
+    expect($(host, "[role=dialog]")!.textContent).toContain("Your session has ended");
+    expect($(host, "#chat")).not.toBeNull();
+    expect(callsTo("logout")).toHaveLength(0);
+    await click(button(host, "Sign in again"));
+    expect(callsTo("logout")).toHaveLength(1);
+    expect($(host, "#login")).not.toBeNull();
+    expect($(host, "[role=dialog]")).toBeNull();
   });
 
-  it("another account being signed out raises a notice but keeps this one open", async () => {
+  it("the pop-up put off leaves a reminder that opens it again", async () => {
+    backend({ restore_session: user("amy") });
+    const host = mount(() => <App />);
+    await settle();
+    fire("session-expired", "acc-amy");
+    await settle();
+    await click(button(host, "Not now"));
+    // Every request that fails reports it again.
+    fire("session-expired", "acc-amy");
+    await settle();
+    expect($(host, "[role=dialog]")).toBeNull();
+    await click(button(host, "Your session has ended"));
+    expect($(host, "[role=dialog]")).not.toBeNull();
+    expect(callsTo("logout")).toHaveLength(0);
+  });
+
+  it("the end of another account's session raises a notice but keeps this one open", async () => {
     backend({ restore_session: user("amy") });
     const host = mount(() => <App />);
     await settle();
     fire("account-expired", "@old:hs.org");
     await settle();
-    expect(host.textContent).toContain("@old:hs.org was signed out: its session has ended.");
+    expect(host.textContent).toContain("The session of @old:hs.org has ended. Switch to it to sign in again.");
     expect($(host, "#chat")).not.toBeNull();
+    expect($(host, "[role=dialog]")).toBeNull();
   });
 
   it("listens for those backend events", async () => {

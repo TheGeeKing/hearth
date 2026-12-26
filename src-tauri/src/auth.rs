@@ -18,7 +18,7 @@ use matrix_sdk::{
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, broadcast};
 
 use crate::{
     background::{self, Loaded},
@@ -273,6 +273,26 @@ async fn deactivate(app: &AppHandle, state: &AppState) -> Option<String> {
     state.active_id.lock().await.take()
 }
 
+/// Call `on_expired` each time the server rejects the session for good.
+///
+/// The SDK's channel holds a single event, and every request that fails on a dead
+/// session sends one: missing some is normal. The newest is still delivered next,
+/// so a lag must not end the loop, or the expiry would never be reported.
+async fn watch_session<F: Future<Output = ()>>(
+    mut changes: broadcast::Receiver<SessionChange>,
+    on_expired: impl Fn() -> F,
+) {
+    loop {
+        match changes.recv().await {
+            Ok(SessionChange::UnknownToken(_)) => on_expired().await,
+            // Saved by the callback set in `save_renewed_tokens`.
+            Ok(SessionChange::TokensRefreshed) => {}
+            Err(broadcast::error::RecvError::Lagged(_)) => {}
+            Err(broadcast::error::RecvError::Closed) => break,
+        }
+    }
+}
+
 /// Save the tokens each time the SDK renews them.
 ///
 /// The SDK calls this during the refresh itself. The server may accept a refresh
@@ -312,23 +332,11 @@ async fn track(app: &AppHandle, state: &AppState, id: &str, client: Client) {
     crate::notifications::register(&client, app.clone(), id.to_owned()).await;
     crate::knocking::register(&client, app.clone(), id.to_owned());
 
-    let mut changes = client.subscribe_to_session_changes();
+    let changes = client.subscribe_to_session_changes();
     let app_handle = app.clone();
     let watched_id = id.to_owned();
     let watcher = tauri::async_runtime::spawn(async move {
-        while let Ok(change) = changes.recv().await {
-            match change {
-                SessionChange::TokensRefreshed => {}
-                SessionChange::UnknownToken(_) => {
-                    let state = app_handle.state::<AppState>();
-                    if state.is_active(&watched_id).await {
-                        let _ = app_handle.emit("session-expired", ());
-                    } else {
-                        expire_background(&app_handle, &watched_id).await;
-                    }
-                }
-            }
-        }
+        watch_session(changes, || expired(&app_handle, &watched_id)).await;
     });
     state
         .accounts
@@ -337,19 +345,20 @@ async fn track(app: &AppHandle, state: &AppState, id: &str, client: Client) {
         .insert(id.to_owned(), Loaded::new(client, watcher));
 }
 
-/// A background account's session was revoked: forget it, and tell the UI.
-async fn expire_background(app: &AppHandle, id: &str) {
-    background::stop(app, id).await;
-    let state = app.state::<AppState>();
-    let removed = state.accounts.lock().await.remove(id);
-    if let Some(loaded) = removed {
-        loaded.watcher.abort();
+/// The server ended this account's session: stop syncing it, which can only fail
+/// from now on, and tell the UI. Nothing is deleted: that waits for the user to
+/// sign out.
+async fn expired(app: &AppHandle, id: &str) {
+    if app.state::<AppState>().is_active(id).await {
+        let _ = app.emit("session-expired", id);
+        app.state::<crate::rooms::ChatState>().stop_sync().await;
+        return;
     }
+    background::stop(app, id).await;
     let user_id = session::load_index()
         .ok()
         .and_then(|i| i.accounts.into_iter().find(|a| a.id == id))
         .map(|a| a.user_id);
-    forget(app, id);
     let _ = app.emit("account-expired", user_id);
 }
 
@@ -696,6 +705,25 @@ mod tests {
     };
 
     use super::*;
+
+    /// Several requests fail together on a dead session: the channel holds one
+    /// event, so the watcher lags. It must report the expiry all the same.
+    #[tokio::test]
+    async fn an_expiry_is_reported_when_many_requests_fail_at_once() {
+        let (sender, changes) = broadcast::channel(1);
+        let expired = AtomicUsize::new(0);
+        for _ in 0..3 {
+            sender
+                .send(SessionChange::UnknownToken(Default::default()))
+                .unwrap();
+        }
+        drop(sender);
+        watch_session(changes, || async {
+            expired.fetch_add(1, Ordering::SeqCst);
+        })
+        .await;
+        assert_eq!(expired.load(Ordering::SeqCst), 1);
+    }
 
     /// Nobody listens to session changes here: the renewed tokens are saved by
     /// the refresh itself, and a write that fails once is tried again.
