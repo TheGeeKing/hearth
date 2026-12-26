@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { clearDrafts, loadDraft } from "./lib/drafts";
 import { backend, callsTo, deferred, fire, listenerCount } from "./test/backend";
 import { $, click, mount, settle, type, unmountAll } from "./test/mount";
 
@@ -21,9 +22,16 @@ vi.mock("./UpdateBanner", () => ({ default: () => <div id="update-banner" /> }))
 
 const user = (id: string) => ({ account_id: `acc-${id}`, user_id: `@${id}:hs.org`, device_id: "D", homeserver: "hs.org" });
 
+/** What the Rust side saved, by account and kind. */
+const files = new Map<string, string>();
+
 beforeEach(() => {
+  for (const id of ["amy", "bob"]) clearDrafts(`@${id}:hs.org`);
   localStorage.clear();
+  files.clear();
   backend({
+    load_private_data: ({ accountId, kind }: any) => files.get(`${accountId} ${kind}`) ?? null,
+    save_private_data: ({ accountId, kind, value }: any) => void files.set(`${accountId} ${kind}`, value),
     logout: undefined,
     check_homeserver: { homeserver: "https://hs.org", login_flows: ["password"], supports_oauth: false },
   });
@@ -87,9 +95,10 @@ describe("App", () => {
     const restores = [user("amy"), null];
     backend({ restore_session: () => restores.shift() });
     localStorage.setItem("last-rooms:@amy:hs.org", "{}");
-    localStorage.setItem("hearth.draft.@amy:hs.org/!r:hs.org", "hello");
+    files.set("acc-amy drafts", JSON.stringify({ "!r:hs.org": "hello" }));
     const host = mount(() => <App />);
     await settle();
+    expect(loadDraft("!r:hs.org")).toBe("hello");
     fire("session-expired", "acc-amy");
     await settle();
     expect($(host, "[role=dialog]")!.textContent).toContain("Your session has ended");
@@ -98,18 +107,19 @@ describe("App", () => {
     await click(button(host, "Back"));
     await click(button(host, "Delete data"));
     expect(callsTo("logout")).toHaveLength(0);
-    expect(localStorage.length).toBeGreaterThanOrEqual(2);
+    expect(loadDraft("!r:hs.org")).toBe("hello");
+    expect(localStorage.getItem("last-rooms:@amy:hs.org")).not.toBeNull();
     await click(button(host, "Delete and sign out"));
     expect(callsTo("logout")).toHaveLength(1);
     expect($(host, "#login")).not.toBeNull();
     expect($(host, "[role=dialog]")).toBeNull();
     expect(localStorage.getItem("last-rooms:@amy:hs.org")).toBeNull();
-    expect(localStorage.getItem("hearth.draft.@amy:hs.org/!r:hs.org")).toBeNull();
+    expect(loadDraft("!r:hs.org")).toBe("");
   });
 
   it("signing in again keeps the data and opens a fresh chat", async () => {
     backend({ restore_session: user("amy"), sign_in_again_password: user("amy") });
-    localStorage.setItem("hearth.draft.@amy:hs.org/!r:hs.org", "hello");
+    files.set("acc-amy drafts", JSON.stringify({ "!r:hs.org": "hello" }));
     const host = mount(() => <App />);
     await settle();
     const before = $(host, "#chat");
@@ -122,7 +132,7 @@ describe("App", () => {
     expect($(host, "#chat")).not.toBeNull();
     expect($(host, "#chat")).not.toBe(before);
     expect(callsTo("logout")).toHaveLength(0);
-    expect(localStorage.getItem("hearth.draft.@amy:hs.org/!r:hs.org")).toBe("hello");
+    expect(loadDraft("!r:hs.org")).toBe("hello");
     // A session that ends again is announced again.
     fire("session-expired", "acc-amy");
     await settle();
@@ -154,6 +164,18 @@ describe("App", () => {
     expect(host.textContent).toContain("The session of @old:hs.org has ended. Switch to it to sign in again.");
     expect($(host, "#chat")).not.toBeNull();
     expect($(host, "[role=dialog]")).toBeNull();
+  });
+
+  it("opens the chat even when the saved drafts can't be read", async () => {
+    backend({
+      restore_session: user("amy"),
+      load_private_data: () => {
+        throw "keyring locked";
+      },
+    });
+    const host = mount(() => <App />);
+    await settle();
+    expect($(host, "#chat")).not.toBeNull();
   });
 
   it("listens for those backend events", async () => {

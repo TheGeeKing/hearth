@@ -133,6 +133,8 @@
 
   const handlers = {
     restore_session: () => me,
+    load_private_data: ({ accountId, kind }) => localStorage.getItem(`fake.${accountId}.${kind}`),
+    save_private_data: ({ accountId, kind, value }) => localStorage.setItem(`fake.${accountId}.${kind}`, value),
     list_accounts: () => [{ account_id: "a1", user_id: me.user_id, active: true }],
     start_encryption: () => ({ verified: true, recovery: "enabled" }),
     start_sync: () => { setTimeout(() => emit("room-list", [{ op: "reset", values: rooms }]), 20); },

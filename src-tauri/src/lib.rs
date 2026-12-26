@@ -27,6 +27,7 @@ mod people;
 mod polls;
 mod presence;
 mod previews;
+mod private_data;
 mod profile;
 mod push;
 mod push_settings;
@@ -176,6 +177,8 @@ pub fn run() {
             auth::login_oauth,
             relogin::sign_in_again_password,
             relogin::sign_in_again_oauth,
+            private_data::load_private_data,
+            private_data::save_private_data,
             auth::restore_session,
             auth::logout,
             auth::list_accounts,

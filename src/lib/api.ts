@@ -48,6 +48,13 @@ export const signInAgainOAuth = () => invoke<UserInfo>("sign_in_again_oauth");
 
 export const restoreSession = () => invoke<UserInfo | null>("restore_session");
 
+/** What the Rust side keeps encrypted for the window, per account (private_data.rs). */
+export type PrivateKind = "drafts" | "favourite_gifs";
+export const loadPrivateData = (accountId: string, kind: PrivateKind) =>
+  invoke<string | null>("load_private_data", { accountId, kind });
+export const savePrivateData = (accountId: string, kind: PrivateKind, value: string) =>
+  invoke<void>("save_private_data", { accountId, kind, value });
+
 export const logout = () => invoke<void>("logout");
 
 export type AccountInfo = {

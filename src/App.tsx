@@ -1,4 +1,4 @@
-import { createSignal, flush, Match, Show, Switch, untrack } from "solid-js";
+import { createSignal, Match, Show, Switch, untrack } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
 import Chat from "./Chat";
 import Login from "./Login";
@@ -10,9 +10,9 @@ import { onSettledAsync } from "./lib/lifecycle";
 import { listenKnocks } from "./lib/knocks";
 import { startOpenRequests } from "./lib/openRequest";
 import { clearAccountUnread, listenAccountUnread } from "./lib/accounts";
-import { clearDrafts, setDraftOwner } from "./lib/drafts";
+import { clearDrafts, openDrafts, setDraftOwner } from "./lib/drafts";
 import { clearLastRooms } from "./lib/lastRooms";
-import { clearFavouriteGifs, setFavouriteGifsOwner } from "./lib/favouriteGifs";
+import { clearFavouriteGifs, openFavouriteGifs, setFavouriteGifsOwner } from "./lib/favouriteGifs";
 // Bundled colour emoji, so emoji the OS font lacks still render.
 import "@fontsource/noto-color-emoji/emoji.css";
 import "./App.css";
@@ -44,6 +44,13 @@ function App() {
     const s = screen();
     return s.kind === "signed-in" ? s.user : undefined;
   };
+
+  /** Open the chat of an account, once what it needs from the start is read. */
+  async function show(user: UserInfo) {
+    // Whatever happens to those, the chat opens.
+    await Promise.allSettled([openDrafts(user), openFavouriteGifs(user)]);
+    setScreen({ kind: "signed-in", user });
+  }
 
   /** Delete what this webview kept for an account that is signed out. */
   function forget(userId: string) {
@@ -86,7 +93,8 @@ function App() {
 
     try {
       const user = await restoreSession();
-      setScreen(user ? { kind: "signed-in", user } : { kind: "signed-out" });
+      if (user) await show(user);
+      else setScreen({ kind: "signed-out" });
     } catch (e) {
       setScreen({ kind: "signed-out", notice: `Could not restore your session: ${e}` });
     }
@@ -97,8 +105,7 @@ function App() {
     setEnded(null);
     // Chat is keyed by account, and this is the same one: take it down first.
     setScreen({ kind: "loading" });
-    flush();
-    setScreen({ kind: "signed-in", user });
+    void show(user);
   }
 
   /** Sign out of the current account; another signed-in account takes over. */
@@ -108,7 +115,8 @@ function App() {
       await logout();
       if (gone) forget(gone);
       const next = await restoreSession();
-      setScreen(next ? { kind: "signed-in", user: next } : { kind: "signed-out" });
+      if (next) await show(next);
+      else setScreen({ kind: "signed-out" });
     } catch (e) {
       setScreen({ kind: "signed-out", notice: `Sign-out problem: ${e}` });
     }
@@ -121,12 +129,13 @@ function App() {
     try {
       const user = await switchAccount(accountId);
       clearAccountUnread(user.account_id);
-      setScreen({ kind: "signed-in", user });
+      await show(user);
       return true;
     } catch (e) {
       // The previous account stays the saved one: reopen it.
       const back = await restoreSession().catch(() => null);
-      setScreen(back ? { kind: "signed-in", user: back } : { kind: "signed-out" });
+      if (back) await show(back);
+      else setScreen({ kind: "signed-out" });
       setNotice(`Could not switch account: ${e}`);
       return false;
     }
@@ -142,7 +151,7 @@ function App() {
         </main>
       </Match>
       <Match when={signedOut()}>
-        {(s) => <Login notice={s().notice} onSignedIn={(user) => setScreen({ kind: "signed-in", user })} />}
+        {(s) => <Login notice={s().notice} onSignedIn={(user) => void show(user)} />}
       </Match>
       <Match when={signedInUser()}>
         {(user) => (
@@ -170,9 +179,8 @@ function App() {
         <Login
           onCancel={() => setAdding(false)}
           onSignedIn={(user) => {
-            setAdding(false);
             setNotice("");
-            setScreen({ kind: "signed-in", user });
+            void show(user).then(() => setAdding(false));
           }}
         />
       </div>

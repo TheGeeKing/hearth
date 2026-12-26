@@ -60,10 +60,10 @@ worse than described.
 - Access tokens and the passphrase of the local store are kept in the system
   credential store (on Android, in files encrypted with an Android Keystore key).
   Software running as your user may be able to read them.
-- Unsent message drafts are saved as plain text, even for encrypted rooms.
-  Signing out deletes them.
-- Favourite GIFs are saved the same way. One starred in an encrypted room is kept
-  with the key to its file. Signing out deletes them too.
+- Unsent message drafts and favourite GIFs are saved encrypted, with a key in the
+  system credential store. Signing out deletes them. Versions up to 1.17 saved them
+  as plain text: they are moved over at the first start, but the web view's own
+  files may keep traces of the old copy until it cleans them up.
 - Files you save, and pictures you open in another app, are written decrypted.
 - Link previews are fetched by your homeserver. They are off by default in
   encrypted rooms, because turning them on tells the homeserver which links those

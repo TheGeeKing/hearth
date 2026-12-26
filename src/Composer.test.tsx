@@ -2,7 +2,7 @@ import { createSignal } from "solid-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import Composer from "./Composer";
 import type { EventItem } from "./lib/api";
-import { loadDraft } from "./lib/drafts";
+import { clearDrafts, loadDraft, saveDraft } from "./lib/drafts";
 import { requestMention } from "./lib/mentions";
 import { resetPeople } from "./lib/people";
 import { backend, callsTo, deferred } from "./test/backend";
@@ -62,6 +62,7 @@ async function press(box: HTMLTextAreaElement, key: string, init: KeyboardEventI
 }
 
 beforeEach(() => {
+  clearDrafts("");
   resetPeople();
   backend({
     send_message: undefined,
@@ -77,7 +78,7 @@ beforeEach(() => {
 
 describe("drafts", () => {
   it("restores the unsent text of the room when it is opened", async () => {
-    localStorage.setItem("hearth.draft.!a:hs.org", "half written");
+    saveDraft("!a:hs.org", null, "half written");
     const { box } = setup();
     await settle();
     expect(box().value).toBe("half written");
@@ -92,7 +93,7 @@ describe("drafts", () => {
   });
 
   it("switching room shows that room's draft, and typing then goes to the new room only", async () => {
-    localStorage.setItem("hearth.draft.!b:hs.org", "in b");
+    saveDraft("!b:hs.org", null, "in b");
     const { box, setRoomId } = setup();
     await typeText(box(), "in a");
 
@@ -117,7 +118,7 @@ describe("drafts", () => {
   });
 
   it("keeps a thread's draft apart from the room's", async () => {
-    localStorage.setItem("hearth.draft.!a:hs.org", "room text");
+    saveDraft("!a:hs.org", null, "room text");
     const { box } = setup({ threadId: "$t" });
     await settle();
     expect(box().value).toBe("");
