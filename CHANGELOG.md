@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.18.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.17.0...hearth-v1.18.0) (2026-12-26)
+
+
+### Features
+
+* **session:** sign in again without losing data, and encrypt drafts ([#45](https://github.com/TheGeeKing/hearth/issues/45)) ([74d670f](https://github.com/TheGeeKing/hearth/commit/74d670fb9775932858e6fdc499bab18ec8e8b765))
+
+
+### Bug Fixes
+
+* **timeline:** stop the view jumping while scrolling back ([#46](https://github.com/TheGeeKing/hearth/issues/46)) ([34bb3b2](https://github.com/TheGeeKing/hearth/commit/34bb3b2c6d0c5571121cce878783c931d5a5e03c))
+
 ## [1.17.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.16.0...hearth-v1.17.0) (2026-12-23)
 
 
