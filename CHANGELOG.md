@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.19.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.18.0...hearth-v1.19.0) (2026-12-26)
+
+
+### Features
+
+* **android:** update the app from GitHub releases ([#48](https://github.com/TheGeeKing/hearth/issues/48)) ([05ee3ae](https://github.com/TheGeeKing/hearth/commit/05ee3aebcb51c083c5b0f21fff17c00d7b27dd05))
+
 ## [1.18.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.17.0...hearth-v1.18.0) (2026-12-26)
 
 
