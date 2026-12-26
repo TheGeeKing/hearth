@@ -6,22 +6,23 @@ import { prefs } from "./lib/prefs";
 import { FavouriteStar } from "./FavouriteStar";
 
 const MAX_IMAGE = { width: 360, height: 320 };
+/** Largest video in the timeline, in CSS pixels (see `.video`). */
+const MAX_VIDEO = { width: 420, height: 320 };
 /** Largest sticker in the timeline, in CSS pixels (see `.image-button.sticker img`). */
 const STICKER_SIZE = 160;
 
-/** Display size that fits MAX_IMAGE while keeping the aspect ratio. */
-function fitSize(media: Media) {
+/** Display size that fits `max` while keeping the aspect ratio. */
+function fitSize(media: Media, max = MAX_IMAGE) {
   if (!media.width || !media.height) return undefined;
-  const scale = Math.min(
-    1,
-    MAX_IMAGE.width / media.width,
-    MAX_IMAGE.height / media.height,
-  );
+  const scale = Math.min(1, max.width / media.width, max.height / media.height);
   return {
     width: `${Math.round(media.width * scale)}px`,
     height: `${Math.round(media.height * scale)}px`,
   };
 }
+
+/** Room for a video before its poster loads, so the messages do not move when it does. */
+export const videoSize = (media: Media) => fitSize(media, MAX_VIDEO);
 
 /**
  * A GIF or animated WebP shows a still frame until it should play (see the

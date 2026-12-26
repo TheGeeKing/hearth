@@ -67,6 +67,17 @@ export function gifOf(url: string, p: LinkPreview): Media | null {
   };
 }
 
+/** Largest preview image, in CSS pixels and rem (see `.link-preview-image`). */
+const PREVIEW_IMAGE = { px: 400, rem: 16 };
+
+/** Room for the image before it loads, so the messages do not move when it does. */
+function imageSpace(p: LinkPreview) {
+  const { image_width: w, image_height: h } = p;
+  if (!w || !h) return undefined;
+  const width = Math.min(w, PREVIEW_IMAGE.px, (PREVIEW_IMAGE.px * w) / h);
+  return { width: `min(100%, ${width}px, ${(PREVIEW_IMAGE.rem * w) / h}rem)`, "aspect-ratio": `${w} / ${h}` };
+}
+
 /** GIFs whose picture did not load, by address: their link must stay readable. */
 const [broken, setBroken] = createSignal<ReadonlySet<string>>(new Set());
 
@@ -142,7 +153,8 @@ export function LinkPreviewCard(props: {
                 fallback={
                   <img
                     class="link-preview-image"
-                    src={mediaUrl(img(), { thumb: 400 })}
+                    src={mediaUrl(img(), { thumb: PREVIEW_IMAGE.px })}
+                    style={imageSpace(p())}
                     alt=""
                     loading="lazy"
                   />
