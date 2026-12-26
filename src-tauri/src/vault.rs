@@ -10,6 +10,7 @@ use chacha20poly1305::{
     aead::{Aead, KeyInit, Payload},
 };
 use rand::RngExt;
+use std::sync::{Mutex, PoisonError};
 
 use crate::secrets;
 
@@ -31,12 +32,26 @@ fn decode_key(hex: &str) -> Option<[u8; 32]> {
 
 /// The key from the credential store, created on first use.
 fn key() -> Result<[u8; 32]> {
-    match secrets::get(KEYRING_USER).context("read the key")? {
+    key_in(
+        || secrets::get(KEYRING_USER),
+        |hex| secrets::set(KEYRING_USER, hex),
+    )
+}
+
+/// `key`, for any store. One caller at a time: two that both found no key would each
+/// make one, and what the first encrypted could never be read again.
+fn key_in(
+    get: impl Fn() -> Result<Option<String>>,
+    set: impl Fn(&str) -> Result<()>,
+) -> Result<[u8; 32]> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    match get().context("read the key")? {
         Some(hex) => decode_key(&hex).ok_or_else(|| anyhow!("stored key is malformed")),
         None => {
             let key: [u8; 32] = rand::rng().random();
             let hex: String = key.iter().map(|b| format!("{b:02x}")).collect();
-            secrets::set(KEYRING_USER, &hex).context("store the key")?;
+            set(&hex).context("store the key")?;
             Ok(key)
         }
     }
@@ -123,6 +138,31 @@ mod tests {
         let a = seal_with(&KEY, "notes", b"x").unwrap();
         let b = seal_with(&KEY, "notes", b"x").unwrap();
         assert_ne!(a, b);
+    }
+
+    #[test]
+    fn first_uses_at_the_same_time_share_one_key() {
+        let stored = Mutex::new(None::<String>);
+        let first_use = || {
+            key_in(
+                || {
+                    let found = stored.lock().unwrap().clone();
+                    // Time for the others to look too.
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                    Ok(found)
+                },
+                |hex| {
+                    *stored.lock().unwrap() = Some(hex.to_owned());
+                    Ok(())
+                },
+            )
+            .unwrap()
+        };
+        let keys: Vec<_> = std::thread::scope(|s| {
+            let uses: Vec<_> = (0..4).map(|_| s.spawn(first_use)).collect();
+            uses.into_iter().map(|u| u.join().unwrap()).collect()
+        });
+        assert!(keys.iter().all(|k| *k == keys[0]));
     }
 
     #[test]
