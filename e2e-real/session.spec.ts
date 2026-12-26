@@ -170,3 +170,29 @@ test("[session] a sign-in that ends after switching accounts leaves the other on
   const back = await alice.app.invoke<{ session_ended: boolean }>("switch_account", { accountId: idOf(alice.user.userId) });
   expect(back.session_ended).toBe(false);
 });
+
+test("[session] a sign-in that ends during a sign-out does not bring the account back", async ({ aliceApp: alice }) => {
+  const { app, proxy, user } = alice;
+  proxy.refuseToken();
+  await expect(popup(app)).toBeVisible({ timeout: 60_000 });
+
+  const login = proxy.hold(/\/login$/);
+  const logout = proxy.hold(/\/logout$/);
+  const signIn = app.invoke("sign_in_again_password", { password: user.password }).then(
+    () => "signed in",
+    (e) => String(e),
+  );
+  await expect.poll(login.waiting).toBe(1);
+  // The app tells the server about the sign-out, which takes its time.
+  const signOut = app.invoke("logout");
+  await expect.poll(logout.waiting).toBe(1);
+  // The sign-in ends now, and signs itself out again.
+  login.release();
+  await expect.poll(logout.waiting).toBe(2);
+  logout.release();
+
+  expect(await signIn).toContain("signed out meanwhile");
+  await signOut;
+  expect(await app.invoke("list_accounts")).toEqual([]);
+  await expect.poll(() => accountsOf(alice).length, { message: "account folders left" }).toBe(0);
+});

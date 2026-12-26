@@ -39,6 +39,7 @@ export class Proxy {
   /** The access token the app used last. */
   private token = "";
   private refused = new Set<string>();
+  private holds: { path: RegExp; waiting: number; until: Promise<void> }[] = [];
   private current: Mode = "online";
   private sockets = new Set<Socket>();
   private server = http.createServer((req, res) => this.handle(req, res));
@@ -84,6 +85,20 @@ export class Proxy {
     this.cut();
   }
 
+  /** Keep requests to a path waiting until `release`, to decide what ends first. */
+  hold(path: RegExp): { waiting: () => number; release: () => void } {
+    let release = () => {};
+    const hold = { path, waiting: 0, until: new Promise<void>((done) => (release = done)) };
+    this.holds.push(hold);
+    return {
+      waiting: () => hold.waiting,
+      release: () => {
+        this.holds = this.holds.filter((h) => h !== hold);
+        release();
+      },
+    };
+  }
+
   /** Cut every connection that is open. */
   private cut() {
     for (const socket of this.sockets) socket.destroy();
@@ -98,6 +113,12 @@ export class Proxy {
   private handle(req: http.IncomingMessage, res: http.ServerResponse) {
     if (this.current === "offline") return req.socket.destroy();
     const path = req.url ?? "/";
+    const hold = this.holds.find((h) => req.method === "POST" && h.path.test(path));
+    if (hold) {
+      hold.waiting++;
+      void hold.until.then(() => this.handle(req, res));
+      return;
+    }
     const token = req.headers.authorization;
     if (token && this.refused.has(token)) {
       req.resume();
