@@ -7,8 +7,10 @@ Security fixes go into the next release. Only the
 supported; older versions don't get backported fixes.
 
 The Windows installer and the Linux AppImage update themselves, and updates are
-checked against a signing key built into the app. The `.deb`, `.rpm` and Android
-`.apk` packages have to be updated by installing the newer one.
+checked against a signing key built into the app. The Android app downloads new
+versions itself and hands them to the system's installer, which only accepts an
+`.apk` signed with the same key as the installed one. The `.deb` and `.rpm`
+packages have to be updated by installing the newer one.
 
 ## Reporting a vulnerability
 

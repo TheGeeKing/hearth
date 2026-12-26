@@ -304,7 +304,7 @@ test.describe("phone layout", () => {
     await expect(app.getByText("system tray")).toHaveCount(0);
     await app.getByRole("button", { name: "Back to settings" }).click();
     await app.getByRole("button", { name: /About/ }).click();
-    await expect(app.getByRole("button", { name: "Check for updates" })).toHaveCount(0);
+    await expect(app.getByRole("button", { name: "Check for updates" })).toBeVisible();
   });
 });
 
@@ -434,6 +434,56 @@ test.describe("the phone's back button", () => {
     await expect(app.getByRole("dialog", { name: "Sticker packs" })).toBeHidden();
     await expect(app.locator(".sidebar")).toBeVisible();
     await expect(app.getByRole("dialog", { name: "Settings" })).toBeHidden();
+  });
+});
+
+test.describe("updates", () => {
+  async function openAbout(app: Page) {
+    await openApp(app);
+    await app.locator(".tabbar").getByRole("button", { name: "Settings" }).click();
+    await app.getByRole("button", { name: "About" }).click();
+  }
+
+  test("downloads a newer APK, and offers it again if the installer is dismissed", async ({ app }) => {
+    await openAbout(app);
+    await fake.answer(app, "check_apk_update", "1.99.0");
+    await fake.answer(app, "install_apk_update", null);
+    await fake.hold(app, "install_apk_update");
+    await app.getByRole("button", { name: "Check for updates" }).click();
+    await expect(app.getByText("A new version is available.")).toBeVisible();
+    // Back to the room list: the banner is there, with the same choice.
+    await app.goBack();
+    await app.goBack();
+    const banner = app.locator(".banner");
+    await expect(banner).toContainText("Hearth 1.99.0 is available.");
+
+    await banner.getByRole("button", { name: "Update", exact: true }).click();
+    await fake.waiting(app, "install_apk_update");
+    await fake.emit(app, "apk-update-progress", 42);
+    await expect(banner).toContainText("Downloading the update (42%). Android will then ask you to install it.");
+    expect(await fake.calls(app, "install_apk_update")).toEqual([{ version: "1.99.0" }]);
+
+    await fake.unhold(app, "install_apk_update");
+    await expect(banner.getByRole("button", { name: "Update", exact: true })).toBeVisible();
+    expect(await fake.listeners(app, "apk-update-progress")).toBe(0);
+  });
+
+  test("says when there is nothing newer, and when the download fails", async ({ app }) => {
+    await openAbout(app);
+    await fake.answer(app, "check_apk_update", null);
+    await app.getByRole("button", { name: "Check for updates" }).click();
+    await expect(app.getByText("You're on the latest version.")).toBeVisible();
+
+    await fake.answer(app, "check_apk_update", "1.99.0");
+    await fake.fail(app, "install_apk_update", "connection lost");
+    await app.getByRole("button", { name: "Check for updates" }).click();
+    // The settings cover the banner, so they show the download themselves.
+    await fake.hold(app, "install_apk_update");
+    const about = app.locator(".chat");
+    await about.getByRole("button", { name: "Update", exact: true }).click();
+    await expect(about.getByText("Downloading the update…")).toBeVisible();
+    await fake.unhold(app, "install_apk_update");
+    await expect(app.getByText("Could not update: connection lost")).toBeVisible();
   });
 });
 

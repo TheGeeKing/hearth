@@ -104,7 +104,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_notification::init());
-    // Android and iOS update through their stores.
+    // Has no Android support: see `updates` for how phones do it.
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     builder
@@ -337,6 +337,8 @@ pub fn run() {
             settings::set_user_muted,
             tray::set_tray_unread,
             updates::can_self_update,
+            updates::check_apk_update,
+            updates::install_apk_update,
             push::push_status,
             push::enable_push,
             push::disable_push,

@@ -1,20 +1,21 @@
 // Settings page: the version, and updates.
 import { createMemo, Loading, Show } from "solid-js";
 import { getVersion } from "@tauri-apps/api/app";
-import { isMobile } from "../lib/platform";
 import { openLink } from "../lib/share";
-import { checkForUpdate, installUpdate, RELEASES_URL, updateState } from "../lib/updater";
+import { checkForUpdate, installingText, installUpdate, RELEASES_URL, UPDATE_LABEL, updateState } from "../lib/updater";
 
 export default function AboutSettings() {
   const version = createMemo(getVersion);
   const state = updateState;
+  const installing = () => {
+    const s = state();
+    return s.kind === "installing" ? s : undefined;
+  };
   return (
     <>
       <p>
         Hearth <strong><Loading fallback="">{version()}</Loading></strong>
       </p>
-      {/* A phone updates through its store. */}
-      <Show when={!isMobile}>
       <div class="settings-row">
         <button
           onClick={() => checkForUpdate()}
@@ -24,7 +25,7 @@ export default function AboutSettings() {
         </button>
         <Show when={state().kind === "available"}>
           <button class="primary" onClick={installUpdate}>
-            Update and restart
+            {UPDATE_LABEL}
           </button>
         </Show>
       </div>
@@ -33,6 +34,10 @@ export default function AboutSettings() {
       </Show>
       <Show when={state().kind === "available"}>
         <p class="muted small">A new version is available.</p>
+      </Show>
+      {/* The banner says so too, but on a phone the settings cover it. */}
+      <Show when={installing()}>
+        {(s) => <p class="muted small">{installingText(s().percent)}</p>}
       </Show>
       <Show when={state().kind === "manual"}>
         <p class="muted small">
@@ -44,8 +49,7 @@ export default function AboutSettings() {
         </p>
       </Show>
       <Show when={(state() as { message?: string }).message}>
-        <p class="error small">Could not check for updates: {(state() as { message?: string }).message}</p>
-      </Show>
+        <p class="error small">Could not update: {(state() as { message?: string }).message}</p>
       </Show>
     </>
   );

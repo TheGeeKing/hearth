@@ -57,6 +57,8 @@ imagesize = "0.15.0"
 # Shrinks big pictures before the webview decodes them (no codecs but the common ones).
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 percent-encoding = "2"
+# Compares the running version with the latest release (updates.rs).
+semver = { version = "1", features = ["serde"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-process = "2"
 tauri-plugin-notification = "2"
@@ -66,7 +68,7 @@ tauri-plugin-notification = "2"
 # Desktop only: a second launch focuses the running instance instead of opening a new one.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-single-instance = "2"
-# Updates itself (phones update through their store).
+# Updates itself (Android has its own way, see updates.rs).
 tauri-plugin-updater = "2"
 
 # Calls into the Kotlin side (Keystore, assets, background service). Same
