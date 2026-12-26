@@ -7,12 +7,15 @@ use matrix_sdk::utils::local_server::{LocalServerBuilder, LocalServerResponse};
 use matrix_sdk::{
     Client, SessionChange, SqliteStoreConfig,
     authentication::oauth::{
-        ClientRegistrationData,
+        ClientRegistrationData, OAuthAuthorizationData,
         registration::{ApplicationType, ClientMetadata, Localized, OAuthGrantType},
     },
     encryption::{BackupDownloadStrategy, EncryptionSettings},
     reqwest::Url,
-    ruma::{api::client::session::get_login_types::v3::LoginType, serde::Raw},
+    ruma::{
+        OwnedDeviceId, OwnedUserId, api::client::session::get_login_types::v3::LoginType,
+        serde::Raw,
+    },
     utils::UrlOrQuery,
 };
 use serde::Serialize;
@@ -26,7 +29,7 @@ use crate::{
 };
 
 /// Name shown on the consent screen and in the user's device list.
-const CLIENT_NAME: &str = "Hearth";
+pub(crate) const CLIENT_NAME: &str = "Hearth";
 /// Home page advertised to the OAuth server during client registration, shown
 /// on the consent screen so users can tell which app they are authorizing.
 // On Android the redirect scheme must be the reverse of this host (io.github.thegeeking.*).
@@ -352,6 +355,8 @@ async fn expired(app: &AppHandle, id: &str) {
     if app.state::<AppState>().is_active(id).await {
         let _ = app.emit("session-expired", id);
         app.state::<crate::rooms::ChatState>().stop_sync().await;
+        // Decrypted copies: they must not stay behind while nobody is signed in.
+        crate::media::clear_opened_files(app);
         return;
     }
     background::stop(app, id).await;
@@ -362,10 +367,24 @@ async fn expired(app: &AppHandle, id: &str) {
     let _ = app.emit("account-expired", user_id);
 }
 
-/// Delete an account's saved session and local store.
+/// Close the active account without touching what is saved, so that it can be
+/// opened again from its saved session.
+pub(crate) async fn close(app: &AppHandle, state: &AppState, id: &str) {
+    deactivate(app, state).await;
+    if let Some(loaded) = state.accounts.lock().await.remove(id) {
+        loaded.watcher.abort();
+    }
+}
+
+/// Delete an account's saved session, local store and mutes.
 fn forget(app: &AppHandle, id: &str) {
     crate::media::clear_opened_files(app);
     if let Ok(mut index) = session::load_index() {
+        if let Some(account) = index.accounts.iter().find(|a| a.id == id)
+            && let Err(e) = crate::settings::forget_mutes(app, &account.user_id)
+        {
+            tracing::warn!("could not delete the mutes of account {id}: {e:#}");
+        }
         index.remove(id);
         let _ = session::save_index(&index);
     }
@@ -385,7 +404,7 @@ fn forget(app: &AppHandle, id: &str) {
 
 /// Make an opened account the active one. The previous active account moves to
 /// background sync.
-async fn activate(app: &AppHandle, state: &AppState, id: &str) -> CmdResult<UserInfo> {
+pub(crate) async fn activate(app: &AppHandle, state: &AppState, id: &str) -> CmdResult<UserInfo> {
     let client = state
         .accounts
         .lock()
@@ -519,25 +538,45 @@ pub async fn login_oauth(
     server: String,
 ) -> CmdResult<UserInfo> {
     let fresh = fresh_client(&app, &server).await.map_err(err)?;
-    if let Err(e) = oauth_flow(&app, &fresh.client).await {
+    if let Err(e) = oauth_flow(&app, &fresh.client, None).await {
         fresh.discard();
         return Err(e);
     }
     finish_sign_in(&app, &state, fresh).await
 }
 
-/// The browser round trip of an OAuth sign-in.
-async fn oauth_flow(app: &AppHandle, client: &Client) -> CmdResult<()> {
+/// Ask the server for the page where the user signs in. `same` is the account and
+/// device to sign in again; without it, the user picks an account for a new device.
+pub(crate) async fn authorization(
+    client: &Client,
+    redirect_uri: Url,
+    same: Option<(&OwnedUserId, &OwnedDeviceId)>,
+) -> CmdResult<OAuthAuthorizationData> {
+    let registration = client_metadata(redirect_uri.clone()).map_err(err)?;
+    let device_id = same.map(|(_, device_id)| device_id.clone());
+    let mut login = client
+        .oauth()
+        .login(redirect_uri, device_id, Some(registration), None);
+    if let Some((user_id, _)) = same {
+        login = login.user_id_hint(user_id);
+    }
+    login
+        .build()
+        .await
+        .map_err(|e| format!("Could not start sign-in: {e}"))
+}
+
+/// The browser round trip of an OAuth sign-in. See `authorization` for `same`.
+pub(crate) async fn oauth_flow(
+    app: &AppHandle,
+    client: &Client,
+    same: Option<(&OwnedUserId, &OwnedDeviceId)>,
+) -> CmdResult<()> {
     let oauth = client.oauth();
 
     let (redirect_uri, redirect) = oauth_redirect().await?;
 
-    let registration = client_metadata(redirect_uri.clone()).map_err(err)?;
-    let auth_data = oauth
-        .login(redirect_uri, None, Some(registration), None)
-        .build()
-        .await
-        .map_err(|e| format!("Could not start sign-in: {e}"))?;
+    let auth_data = authorization(client, redirect_uri, same).await?;
 
     app.opener()
         .open_url(auth_data.url.as_str(), None::<&str>)

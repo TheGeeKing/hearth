@@ -31,6 +31,7 @@ mod profile;
 mod push;
 mod push_settings;
 mod receipts;
+mod relogin;
 mod retry;
 mod room_aliases;
 mod room_menu;
@@ -173,6 +174,8 @@ pub fn run() {
             auth::check_homeserver,
             auth::login_password,
             auth::login_oauth,
+            relogin::sign_in_again_password,
+            relogin::sign_in_again_oauth,
             auth::restore_session,
             auth::logout,
             auth::list_accounts,
