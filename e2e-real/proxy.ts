@@ -6,6 +6,7 @@ import type { Socket } from "node:net";
  * `offline`: the network is gone: every connection is cut, now and later, but the port stays open.
  * `lose-send-replies`: a message goes through, but nothing comes back to the app: not the reply, and
  * not the sync that would show the message (the app takes an event of its own from sync as sent).
+ * What the app needs before it can encrypt the message still works: see `ENCRYPT`.
  */
 export type Mode = "online" | "offline" | "lose-send-replies";
 
@@ -24,6 +25,11 @@ export type Sent = {
 
 const SEND = /^\/_matrix\/client\/[^/]+\/rooms\/([^/]+)\/send\/([^/]+)\/([^/?]+)/;
 const SYNC = /\/sync(\?|$)/;
+/**
+ * What the app may ask for before it sends to an encrypted room: the members, their keys, and
+ * sharing its own. Any `limited` sync makes it ask for the members again, so also for a second message.
+ */
+const ENCRYPT = /^\/_matrix\/client\/[^/]+\/(rooms\/[^/]+\/members|keys\/(query|claim)|sendToDevice\/[^/]+\/[^/]+)(\?|$)/;
 
 /**
  * A reverse proxy between one app and the homeserver, to take the network away
@@ -86,7 +92,10 @@ export class Proxy {
     const path = req.url ?? "/";
     const send = req.method === "PUT" ? SEND.exec(path) : null;
     if (SYNC.test(path)) this.syncs++;
-    if (!send) return this.current === "lose-send-replies" ? req.socket.destroy() : this.forward(req, res, path);
+    if (!send) {
+      const lost = this.current === "lose-send-replies" && !ENCRYPT.test(path);
+      return lost ? req.socket.destroy() : this.forward(req, res, path);
+    }
 
     const [, roomId, type, txnId] = send.map(decodeURIComponent);
     const chunks: Buffer[] = [];
