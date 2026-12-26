@@ -1,12 +1,12 @@
 // Shown at the top of the window when a newer version is ready to install.
 import { Show } from "solid-js";
 import { openLink } from "./lib/share";
-import { dismissUpdate, installUpdate, RELEASES_URL, updateState } from "./lib/updater";
+import { dismissUpdate, installingText, installUpdate, RELEASES_URL, UPDATE_LABEL, updateState } from "./lib/updater";
 
 export default function UpdateBanner() {
   const available = () => {
     const s = updateState();
-    return s.kind === "available" ? s.update : undefined;
+    return s.kind === "available" ? s : undefined;
   };
   const manual = () => {
     const s = updateState();
@@ -24,7 +24,7 @@ export default function UpdateBanner() {
             <span>Hearth {update().version} is available.</span>
             <span class="banner-actions">
               <button class="primary" onClick={installUpdate}>
-                Update and restart
+                {UPDATE_LABEL}
               </button>
               <button onClick={dismissUpdate}>Later</button>
             </span>
@@ -50,10 +50,7 @@ export default function UpdateBanner() {
       <Show when={installing()}>
         {(s) => (
           <div class="banner" role="status">
-            <span>
-              Installing the update{s().percent === null ? "…" : ` (${s().percent}%).`} Hearth will
-              restart when it finishes.
-            </span>
+            <span>{installingText(s().percent)}</span>
           </div>
         )}
       </Show>

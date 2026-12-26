@@ -4,7 +4,7 @@
 /** True in the Android app (and any Android browser). */
 export const isAndroid = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
 
-/** Phones have no updater, tray or "close to tray": the store handles updates. */
+/** Phones have no tray or "close to tray", and update through the system's installer. */
 export const isMobile = isAndroid;
 
 /** Widths up to this show one pane at a time (list, then conversation). Keep in sync with App.css. */

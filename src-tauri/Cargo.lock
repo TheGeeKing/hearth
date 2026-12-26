@@ -2436,6 +2436,7 @@ dependencies = [
  "percent-encoding",
  "rand 0.10.5",
  "rustls-platform-verifier",
+ "semver",
  "serde",
  "serde_json",
  "tantivy",
