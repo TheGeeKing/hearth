@@ -3,13 +3,16 @@
 // saved encrypted (see `privateData`), and signing out deletes it.
 
 import { createSignal } from "solid-js";
-import { closePrivate, isOpen, openPrivate, savePrivate, type Owner } from "./privateData";
+import { closePrivate, dropOldValue, isOpen, oldValue, openPrivate, savePrivate, type Owner } from "./privateData";
 
 /** Where older versions kept drafts, as plain text in this webview (localStorage). */
 const OLD_PREFIX = "hearth.draft.";
 
 /** Drafts by place, for each account by user ID. */
 const all = new Map<string, Map<string, string>>();
+
+/** Places changed while the saved drafts could not be read, for each account. */
+const unsaved = new Map<string, Set<string>>();
 
 /** Matrix user ID of the account on screen. */
 let owner = "";
@@ -56,18 +59,26 @@ function parse(saved: string | null): [string, string][] {
 }
 
 /** Read an account's drafts, before its chat opens. */
-export async function openDrafts(account: Owner) {
-  if (isOpen("drafts", account)) return;
-  const saved = parse(await openPrivate("drafts", account));
-  const old = oldDrafts(account.user_id);
-  const drafts = new Map(saved);
+export async function openDrafts({ account_id, user_id }: Owner) {
+  if (isOpen("drafts", user_id)) return;
+  const drafts = new Map(parse(await openPrivate("drafts", { account_id, user_id })));
   // An account's own draft comes before one of unknown owner.
-  for (const [key, at] of old.sort(([a], [b]) => Number(a.startsWith(`${OLD_PREFIX}!`)) - Number(b.startsWith(`${OLD_PREFIX}!`)))) {
-    if (!drafts.has(at)) drafts.set(at, localStorage.getItem(key) ?? "");
+  const ofUnknown = ([key]: [string, string]) => Number(key.startsWith(`${OLD_PREFIX}!`));
+  const old = oldDrafts(user_id).sort((a, b) => ofUnknown(a) - ofUnknown(b));
+  for (const [key, at] of old) if (!drafts.has(at)) drafts.set(at, oldValue(key) ?? "");
+  // What was written while they could not be read is newer.
+  const changed = unsaved.get(user_id) ?? new Set();
+  const inMemory = all.get(user_id);
+  for (const at of changed) {
+    const text = inMemory?.get(at);
+    if (text === undefined) drafts.delete(at);
+    else drafts.set(at, text);
   }
-  all.set(account.user_id, drafts);
+  all.set(user_id, drafts);
+  if (!isOpen("drafts", user_id) || (!old.length && !changed.size)) return;
+  unsaved.delete(user_id);
   // The plain ones go only once the encrypted ones are on disk.
-  if (old.length && (await save(account.user_id))) for (const [key] of old) localStorage.removeItem(key);
+  if (await save(user_id)) for (const [key] of old) dropOldValue(key);
 }
 
 export function loadDraft(roomId: string, threadId?: string | null): string {
@@ -80,6 +91,7 @@ export function saveDraft(roomId: string, threadId: string | null | undefined, t
   if ((drafts.get(at) ?? "") === text) return;
   if (text.trim() === "") drafts.delete(at);
   else drafts.set(at, text);
+  if (!isOpen("drafts", owner)) unsaved.set(owner, (unsaved.get(owner) ?? new Set()).add(at));
   void save(owner);
 }
 
@@ -107,5 +119,6 @@ export function returnToDraft(roomId: string, threadId: string | null, text: str
 export function clearDrafts(userId: string) {
   closePrivate("drafts", userId);
   all.delete(userId);
-  for (const [key] of oldDrafts(userId)) localStorage.removeItem(key);
+  unsaved.delete(userId);
+  for (const [key] of oldDrafts(userId)) dropOldValue(key);
 }

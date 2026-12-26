@@ -3,7 +3,7 @@
 // `privateData`), and signing out deletes them, as it does drafts.
 import { createSignal, flush } from "solid-js";
 import type { Gif, GifProvider, Media } from "./api";
-import { closePrivate, isOpen, openPrivate, savePrivate, type Owner } from "./privateData";
+import { closePrivate, dropOldValue, isOpen, oldValue, openPrivate, savePrivate, type Owner } from "./privateData";
 
 export type FavouriteGif =
   /** Found with the picker. */
@@ -24,6 +24,11 @@ export function setFavouriteGifsOwner(userId: string) {
 /** The lists of the accounts opened since the app started, by user ID. */
 const [lists, setLists] = createSignal<Record<string, FavouriteGif[]>>({});
 const NONE: FavouriteGif[] = [];
+/**
+ * Changes made while the saved list could not be read, for each account: by ID, the
+ * GIF that was added or null for one taken out, the latest change last.
+ */
+const unsaved = new Map<string, Map<string, FavouriteGif | null>>();
 
 /** Null when there is no list, or none that can be read. */
 function parse(saved: string | null): FavouriteGif[] | null {
@@ -42,17 +47,20 @@ function set(userId: string, list: FavouriteGif[]) {
 }
 
 /** Read an account's favourites, before its chat opens. */
-export async function openFavouriteGifs(account: Owner) {
-  if (isOpen("favourite_gifs", account)) return;
-  const saved = parse(await openPrivate("favourite_gifs", account));
-  const oldKey = OLD_PREFIX + account.user_id;
-  const old = localStorage.getItem(oldKey);
-  const list = saved ?? parse(old) ?? [];
-  set(account.user_id, list);
+export async function openFavouriteGifs({ account_id, user_id }: Owner) {
+  if (isOpen("favourite_gifs", user_id)) return;
+  const saved = parse(await openPrivate("favourite_gifs", { account_id, user_id }));
+  const oldKey = OLD_PREFIX + user_id;
+  const old = oldValue(oldKey);
+  // What was changed while the list could not be read is newer.
+  const changed = unsaved.get(user_id) ?? new Map<string, FavouriteGif | null>();
+  const added = [...changed.values()].filter((f) => f !== null).reverse();
+  const list = [...added, ...(saved ?? parse(old) ?? []).filter((f) => !changed.has(favouriteId(f)))];
+  set(user_id, list);
+  if (!isOpen("favourite_gifs", user_id) || (old === null && !changed.size)) return;
+  unsaved.delete(user_id);
   // The plain ones go only once the encrypted ones are on disk.
-  if (old !== null && (await savePrivate("favourite_gifs", account.user_id, JSON.stringify(list)))) {
-    localStorage.removeItem(oldKey);
-  }
+  if (await savePrivate("favourite_gifs", user_id, JSON.stringify(list))) dropOldValue(oldKey);
 }
 
 /** The latest starred first. */
@@ -90,6 +98,11 @@ export function toggleFavouriteGif(f: FavouriteGif) {
   const without = list.filter((other) => favouriteId(other) !== id);
   const next = without.length < list.length ? without : [f, ...list];
   set(owner, next);
+  if (!isOpen("favourite_gifs", owner)) {
+    const changed = unsaved.get(owner) ?? new Map<string, FavouriteGif | null>();
+    changed.delete(id);
+    unsaved.set(owner, changed.set(id, next.length > list.length ? f : null));
+  }
   void savePrivate("favourite_gifs", owner, JSON.stringify(next));
 }
 
@@ -98,5 +111,6 @@ export function clearFavouriteGifs(userId: string) {
   closePrivate("favourite_gifs", userId);
   setLists(({ [userId]: _, ...rest }) => rest);
   flush();
-  localStorage.removeItem(OLD_PREFIX + userId);
+  unsaved.delete(userId);
+  dropOldValue(OLD_PREFIX + userId);
 }

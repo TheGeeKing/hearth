@@ -61,9 +61,11 @@ worse than described.
   credential store (on Android, in files encrypted with an Android Keystore key).
   Software running as your user may be able to read them.
 - Unsent message drafts and favourite GIFs are saved encrypted, with a key in the
-  system credential store. Signing out deletes them. Versions up to 1.17 saved them
-  as plain text: they are moved over at the first start, but the web view's own
-  files may keep traces of the old copy until it cleans them up.
+  system credential store. Signing out deletes them, as far as the system allows: a
+  file that can't be deleted stays, encrypted. Versions up to 1.17 saved them as
+  plain text. An account's are moved over when it is opened, and stay in plain text
+  until then, or for as long as the encrypted file can't be written. The web view's
+  own files may keep traces of the old copy after that, until it cleans them up.
 - Files you save, and pictures you open in another app, are written decrypted.
 - Link previews are fetched by your homeserver. They are off by default in
   encrypted rooms, because turning them on tells the homeserver which links those

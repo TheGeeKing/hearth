@@ -90,6 +90,36 @@ describe("favourite GIFs", () => {
     expect(localStorage.length).toBe(0);
   });
 
+  it("changed while the file could not be read are merged once it can", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const [one, two, three] = [1, 2, 3].map((n) => link(`https://x.org/${n}.gif`));
+    const read = ({ accountId, kind }: Args) => files.get(`${accountId} ${kind}`) ?? null;
+    files.set(`acc-${ANN} favourite_gifs`, JSON.stringify([one]));
+    backend({
+      load_private_data: () => {
+        throw "keyring locked";
+      },
+    });
+    const m = await start();
+    for (const f of [two, three]) m.toggleFavouriteGif(f);
+    backend({ load_private_data: read });
+    await m.openFavouriteGifs(account(ANN));
+    expect(m.favouriteGifs()).toEqual([three, two, one]);
+    expect(JSON.parse(files.get(`acc-${ANN} favourite_gifs`)!)).toEqual([three, two, one]);
+    warn.mockRestore();
+  });
+
+  it("are read even when this webview's storage is not available", async () => {
+    const kept = [link("https://x.org/1.gif")];
+    files.set(`acc-${ANN} favourite_gifs`, JSON.stringify(kept));
+    const get = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("denied");
+    });
+    const m = await start();
+    get.mockRestore();
+    expect(m.favouriteGifs()).toEqual(kept);
+  });
+
   it("stay where they were when the encrypted file can't be written", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     backend({

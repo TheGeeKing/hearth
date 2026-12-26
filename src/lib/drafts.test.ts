@@ -92,6 +92,30 @@ describe("saving drafts", () => {
     expect(callsTo("save_private_data")).toHaveLength(0);
   });
 
+  it("merges what was written while the file could not be read, once it can", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const read = ({ accountId, kind }: Args) => files.get(`${accountId} ${kind}`) ?? null;
+    files.set("a1 drafts", JSON.stringify({ "!a:hs.org": "older", "!b:hs.org": "untouched", "!c:hs.org": "sent since" }));
+    const locked = () => {
+      throw "keyring locked";
+    };
+    backend({ load_private_data: locked });
+    const m = await start(ANA);
+    m.saveDraft("!a:hs.org", null, "newer");
+    m.saveDraft("!c:hs.org", null, "x");
+    m.saveDraft("!c:hs.org", null, "");
+    // Still locked: nothing is lost.
+    await m.openDrafts(ANA);
+    expect(m.loadDraft("!a:hs.org")).toBe("newer");
+
+    backend({ load_private_data: read });
+    await m.openDrafts(ANA);
+    expect(m.loadDraft("!a:hs.org")).toBe("newer");
+    expect(m.loadDraft("!b:hs.org")).toBe("untouched");
+    expect(m.loadDraft("!c:hs.org")).toBe("");
+    expect(JSON.parse(files.get("a1 drafts")!)).toEqual({ "!a:hs.org": "newer", "!b:hs.org": "untouched" });
+  });
+
   it("starts empty when what was saved is corrupt", async () => {
     files.set("a1 drafts", "{oops");
     expect((await start(ANA)).loadDraft("!a:hs.org")).toBe("");

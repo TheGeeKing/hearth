@@ -15,12 +15,12 @@ const waiting = new Map<string, string>();
 /** The write under way for each file. Resolves to whether the newest value was saved. */
 const writing = new Map<string, Promise<boolean>>();
 
-/** Whether this account's data of this kind is already in memory. */
-export const isOpen = (kind: PrivateKind, owner: Owner) => opened.get(id(kind, owner.user_id)) === owner.account_id;
+/** Whether this account's data of this kind was read, so that changes to it are saved. */
+export const isOpen = (kind: PrivateKind, userId: string) => opened.has(id(kind, userId));
 
 /**
  * Read an account's data. When that fails (a locked keyring, say) what is saved is
- * left alone: changes then last until the app closes.
+ * left alone: changes then last until the app closes, or a later read works.
  */
 export async function openPrivate(kind: PrivateKind, owner: Owner): Promise<string | null> {
   try {
@@ -57,6 +57,23 @@ async function write(kind: PrivateKind, key: string, accountId: string): Promise
     );
   }
   return saved;
+}
+
+/** What an older version kept in this webview, in the clear. */
+export function oldValue(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export function dropOldValue(key: string) {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // Storage unavailable: there is nothing to delete.
+  }
 }
 
 /** Stop saving for an account that is signed out. Its files went with its folder. */
