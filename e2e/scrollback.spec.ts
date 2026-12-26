@@ -1,0 +1,140 @@
+// Scrolling back through a room: what is on screen may only move by what was scrolled.
+import type { Page } from "@playwright/test";
+import { test, expect, openApp, openRoom, fake, message } from "./fixtures";
+
+const MAYA = ["@maya:matrix.org", "Maya"] as const;
+const SAM = ["@sam:matrix.org", "Sam"] as const;
+const GENERAL = "!general:x";
+const NOON = new Date(2026, 5, 10, 12).getTime();
+
+/** Message `n`, a few to a few hundred words long, all on one day. */
+const varied = (n: number) =>
+  message(`$m${n}`, ...(n % 8 < 4 ? MAYA : SAM), `${n} ${"some words of a message ".repeat(1 + ((n * 7919) % 23))}`, { timestamp: NOON + n * 1000 });
+const short = (n: number) => message(`$m${n}`, ...MAYA, `line ${n}.`, { timestamp: NOON + n * 1000 });
+const range = <T>(from: number, to: number, make: (n: number) => T) => Array.from({ length: to - from }, (_, i) => make(from + i));
+
+/** Answer held calls to `cmd` as they come, `ms` later: `pages` are what `paginate_back` brings. */
+const serve = (page: Page, cmd: string, ms: number, pages: unknown[][] = []) =>
+  page.evaluate(([cmd, ms, pages, room]) => {
+    const f = (window as any).__fake;
+    let at = 0;
+    let busy = false;
+    setInterval(() => {
+      if (busy || !f.heldCount(cmd)) return;
+      busy = true;
+      setTimeout(() => {
+        const older = pages[at];
+        if (older) {
+          at++;
+          // Like the SDK: the date divider at the top goes, a new one comes above the older messages.
+          f.emit("timeline", { room_id: room, diffs: [
+            { op: "remove", index: 0 },
+            ...[...older].reverse().map((value) => ({ op: "pushFront", value })),
+            { op: "pushFront", value: { type: "dateDivider", id: `divider${at}`, timestamp: (older[0] as any).timestamp } },
+          ] });
+        }
+        if (cmd === "paginate_back") f.answer(cmd, at >= pages.length);
+        while (f.heldCount(cmd)) f.release(cmd, 0);
+        busy = false;
+      }, ms);
+    }, 5);
+  }, [cmd, ms, pages, GENERAL] as const);
+
+/**
+ * Scroll by `step` px a frame, for `frames` frames, and compare each painted frame with the one before.
+ * Returns the frames where a message moved by something else, how many were held at an end of the
+ * list, and what was on screen at the end.
+ */
+const scrollBy = (page: Page, step: number, frames: number) =>
+  page.evaluate(([step, frames]) => new Promise<{ jumps: string[]; held: number; first: string }>((done) => {
+    const el = document.querySelector<HTMLElement>(".timeline-scroll")!;
+    const onScreen = () => {
+      const view = el.getBoundingClientRect();
+      const found = new Map<string, number>();
+      for (const row of el.querySelectorAll<HTMLElement>("[data-key]")) {
+        const { top, bottom } = row.getBoundingClientRect();
+        if (bottom > view.top && top < view.bottom) found.set(row.dataset.key!, top - view.top);
+      }
+      return found;
+    };
+    const jumps: string[] = [];
+    let before = onScreen();
+    let scrolled = 0;
+    let held = 0;
+    let frame = 0;
+    // What is painted: a new resize observer is called in the same frame, after the app's own has
+    // corrected the view. A task after the frame could see an update that is not laid out yet.
+    const nextFrame = () => requestAnimationFrame(() => {
+      const observer = new ResizeObserver(() => {
+        observer.disconnect();
+        sample();
+      });
+      observer.observe(el);
+    });
+    const sample = () => {
+      const now = onScreen();
+      const moves = [...now].filter(([key]) => before.has(key)).map(([key, top]) => top - before.get(key)!);
+      // Rows may be pushed by one that grows on screen: the least moved one stands for the view.
+      const off = Math.min(...moves.map((m) => Math.abs(m - scrolled)));
+      if (moves.length === 0 || off > 2) jumps.push(`frame ${frame}: ${[...before.keys()][0]} -> ${[...now.keys()][0]}, off by ${off}`);
+      before = now;
+      if (++frame > frames) return done({ jumps, held, first: [...now.keys()][0] });
+      // Not in this frame: it would be painted before the app hears of it.
+      setTimeout(() => {
+        const from = el.scrollTop;
+        el.scrollTop += step;
+        scrolled = from - el.scrollTop;
+        if (scrolled === 0) held++;
+        nextFrame();
+      });
+    };
+    nextFrame();
+  }), [step, frames] as const);
+
+for (const [name, make] of [["one-line", short], ["mixed", varied]] as const) {
+  test(`${name} messages: loaded history scrolls by without a jump, up and down`, async ({ app }) => {
+    await openApp(app);
+    await fake.setTimeline(app, GENERAL, range(0, 400, make));
+    await openRoom(app, "Garden Club", "general");
+    await expect(app.locator('[data-key="$m399"]')).toBeInViewport();
+    const up = await scrollBy(app, -60, 150);
+    expect(up.jumps).toEqual([]);
+    expect((await scrollBy(app, 60, 150)).jumps).toEqual([]);
+  });
+}
+
+test("older pages arrive without a jump, and are there before the top is reached", async ({ app }) => {
+  await openApp(app);
+  await fake.setTimeline(app, GENERAL, [{ type: "dateDivider", id: "divider0", timestamp: NOON }, ...range(400, 440, varied)]);
+  await fake.hold(app, "paginate_back");
+  await serve(app, "paginate_back", 200, range(1, 11, (p) => range(400 - p * 40, 440 - p * 40, varied)));
+  await openRoom(app, "Garden Club", "general");
+  await expect(app.locator('[data-key="$m439"]')).toBeInViewport();
+  const { jumps, held } = await scrollBy(app, -60, 200);
+  expect(jumps).toEqual([]);
+  expect(held).toBe(0);
+});
+
+test("previews that load while scrolling do not move the messages", async ({ app }) => {
+  await openApp(app);
+  await fake.answer(app, "link_preview", {
+    url: "", site: "Site", title: "A title", description: "words ".repeat(30),
+    image: "mxc://x/p", image_type: "image/png", image_width: 400, image_height: 250,
+  });
+  await fake.hold(app, "link_preview");
+  await serve(app, "link_preview", 150);
+  await fake.setTimeline(app, GENERAL, range(0, 200, (n) => (n % 7 ? short(n) : message(`$m${n}`, ...MAYA, `see https://example.org/${n}`, { timestamp: NOON + n * 1000 }))));
+  await openRoom(app, "Garden Club", "general");
+  await expect(app.locator('[data-key="$m199"]')).toBeInViewport();
+  expect((await scrollBy(app, -25, 150)).jumps).toEqual([]);
+});
+
+test("rows far from the view are dropped once scrolling stops", async ({ app }) => {
+  await openApp(app);
+  await fake.setTimeline(app, GENERAL, range(0, 400, varied));
+  await openRoom(app, "Garden Club", "general");
+  await expect(app.locator('[data-key="$m399"]')).toBeInViewport();
+  const { first } = await scrollBy(app, -60, 200);
+  await expect.poll(() => app.locator(".timeline-scroll [data-key]").count()).toBeLessThanOrEqual(120);
+  await expect(app.locator(`[data-key="${first}"]`)).toBeInViewport();
+});

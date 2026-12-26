@@ -506,6 +506,7 @@ a { color: var(--link); }
   background: var(--surface);
 }
 .timeline-items { padding: 0 0 24px; }
+.timeline-older { height: 1.5em; margin: 0; padding: 12px 0; }
 /* Contains the message's own margins, so rows measure what they show. */
 .timeline-row { display: flow-root; }
 
