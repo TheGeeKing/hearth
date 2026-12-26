@@ -1,6 +1,6 @@
 import { test, expect, openApp, fake } from "./fixtures";
 
-const me = { account_id: "a1", user_id: "@alex:matrix.org", device_id: "HEARTH", homeserver: "https://matrix.org" };
+const me = { account_id: "a1", user_id: "@alex:matrix.org", device_id: "HEARTH", homeserver: "https://matrix.org", session_ended: false };
 const signedOut = (page: import("@playwright/test").Page) =>
   page.addInitScript(() => (window as any).__fake.answer("restore_session", null));
 

@@ -1,6 +1,10 @@
 //! Sign-in, session restore and sign-out commands.
 
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, Mutex as StdMutex, PoisonError},
+    time::Duration,
+};
 
 #[cfg(not(target_os = "android"))]
 use matrix_sdk::utils::local_server::{LocalServerBuilder, LocalServerResponse};
@@ -51,12 +55,38 @@ pub struct AppState {
     active_id: Mutex<Option<String>>,
     /// Every account opened in this run, active or syncing in the background.
     pub(crate) accounts: Mutex<HashMap<String, Loaded>>,
+    /// Held while the active account changes, or something is done to it that must
+    /// not hit the next one: switching, signing in or out, the end of a session.
+    pub(crate) switching: Mutex<()>,
+    /// Accounts whose session the server ended, until they are signed in again.
+    ended: StdMutex<HashSet<String>>,
 }
 
 impl AppState {
     /// ID of the active account.
     pub async fn active_account_id(&self) -> Option<String> {
         self.active_id.lock().await.clone()
+    }
+
+    fn ended(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
+        self.ended.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The server accepts this account again, or it is gone.
+    pub(crate) fn clear_ended(&self, id: &str) {
+        self.ended().remove(id);
+    }
+
+    /// What the UI is told about an account.
+    fn info(&self, id: &str, client: &Client) -> Option<UserInfo> {
+        let meta = client.session_meta()?;
+        Some(UserInfo {
+            account_id: id.to_owned(),
+            user_id: meta.user_id.to_string(),
+            device_id: meta.device_id.to_string(),
+            homeserver: client.homeserver().to_string(),
+            session_ended: self.ended().contains(id),
+        })
     }
 
     pub async fn is_active(&self, id: &str) -> bool {
@@ -89,18 +119,9 @@ pub struct UserInfo {
     pub user_id: String,
     pub device_id: String,
     pub homeserver: String,
-}
-
-impl UserInfo {
-    fn from_client(account_id: &str, client: &Client) -> Option<Self> {
-        let meta = client.session_meta()?;
-        Some(Self {
-            account_id: account_id.to_owned(),
-            user_id: meta.user_id.to_string(),
-            device_id: meta.device_id.to_string(),
-            homeserver: client.homeserver().to_string(),
-        })
-    }
+    /// The server is known to have ended its session, maybe while the account was
+    /// in the background.
+    pub session_ended: bool,
 }
 
 /// Where the client should connect.
@@ -221,6 +242,7 @@ async fn fresh_client(app: &AppHandle, server: &str) -> anyhow::Result<Fresh> {
 
 /// Persist the new account, make it the active one and make the client available.
 async fn finish_sign_in(app: &AppHandle, state: &AppState, fresh: Fresh) -> CmdResult<UserInfo> {
+    let _switching = state.switching.lock().await;
     match register(&fresh) {
         Ok(()) => {
             let Fresh { client, id, .. } = fresh;
@@ -352,7 +374,11 @@ async fn track(app: &AppHandle, state: &AppState, id: &str, client: Client) {
 /// from now on, and tell the UI. Nothing is deleted: that waits for the user to
 /// sign out.
 async fn expired(app: &AppHandle, id: &str) {
-    if app.state::<AppState>().is_active(id).await {
+    let state = app.state::<AppState>();
+    // The account must not change between the check and stopping its sync.
+    let _switching = state.switching.lock().await;
+    state.ended().insert(id.to_owned());
+    if state.is_active(id).await {
         let _ = app.emit("session-expired", id);
         app.state::<crate::rooms::ChatState>().stop_sync().await;
         // Decrypted copies: they must not stay behind while nobody is signed in.
@@ -367,13 +393,30 @@ async fn expired(app: &AppHandle, id: &str) {
     let _ = app.emit("account-expired", user_id);
 }
 
-/// Close the active account without touching what is saved, so that it can be
-/// opened again from its saved session.
+/// Close an account, active or not, without touching what is saved, so that it can
+/// be opened again from its saved session.
 pub(crate) async fn close(app: &AppHandle, state: &AppState, id: &str) {
-    deactivate(app, state).await;
+    if state.is_active(id).await {
+        deactivate(app, state).await;
+    } else {
+        background::stop(app, id).await;
+    }
     if let Some(loaded) = state.accounts.lock().await.remove(id) {
         loaded.watcher.abort();
     }
+}
+
+/// Open an account that was closed as the active one. When that fails it stays the
+/// active one, without a client: opening it can be tried again, and signing out
+/// deletes its data.
+pub(crate) async fn open_active(
+    app: &AppHandle,
+    state: &AppState,
+    id: &str,
+) -> CmdResult<UserInfo> {
+    *state.active_id.lock().await = Some(id.to_owned());
+    load_client(app, id).await?;
+    activate(app, state, id).await
 }
 
 /// Delete an account's saved session, local store and mutes.
@@ -412,7 +455,7 @@ pub(crate) async fn activate(app: &AppHandle, state: &AppState, id: &str) -> Cmd
         .get(id)
         .map(|l| l.client.clone())
         .ok_or("Unknown account")?;
-    let info = UserInfo::from_client(id, &client).ok_or("client has no session")?;
+    let info = state.info(id, &client).ok_or("client has no session")?;
     // A client never runs two sync services: take it off the background first.
     background::stop(app, id).await;
     let previous = deactivate(app, state).await;
@@ -641,11 +684,12 @@ pub async fn restore_session(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CmdResult<Option<UserInfo>> {
+    let _switching = state.switching.lock().await;
     if let (Some(client), Some(id)) = (
         state.client.lock().await.as_ref(),
         state.active_id.lock().await.as_ref(),
     ) {
-        return Ok(UserInfo::from_client(id, client));
+        return Ok(state.info(id, client));
     }
     session::migrate_legacy(&app_data(&app)?).map_err(err)?;
     let Some(id) = session::load_index().map_err(err)?.active_id() else {
@@ -693,6 +737,7 @@ pub async fn switch_account(
     state: State<'_, AppState>,
     account_id: String,
 ) -> CmdResult<UserInfo> {
+    let _switching = state.switching.lock().await;
     let mut index = session::load_index().map_err(err)?;
     if !index.accounts.iter().any(|a| a.id == account_id) {
         return Err("Unknown account".into());
@@ -700,7 +745,9 @@ pub async fn switch_account(
     if state.active_id.lock().await.as_deref() == Some(account_id.as_str())
         && let Some(client) = state.client.lock().await.as_ref()
     {
-        return UserInfo::from_client(&account_id, client).ok_or_else(|| "no session".into());
+        return state
+            .info(&account_id, client)
+            .ok_or_else(|| "no session".into());
     }
     load_client(&app, &account_id).await?;
     let info = activate(&app, &state, &account_id).await?;
@@ -713,10 +760,13 @@ pub async fn switch_account(
 /// local data. Other accounts stay signed in; `restore_session` opens the next one.
 #[tauri::command]
 pub async fn logout(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    let switching = state.switching.lock().await;
     let Some(id) = deactivate(&app, &state).await else {
         return Ok(());
     };
     let loaded = state.accounts.lock().await.remove(&id);
+    // Not held for the request: a slow server must not block the other accounts.
+    drop(switching);
     if let Some(loaded) = loaded {
         loaded.watcher.abort();
         // Best effort: still clear local data if the server is unreachable.
@@ -724,17 +774,16 @@ pub async fn logout(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()>
             tracing::warn!("server logout failed: {e}");
         }
     }
+    let _switching = state.switching.lock().await;
     forget(&app, &id);
+    state.clear_ended(&id);
     crate::background::update_keep_alive(&app);
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{
-        Mutex as StdMutex,
-        atomic::{AtomicUsize, Ordering},
-    };
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use matrix_sdk::test_utils::mocks::MatrixMockServer;
     use serde_json::json;

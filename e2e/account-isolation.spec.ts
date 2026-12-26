@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { test, expect, openApp, openRoom, fake, message, roomView, pickRoom } from "./fixtures";
 
-const me = { account_id: "a1", user_id: "@alex:matrix.org", device_id: "HEARTH", homeserver: "https://matrix.org" };
+const me = { account_id: "a1", user_id: "@alex:matrix.org", device_id: "HEARTH", homeserver: "https://matrix.org", session_ended: false };
 
 /** Switch to a second account, as the account menu does, and wait until it is on screen. */
 async function switchAccount(page: Page) {

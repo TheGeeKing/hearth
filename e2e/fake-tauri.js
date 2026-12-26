@@ -8,7 +8,7 @@
 (() => {
   const NOW = Date.now();
   const MIN = 60_000;
-  const me = { account_id: "a1", user_id: "@alex:matrix.org", device_id: "HEARTH", homeserver: "https://matrix.org" };
+  const me = { account_id: "a1", user_id: "@alex:matrix.org", device_id: "HEARTH", homeserver: "https://matrix.org", session_ended: false };
   const people = {
     "@alex:matrix.org": "Alex", "@maya:matrix.org": "Maya", "@jules:matrix.org": "Jules",
     "@sam:matrix.org": "Sam", "@priya:matrix.org": "Priya",

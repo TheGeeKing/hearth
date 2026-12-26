@@ -136,14 +136,38 @@ async fn restore_device_keys(signed_in: &Client, raw: &Raw<DeviceKeys>) -> CmdRe
     Ok(())
 }
 
-/// Save the new tokens and reopen the account with them.
+/// An earlier sign-in worked, but the account could not be opened with it: try that
+/// again, with the tokens that were saved.
+async fn resume(app: &AppHandle, state: &AppState) -> CmdResult<Option<UserInfo>> {
+    let _switching = state.switching.lock().await;
+    let Some(id) = state.active_account_id().await else {
+        return Ok(None);
+    };
+    if state.client.lock().await.is_some() {
+        return Ok(None);
+    }
+    auth::open_active(app, state, &id).await.map(Some)
+}
+
+/// Save the new tokens and reopen the account with them. The user may have moved on
+/// during the sign-in: an account that is no longer on screen goes on in the
+/// background, and nothing is returned.
 async fn reopen(
     app: &AppHandle,
     state: &AppState,
     ended: Ended,
+    signed_in: Client,
     auth: StoredAuth,
-) -> CmdResult<UserInfo> {
+) -> CmdResult<Option<UserInfo>> {
+    let _switching = state.switching.lock().await;
     let id = ended.account_id;
+    let index = session::load_index().map_err(|e| format!("{e:#}"))?;
+    if !index.accounts.iter().any(|a| a.id == id) {
+        // Don't leave a stray session behind on the server.
+        let _ = signed_in.logout().await;
+        return Err("This account was signed out meanwhile.".into());
+    }
+    drop(signed_in);
     session::save(
         &id,
         &StoredSession {
@@ -152,18 +176,28 @@ async fn reopen(
         },
     )
     .map_err(|e| format!("{e:#}"))?;
+    state.clear_ended(&id);
+    let on_screen = state.is_active(&id).await;
     auth::close(app, state, &id).await;
+    if on_screen {
+        return auth::open_active(app, state, &id).await.map(Some);
+    }
     auth::load_client(app, &id).await?;
-    auth::activate(app, state, &id).await
+    crate::background::start(app, &id).await;
+    Ok(None)
 }
 
-/// Sign the active account in again with its password.
+/// Sign the active account in again with its password. Returns nothing when another
+/// account is on screen by then.
 #[tauri::command]
 pub async fn sign_in_again_password(
     app: AppHandle,
     state: State<'_, AppState>,
     password: String,
-) -> CmdResult<UserInfo> {
+) -> CmdResult<Option<UserInfo>> {
+    if let Some(info) = resume(&app, &state).await? {
+        return Ok(Some(info));
+    }
     let ended = Ended::active(&state).await?;
     let client = ended.temporary_client().await?;
     with_password(&client, &ended.user_id, &ended.device_id, &password).await?;
@@ -174,8 +208,7 @@ pub async fn sign_in_again_password(
         &ended.device_keys,
     )
     .await?;
-    drop(client);
-    reopen(&app, &state, ended, auth).await
+    reopen(&app, &state, ended, client, auth).await
 }
 
 async fn with_password(
@@ -204,7 +237,10 @@ async fn with_password(
 pub async fn sign_in_again_oauth(
     app: AppHandle,
     state: State<'_, AppState>,
-) -> CmdResult<UserInfo> {
+) -> CmdResult<Option<UserInfo>> {
+    if let Some(info) = resume(&app, &state).await? {
+        return Ok(Some(info));
+    }
     let ended = Ended::active(&state).await?;
     let client = ended.temporary_client().await?;
     let same = Some((&ended.user_id, &ended.device_id));
@@ -216,8 +252,7 @@ pub async fn sign_in_again_oauth(
         &ended.device_keys,
     )
     .await?;
-    drop(client);
-    reopen(&app, &state, ended, auth).await
+    reopen(&app, &state, ended, client, auth).await
 }
 
 #[cfg(test)]
@@ -274,7 +309,8 @@ mod tests {
         }
 
         async fn sign_in(&self) -> CmdResult<StoredAuth> {
-            with_password(&self.signed_in, &self.user_id, &self.device_id, "secret").await?;
+            let password = session::new_passphrase();
+            with_password(&self.signed_in, &self.user_id, &self.device_id, &password).await?;
             confirm(
                 &self.signed_in,
                 &self.user_id,

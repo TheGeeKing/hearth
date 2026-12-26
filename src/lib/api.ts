@@ -29,6 +29,8 @@ export type UserInfo = {
   user_id: string;
   device_id: string;
   homeserver: string;
+  /** The server is known to have ended its session. */
+  session_ended: boolean;
 };
 
 export const checkHomeserver = (server: string) =>
@@ -39,12 +41,15 @@ export const loginPassword = (server: string, username: string, password: string
 
 export const loginOAuth = (server: string) => invoke<UserInfo>("login_oauth", { server });
 
-/** Signs the active account in again after its session ended, keeping its data. */
+/**
+ * Signs the active account in again after its session ended, keeping its data.
+ * Null when another account is on screen by then.
+ */
 export const signInAgainPassword = (password: string) =>
-  invoke<UserInfo>("sign_in_again_password", { password });
+  invoke<UserInfo | null>("sign_in_again_password", { password });
 
 /** The same, in the browser. */
-export const signInAgainOAuth = () => invoke<UserInfo>("sign_in_again_oauth");
+export const signInAgainOAuth = () => invoke<UserInfo | null>("sign_in_again_oauth");
 
 export const restoreSession = () => invoke<UserInfo | null>("restore_session");
 

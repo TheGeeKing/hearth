@@ -1,4 +1,4 @@
-import { createSignal, Match, Show, Switch, untrack } from "solid-js";
+import { createSignal, flush, Match, Show, Switch, untrack } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
 import Chat from "./Chat";
 import Login from "./Login";
@@ -45,12 +45,29 @@ function App() {
     return s.kind === "signed-in" ? s.user : undefined;
   };
 
-  /** Open the chat of an account, once what it needs from the start is read. */
-  async function show(user: UserInfo) {
+  /** Counts the changes of account, so that one overtaken by another gives up. */
+  let turn = 0;
+
+  /**
+   * Open the chat of an account, once what it needs from the start is read. The
+   * chat of the previous one goes first: its buttons would act on this one.
+   * Resolves to whether the account is now on screen.
+   */
+  async function show(user: UserInfo): Promise<boolean> {
+    const mine = ++turn;
+    setScreen({ kind: "loading" });
+    if (user.session_ended) sessionEnded(user.account_id);
+    flush();
     // Whatever happens to those, the chat opens.
     await Promise.allSettled([openDrafts(user), openFavouriteGifs(user)]);
+    if (mine !== turn) return false;
     setScreen({ kind: "signed-in", user });
+    return true;
   }
+
+  /** Every request that fails reports it again, which must not reopen a pop-up that was put off. */
+  const sessionEnded = (accountId: string) =>
+    setEnded((now) => (now?.accountId === accountId ? now : { accountId, later: false }));
 
   /** Delete what this webview kept for an account that is signed out. */
   function forget(userId: string) {
@@ -60,11 +77,8 @@ function App() {
   }
 
   onSettledAsync(async (cleanup) => {
-    // Nothing is deleted here: that waits for an answer in the pop-up. Every request
-    // that fails reports it again, which must not reopen a pop-up that was put off.
-    const unlisten = await listen<string>("session-expired", (e) => {
-      setEnded((now) => (now?.accountId === e.payload ? now : { accountId: e.payload, later: false }));
-    });
+    // Nothing is deleted here: that waits for an answer in the pop-up.
+    const unlisten = await listen<string>("session-expired", (e) => void sessionEnded(e.payload));
     cleanup(unlisten);
 
     const unlistenUnread = await listenAccountUnread();
@@ -100,17 +114,19 @@ function App() {
     }
   });
 
-  /** The account on screen has a working session again: open its chat afresh. */
-  function signedInAgain(user: UserInfo) {
-    setEnded(null);
-    // Chat is keyed by account, and this is the same one: take it down first.
-    setScreen({ kind: "loading" });
-    void show(user);
+  /**
+   * An account has a working session again: open its chat afresh, unless the user went
+   * to another account meanwhile (no `user`).
+   */
+  function signedInAgain(accountId: string, user: UserInfo | null) {
+    setEnded((now) => (now?.accountId === accountId ? null : now));
+    if (user) void show(user);
   }
 
   /** Sign out of the current account; another signed-in account takes over. */
   async function signOut() {
     const gone = signedInUser()?.user_id;
+    turn++;
     try {
       await logout();
       if (gone) forget(gone);
@@ -124,14 +140,15 @@ function App() {
 
   /** Resolves to whether the account is now on screen. */
   async function switchTo(accountId: string): Promise<boolean> {
+    const mine = ++turn;
     setNotice("");
     setScreen({ kind: "loading" });
     try {
       const user = await switchAccount(accountId);
       clearAccountUnread(user.account_id);
-      await show(user);
-      return true;
+      return mine === turn && (await show(user));
     } catch (e) {
+      if (mine !== turn) return false;
       // The previous account stays the saved one: reopen it.
       const back = await restoreSession().catch(() => null);
       if (back) await show(back);
@@ -179,8 +196,9 @@ function App() {
         <Login
           onCancel={() => setAdding(false)}
           onSignedIn={(user) => {
+            setAdding(false);
             setNotice("");
-            void show(user).then(() => setAdding(false));
+            void show(user);
           }}
         />
       </div>
@@ -200,7 +218,7 @@ function App() {
         >
           <SessionEnded
             user={user()}
-            onSignedIn={signedInAgain}
+            onSignedIn={signedInAgain.bind(null, untrack(() => user().account_id))}
             onDelete={signOut}
             onLater={() => setEnded({ accountId: user().account_id, later: true })}
           />

@@ -3,7 +3,7 @@ import SessionEnded, { MAX_ATTEMPTS } from "./SessionEnded";
 import { backend, callsTo, deferred } from "./test/backend";
 import { $, click, mount, settle, type } from "./test/mount";
 
-const user = { account_id: "a1", user_id: "@amy:hs.org", device_id: "D", homeserver: "https://hs.org" };
+const user = { account_id: "a1", user_id: "@amy:hs.org", device_id: "D", homeserver: "https://hs.org", session_ended: false };
 const server = (login_flows: string[], supports_oauth: boolean) => ({ homeserver: "https://hs.org", login_flows, supports_oauth });
 const button = (host: HTMLElement, text: string) =>
   [...host.querySelectorAll("button")].find((b) => b.textContent!.includes(text)) ?? null;

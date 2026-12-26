@@ -17,7 +17,8 @@ export const MAX_ATTEMPTS = 5;
  */
 export default function SessionEnded(props: {
   user: UserInfo;
-  onSignedIn: (user: UserInfo) => void;
+  /** With null when another account is on screen by then. */
+  onSignedIn: (user: UserInfo | null) => void;
   /** Sign out, which deletes this account's data on this device. */
   onDelete: () => Promise<void>;
   onLater: () => void;
@@ -41,10 +42,12 @@ export default function SessionEnded(props: {
   }
   onSettled(() => void findServer());
 
-  async function signIn(task: () => Promise<UserInfo>) {
+  async function signIn(task: () => Promise<UserInfo | null>) {
+    // Taken now: the pop-up may be gone by the time the sign-in ends.
+    const { onSignedIn } = props;
     const user = await run(task);
     setPassword("");
-    if (user) props.onSignedIn(user);
+    if (user !== undefined) onSignedIn(user);
     else setFailed((n) => n + 1);
   }
 
