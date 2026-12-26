@@ -42,14 +42,15 @@ export const loginPassword = (server: string, username: string, password: string
 export const loginOAuth = (server: string) => invoke<UserInfo>("login_oauth", { server });
 
 /**
- * Signs the active account in again after its session ended, keeping its data.
+ * Signs an account in again, the one on screen, after its session ended, keeping its data.
  * Null when another account is on screen by then.
  */
-export const signInAgainPassword = (password: string) =>
-  invoke<UserInfo | null>("sign_in_again_password", { password });
+export const signInAgainPassword = (accountId: string, password: string) =>
+  invoke<UserInfo | null>("sign_in_again_password", { accountId, password });
 
 /** The same, in the browser. */
-export const signInAgainOAuth = () => invoke<UserInfo | null>("sign_in_again_oauth");
+export const signInAgainOAuth = (accountId: string) =>
+  invoke<UserInfo | null>("sign_in_again_oauth", { accountId });
 
 export const restoreSession = () => invoke<UserInfo | null>("restore_session");
 

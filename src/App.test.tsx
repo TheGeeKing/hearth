@@ -140,7 +140,7 @@ describe("App", () => {
     await settle();
     await type($(host, "input[type=password]"), "secret");
     await click(button(host, "Sign in again"));
-    expect(callsTo("sign_in_again_password")).toEqual([{ password: "secret" }]);
+    expect(callsTo("sign_in_again_password")).toEqual([{ accountId: "acc-amy", password: "secret" }]);
     expect($(host, "[role=dialog]")).toBeNull();
     expect($(host, "#chat")).not.toBeNull();
     expect($(host, "#chat")).not.toBe(before);

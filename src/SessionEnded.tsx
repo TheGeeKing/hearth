@@ -119,7 +119,7 @@ export default function SessionEnded(props: {
                 class="stack"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  void signIn(() => signInAgainPassword(password()));
+                  void signIn(() => signInAgainPassword(props.user.account_id, password()));
                 }}
               >
                 <input
@@ -142,7 +142,7 @@ export default function SessionEnded(props: {
               </Show>
             </Match>
             <Match when={info()?.supports_oauth}>
-              <button class="primary" onClick={() => signIn(signInAgainOAuth)} disabled={busy()}>
+              <button class="primary" onClick={() => signIn(() => signInAgainOAuth(props.user.account_id))} disabled={busy()}>
                 {busy() ? "Waiting for the browser…" : "Sign in again"}
               </button>
               <Show when={hasPassword()}>

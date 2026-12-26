@@ -47,6 +47,7 @@ describe("the pop-up of an ended session", () => {
     await click(button(host, "Sign in again"));
     await settle();
     expect(onSignedIn).toHaveBeenCalledWith(user);
+    expect(callsTo("sign_in_again_oauth")).toEqual([{ accountId: "a1" }]);
   });
 
   it("offers both ways when the server has both", async () => {

@@ -39,9 +39,13 @@ struct Ended {
 
 impl Ended {
     /// The active account, read from its client and its saved session: a dead session
-    /// answers no request.
-    async fn active(state: &AppState) -> CmdResult<Self> {
-        let account_id = state.active_account_id().await.ok_or("Not signed in")?;
+    /// answers no request. It must be the one the user signs in to: a password must not
+    /// go to the server of another account.
+    async fn active(state: &AppState, account_id: String) -> CmdResult<Self> {
+        let _switching = state.switching.lock().await;
+        if !state.is_active(&account_id).await {
+            return Err("Another account is on screen now.".into());
+        }
         let client = state.client.lock().await.clone().ok_or("Not signed in")?;
         let stored = session::load(&account_id)
             .map_err(|e| format!("{e:#}"))?
@@ -138,15 +142,12 @@ async fn restore_device_keys(signed_in: &Client, raw: &Raw<DeviceKeys>) -> CmdRe
 
 /// An earlier sign-in worked, but the account could not be opened with it: try that
 /// again, with the tokens that were saved.
-async fn resume(app: &AppHandle, state: &AppState) -> CmdResult<Option<UserInfo>> {
+async fn resume(app: &AppHandle, state: &AppState, id: &str) -> CmdResult<Option<UserInfo>> {
     let _switching = state.switching.lock().await;
-    let Some(id) = state.active_account_id().await else {
-        return Ok(None);
-    };
-    if state.client.lock().await.is_some() {
+    if !state.is_active(id).await || state.client.lock().await.is_some() {
         return Ok(None);
     }
-    auth::open_active(app, state, &id).await.map(Some)
+    auth::open_active(app, state, id).await.map(Some)
 }
 
 /// Save the new tokens and reopen the account with them. The user may have moved on
@@ -194,12 +195,13 @@ async fn reopen(
 pub async fn sign_in_again_password(
     app: AppHandle,
     state: State<'_, AppState>,
+    account_id: String,
     password: String,
 ) -> CmdResult<Option<UserInfo>> {
-    if let Some(info) = resume(&app, &state).await? {
+    if let Some(info) = resume(&app, &state, &account_id).await? {
         return Ok(Some(info));
     }
-    let ended = Ended::active(&state).await?;
+    let ended = Ended::active(&state, account_id).await?;
     let client = ended.temporary_client().await?;
     with_password(&client, &ended.user_id, &ended.device_id, &password).await?;
     let auth = confirm(
@@ -238,11 +240,12 @@ async fn with_password(
 pub async fn sign_in_again_oauth(
     app: AppHandle,
     state: State<'_, AppState>,
+    account_id: String,
 ) -> CmdResult<Option<UserInfo>> {
-    if let Some(info) = resume(&app, &state).await? {
+    if let Some(info) = resume(&app, &state, &account_id).await? {
         return Ok(Some(info));
     }
-    let ended = Ended::active(&state).await?;
+    let ended = Ended::active(&state, account_id).await?;
     let client = ended.temporary_client().await?;
     let same = Some((&ended.user_id, &ended.device_id));
     auth::oauth_flow(&app, &client, same).await?;
@@ -266,6 +269,12 @@ mod tests {
     };
 
     use super::*;
+
+    #[tokio::test]
+    async fn an_account_that_is_not_on_screen_is_refused() {
+        let error = Ended::active(&AppState::default(), "a".into()).await;
+        assert_eq!(error.err().unwrap(), "Another account is on screen now.");
+    }
 
     const LOGIN: &str = "/_matrix/client/v3/login";
     const QUERY: &str = "/_matrix/client/v3/keys/query";
