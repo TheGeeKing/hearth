@@ -39,7 +39,7 @@ chacha20poly1305 = "0.11"
 # Keyring, KWallet) on Linux. Without a backend feature keyring uses a mock
 # store that forgets everything. "crypto-rust" is for the Secret Service session.
 keyring = { version = "3", features = ["windows-native", "sync-secret-service", "crypto-rust"] }
-matrix-sdk-base = "0.20.0"
+matrix-sdk-base = "0.21.0"
 matrix-sdk-ui = "0.20.0"
 ammonia = "4"
 # In-memory full-text index for message search (the SDK's own is exact-word only)
@@ -72,7 +72,7 @@ tauri-plugin-updater = "2"
 # Calls into the Kotlin side (Keystore, assets, background service). Same
 # versions as wry's, so nothing extra is compiled.
 [target.'cfg(target_os = "android")'.dependencies]
-jni = "0.21"
+jni = "0.22"
 ndk-context = "0.1"
 # TLS (reqwest) verifies certificates through Android's trust store, which needs
 # a one-time hand of the JVM; see android_bridge::init_tls. jni 0.22 is this
@@ -87,13 +87,13 @@ webkit2gtk = { version = "3", features = ["v2_40"] }
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
-windows-core = "0.62"
+windows-core = "0.100"
 
 
 # Mock homeserver, for the tests that run the SDK's real sync and event cache.
 [dev-dependencies]
 matrix-sdk = { version = "0.20.0", features = ["testing"] }
-matrix-sdk-test = "0.20.0"
+matrix-sdk-test = "0.21.0"
 # The server behind it, for endpoints it has no ready-made answer for.
 wiremock = "0.6.5"
 
