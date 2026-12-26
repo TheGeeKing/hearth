@@ -212,6 +212,53 @@ describe("App", () => {
     expect($(host, "[role=dialog]")).toBeNull();
   });
 
+  it("a sign-in reply that comes during a sign-out leaves the screen alone until it is done", async () => {
+    const [signIn, out] = [deferred<unknown>(), deferred<unknown>()];
+    const restores = [user("amy"), null];
+    backend({
+      restore_session: () => restores.shift(),
+      logout: () => out.promise,
+      sign_in_again_password: () => signIn.promise,
+    });
+    const host = mount(() => <App />);
+    await settle();
+    const chat = $(host, "#chat");
+    fire("session-expired", "acc-amy");
+    await settle();
+    await type($(host, "input[type=password]"), "secret");
+    await click(button(host, "Sign in again"));
+    await click($(host, "#signout"));
+    signIn.resolve(user("amy"));
+    await settle();
+    // Not a fresh chat: the one that is going away.
+    expect($(host, "#chat")).toBe(chat);
+    out.resolve(undefined);
+    await settle();
+    expect($(host, "#chat")).toBeNull();
+    expect($(host, "#login")).not.toBeNull();
+  });
+
+  it("a sign-in reply that comes just after a sign-out does not bring the account back either", async () => {
+    const [signIn, next] = [deferred<unknown>(), deferred<unknown>()];
+    const restores = [user("amy"), next.promise];
+    backend({ restore_session: () => restores.shift(), sign_in_again_password: () => signIn.promise });
+    const host = mount(() => <App />);
+    await settle();
+    const chat = $(host, "#chat");
+    fire("session-expired", "acc-amy");
+    await settle();
+    await type($(host, "input[type=password]"), "secret");
+    await click(button(host, "Sign in again"));
+    await click($(host, "#signout"));
+    expect(callsTo("logout")).toHaveLength(1);
+    signIn.resolve(user("amy"));
+    await settle();
+    expect($(host, "#chat")).toBe(chat);
+    next.resolve(user("bob"));
+    await settle();
+    expect($(host, "#chat")!.textContent).toContain("@bob:hs.org");
+  });
+
   it("a sign-in reply that comes during a switch does not cancel the switch", async () => {
     const [signIn, change] = [deferred<unknown>(), deferred<unknown>()];
     backend({

@@ -47,6 +47,8 @@ function App() {
 
   /** Counts the changes of account, so that one overtaken by another gives up. */
   let turn = 0;
+  /** The account on screen is being signed out: its chat stays until the next screen. */
+  let signingOut = false;
 
   /**
    * Open the chat of an account, once what it needs from the start is read. The
@@ -120,8 +122,8 @@ function App() {
    */
   function signedInAgain(accountId: string, user: UserInfo | null) {
     setEnded((now) => (now?.accountId === accountId ? null : now));
-    // While another account is on its way, the reply is late: that one stays.
-    if (user && signedInUser()?.account_id === accountId) void show(user);
+    // The reply is late while another account is on its way, or this one on its way out.
+    if (user && !signingOut && signedInUser()?.account_id === accountId) void show(user);
   }
 
   function showSignedOut(notice?: string) {
@@ -133,6 +135,7 @@ function App() {
   async function signOut() {
     const gone = signedInUser()?.user_id;
     turn++;
+    signingOut = true;
     try {
       await logout();
       if (gone) forget(gone);
@@ -141,6 +144,8 @@ function App() {
       else showSignedOut();
     } catch (e) {
       showSignedOut(`Sign-out problem: ${e}`);
+    } finally {
+      signingOut = false;
     }
   }
 
