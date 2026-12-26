@@ -4,7 +4,7 @@ const two = [
   { account_id: "a1", user_id: "@alex:matrix.org", active: true },
   { account_id: "a2", user_id: "@alex:example.org", active: false },
 ];
-const second = { account_id: "a2", user_id: "@alex:example.org", device_id: "D2", homeserver: "https://example.org" };
+const second = { account_id: "a2", user_id: "@alex:example.org", device_id: "D2", homeserver: "https://example.org", session_ended: false };
 
 /** The backend keeps a click on a pop-up until the page takes it. */
 const click = async (page: import("@playwright/test").Page, request: Record<string, unknown> | null) => {

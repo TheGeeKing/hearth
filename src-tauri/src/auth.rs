@@ -1,24 +1,31 @@
 //! Sign-in, session restore and sign-out commands.
 
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, Mutex as StdMutex, PoisonError},
+    time::Duration,
+};
 
 #[cfg(not(target_os = "android"))]
 use matrix_sdk::utils::local_server::{LocalServerBuilder, LocalServerResponse};
 use matrix_sdk::{
     Client, SessionChange, SqliteStoreConfig,
     authentication::oauth::{
-        ClientRegistrationData,
+        ClientRegistrationData, OAuthAuthorizationData,
         registration::{ApplicationType, ClientMetadata, Localized, OAuthGrantType},
     },
     encryption::{BackupDownloadStrategy, EncryptionSettings},
     reqwest::Url,
-    ruma::{api::client::session::get_login_types::v3::LoginType, serde::Raw},
+    ruma::{
+        OwnedDeviceId, OwnedUserId, api::client::session::get_login_types::v3::LoginType,
+        serde::Raw,
+    },
     utils::UrlOrQuery,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, broadcast};
 
 use crate::{
     background::{self, Loaded},
@@ -26,7 +33,7 @@ use crate::{
 };
 
 /// Name shown on the consent screen and in the user's device list.
-const CLIENT_NAME: &str = "Hearth";
+pub(crate) const CLIENT_NAME: &str = "Hearth";
 /// Home page advertised to the OAuth server during client registration, shown
 /// on the consent screen so users can tell which app they are authorizing.
 // On Android the redirect scheme must be the reverse of this host (io.github.thegeeking.*).
@@ -48,12 +55,50 @@ pub struct AppState {
     active_id: Mutex<Option<String>>,
     /// Every account opened in this run, active or syncing in the background.
     pub(crate) accounts: Mutex<HashMap<String, Loaded>>,
+    /// Held while the active account changes, or something is done to it that must
+    /// not hit the next one: switching, signing in or out, the end of a session.
+    pub(crate) switching: Mutex<()>,
+    /// Accounts whose session the server ended, until they are signed in again.
+    ended: StdMutex<HashSet<String>>,
+    /// Accounts being signed out: still saved until the server was told, but nothing
+    /// may open them again.
+    leaving: StdMutex<HashSet<String>>,
 }
 
 impl AppState {
     /// ID of the active account.
     pub async fn active_account_id(&self) -> Option<String> {
         self.active_id.lock().await.clone()
+    }
+
+    fn ended(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
+        self.ended.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn leaving(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
+        self.leaving.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether an account is signed in, and not on its way out.
+    pub(crate) fn may_open(&self, index: &session::Index, id: &str) -> bool {
+        index.accounts.iter().any(|a| a.id == id) && !self.leaving().contains(id)
+    }
+
+    /// The server accepts this account again, or it is gone.
+    pub(crate) fn clear_ended(&self, id: &str) {
+        self.ended().remove(id);
+    }
+
+    /// What the UI is told about an account.
+    fn info(&self, id: &str, client: &Client) -> Option<UserInfo> {
+        let meta = client.session_meta()?;
+        Some(UserInfo {
+            account_id: id.to_owned(),
+            user_id: meta.user_id.to_string(),
+            device_id: meta.device_id.to_string(),
+            homeserver: client.homeserver().to_string(),
+            session_ended: self.ended().contains(id),
+        })
     }
 
     pub async fn is_active(&self, id: &str) -> bool {
@@ -86,18 +131,9 @@ pub struct UserInfo {
     pub user_id: String,
     pub device_id: String,
     pub homeserver: String,
-}
-
-impl UserInfo {
-    fn from_client(account_id: &str, client: &Client) -> Option<Self> {
-        let meta = client.session_meta()?;
-        Some(Self {
-            account_id: account_id.to_owned(),
-            user_id: meta.user_id.to_string(),
-            device_id: meta.device_id.to_string(),
-            homeserver: client.homeserver().to_string(),
-        })
-    }
+    /// The server is known to have ended its session, maybe while the account was
+    /// in the background.
+    pub session_ended: bool,
 }
 
 /// Where the client should connect.
@@ -218,9 +254,11 @@ async fn fresh_client(app: &AppHandle, server: &str) -> anyhow::Result<Fresh> {
 
 /// Persist the new account, make it the active one and make the client available.
 async fn finish_sign_in(app: &AppHandle, state: &AppState, fresh: Fresh) -> CmdResult<UserInfo> {
+    let _switching = state.switching.lock().await;
     match register(&fresh) {
         Ok(()) => {
             let Fresh { client, id, .. } = fresh;
+            persist_tokens(&client, &id)?;
             track(app, state, &id, client).await;
             activate(app, state, &id).await
         }
@@ -272,34 +310,70 @@ async fn deactivate(app: &AppHandle, state: &AppState) -> Option<String> {
     state.active_id.lock().await.take()
 }
 
-/// Register a signed-in client: desktop notifications, and a watcher for token
-/// refreshes and revocation.
+/// Call `on_expired` each time the server rejects the session for good.
+///
+/// The SDK's channel holds a single event, and every request that fails on a dead
+/// session sends one: missing some is normal. The newest is still delivered next,
+/// so a lag must not end the loop, or the expiry would never be reported.
+async fn watch_session<F: Future<Output = ()>>(
+    mut changes: broadcast::Receiver<SessionChange>,
+    on_expired: impl Fn() -> F,
+) {
+    loop {
+        match changes.recv().await {
+            Ok(SessionChange::UnknownToken(_)) => on_expired().await,
+            // Saved by the callback set in `save_renewed_tokens`.
+            Ok(SessionChange::TokensRefreshed) => {}
+            Err(broadcast::error::RecvError::Lagged(_)) => {}
+            Err(broadcast::error::RecvError::Closed) => break,
+        }
+    }
+}
+
+/// Save the tokens each time the SDK renews them.
+///
+/// The SDK calls this during the refresh itself. The server may accept a refresh
+/// token only once, so a renewed one that is not saved ends the session at the
+/// next launch.
+fn save_renewed_tokens(
+    client: &Client,
+    save: impl Fn(&Client) -> anyhow::Result<()> + Send + Sync + 'static,
+) -> matrix_sdk::Result<()> {
+    client.set_session_callbacks(
+        // Only used when several processes share a session, which Hearth never does.
+        Box::new(|client| {
+            client
+                .session_tokens()
+                .ok_or_else(|| "the client has no session".into())
+        }),
+        Box::new(move |client| {
+            save(&client)
+                .or_else(|e| {
+                    tracing::warn!("could not save renewed tokens, trying again: {e:#}");
+                    save(&client)
+                })
+                .map_err(Into::into)
+        }),
+    )
+}
+
+/// Keep the saved session of this account up to date with its client.
+fn persist_tokens(client: &Client, id: &str) -> CmdResult<()> {
+    let id = id.to_owned();
+    save_renewed_tokens(client, move |client| session::update_tokens(&id, client)).map_err(err)
+}
+
+/// Register a signed-in client: desktop notifications, and a watcher for
+/// revocation.
 async fn track(app: &AppHandle, state: &AppState, id: &str, client: Client) {
     crate::notifications::register(&client, app.clone(), id.to_owned()).await;
     crate::knocking::register(&client, app.clone(), id.to_owned());
 
-    let mut changes = client.subscribe_to_session_changes();
-    let watched = client.clone();
+    let changes = client.subscribe_to_session_changes();
     let app_handle = app.clone();
     let watched_id = id.to_owned();
     let watcher = tauri::async_runtime::spawn(async move {
-        while let Ok(change) = changes.recv().await {
-            match change {
-                SessionChange::TokensRefreshed => {
-                    if let Err(e) = session::update_tokens(&watched_id, &watched) {
-                        tracing::warn!("could not save refreshed tokens: {e:#}");
-                    }
-                }
-                SessionChange::UnknownToken(_) => {
-                    let state = app_handle.state::<AppState>();
-                    if state.is_active(&watched_id).await {
-                        let _ = app_handle.emit("session-expired", ());
-                    } else {
-                        expire_background(&app_handle, &watched_id).await;
-                    }
-                }
-            }
-        }
+        watch_session(changes, || expired(&app_handle, &watched_id)).await;
     });
     state
         .accounts
@@ -308,26 +382,64 @@ async fn track(app: &AppHandle, state: &AppState, id: &str, client: Client) {
         .insert(id.to_owned(), Loaded::new(client, watcher));
 }
 
-/// A background account's session was revoked: forget it, and tell the UI.
-async fn expire_background(app: &AppHandle, id: &str) {
-    background::stop(app, id).await;
+/// The server ended this account's session: stop syncing it, which can only fail
+/// from now on, and tell the UI. Nothing is deleted: that waits for the user to
+/// sign out.
+async fn expired(app: &AppHandle, id: &str) {
     let state = app.state::<AppState>();
-    let removed = state.accounts.lock().await.remove(id);
-    if let Some(loaded) = removed {
-        loaded.watcher.abort();
+    // The account must not change between the check and stopping its sync.
+    let _switching = state.switching.lock().await;
+    state.ended().insert(id.to_owned());
+    if state.is_active(id).await {
+        let _ = app.emit("session-expired", id);
+        app.state::<crate::rooms::ChatState>().stop_sync().await;
+        // Decrypted copies: they must not stay behind while nobody is signed in.
+        crate::media::clear_opened_files(app);
+        return;
     }
+    background::stop(app, id).await;
     let user_id = session::load_index()
         .ok()
         .and_then(|i| i.accounts.into_iter().find(|a| a.id == id))
         .map(|a| a.user_id);
-    forget(app, id);
     let _ = app.emit("account-expired", user_id);
 }
 
-/// Delete an account's saved session and local store.
+/// Close an account, active or not, without touching what is saved, so that it can
+/// be opened again from its saved session.
+pub(crate) async fn close(app: &AppHandle, state: &AppState, id: &str) {
+    if state.is_active(id).await {
+        deactivate(app, state).await;
+    } else {
+        background::stop(app, id).await;
+    }
+    if let Some(loaded) = state.accounts.lock().await.remove(id) {
+        loaded.watcher.abort();
+    }
+}
+
+/// Open an account that was closed as the active one. When that fails it stays the
+/// active one, without a client: opening it can be tried again, and signing out
+/// deletes its data.
+pub(crate) async fn open_active(
+    app: &AppHandle,
+    state: &AppState,
+    id: &str,
+) -> CmdResult<UserInfo> {
+    *state.active_id.lock().await = Some(id.to_owned());
+    load_client(app, id).await?;
+    activate(app, state, id).await
+}
+
+/// Delete an account's saved session, local store and mutes.
 fn forget(app: &AppHandle, id: &str) {
     crate::media::clear_opened_files(app);
     if let Ok(mut index) = session::load_index() {
+        if let Some(account) = index.accounts.iter().find(|a| a.id == id)
+            && let Err(e) = crate::settings::forget_mutes(app, &account.user_id)
+        {
+            tracing::warn!("could not delete the mutes of account {id}: {e:#}");
+        }
         index.remove(id);
         let _ = session::save_index(&index);
     }
@@ -347,7 +459,7 @@ fn forget(app: &AppHandle, id: &str) {
 
 /// Make an opened account the active one. The previous active account moves to
 /// background sync.
-async fn activate(app: &AppHandle, state: &AppState, id: &str) -> CmdResult<UserInfo> {
+pub(crate) async fn activate(app: &AppHandle, state: &AppState, id: &str) -> CmdResult<UserInfo> {
     let client = state
         .accounts
         .lock()
@@ -355,7 +467,7 @@ async fn activate(app: &AppHandle, state: &AppState, id: &str) -> CmdResult<User
         .get(id)
         .map(|l| l.client.clone())
         .ok_or("Unknown account")?;
-    let info = UserInfo::from_client(id, &client).ok_or("client has no session")?;
+    let info = state.info(id, &client).ok_or("client has no session")?;
     // A client never runs two sync services: take it off the background first.
     background::stop(app, id).await;
     let previous = deactivate(app, state).await;
@@ -384,6 +496,8 @@ pub(crate) async fn load_client(app: &AppHandle, id: &str) -> CmdResult<Client> 
     )
     .await
     .map_err(err)?;
+    // Before the session is restored: that already sends requests.
+    persist_tokens(&client, id)?;
     client
         .restore_session(stored.auth.into_auth_session())
         .await
@@ -479,25 +593,45 @@ pub async fn login_oauth(
     server: String,
 ) -> CmdResult<UserInfo> {
     let fresh = fresh_client(&app, &server).await.map_err(err)?;
-    if let Err(e) = oauth_flow(&app, &fresh.client).await {
+    if let Err(e) = oauth_flow(&app, &fresh.client, None).await {
         fresh.discard();
         return Err(e);
     }
     finish_sign_in(&app, &state, fresh).await
 }
 
-/// The browser round trip of an OAuth sign-in.
-async fn oauth_flow(app: &AppHandle, client: &Client) -> CmdResult<()> {
+/// Ask the server for the page where the user signs in. `same` is the account and
+/// device to sign in again; without it, the user picks an account for a new device.
+pub(crate) async fn authorization(
+    client: &Client,
+    redirect_uri: Url,
+    same: Option<(&OwnedUserId, &OwnedDeviceId)>,
+) -> CmdResult<OAuthAuthorizationData> {
+    let registration = client_metadata(redirect_uri.clone()).map_err(err)?;
+    let device_id = same.map(|(_, device_id)| device_id.clone());
+    let mut login = client
+        .oauth()
+        .login(redirect_uri, device_id, Some(registration), None);
+    if let Some((user_id, _)) = same {
+        login = login.user_id_hint(user_id);
+    }
+    login
+        .build()
+        .await
+        .map_err(|e| format!("Could not start sign-in: {e}"))
+}
+
+/// The browser round trip of an OAuth sign-in. See `authorization` for `same`.
+pub(crate) async fn oauth_flow(
+    app: &AppHandle,
+    client: &Client,
+    same: Option<(&OwnedUserId, &OwnedDeviceId)>,
+) -> CmdResult<()> {
     let oauth = client.oauth();
 
     let (redirect_uri, redirect) = oauth_redirect().await?;
 
-    let registration = client_metadata(redirect_uri.clone()).map_err(err)?;
-    let auth_data = oauth
-        .login(redirect_uri, None, Some(registration), None)
-        .build()
-        .await
-        .map_err(|e| format!("Could not start sign-in: {e}"))?;
+    let auth_data = authorization(client, redirect_uri, same).await?;
 
     app.opener()
         .open_url(auth_data.url.as_str(), None::<&str>)
@@ -562,11 +696,12 @@ pub async fn restore_session(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> CmdResult<Option<UserInfo>> {
+    let _switching = state.switching.lock().await;
     if let (Some(client), Some(id)) = (
         state.client.lock().await.as_ref(),
         state.active_id.lock().await.as_ref(),
     ) {
-        return Ok(UserInfo::from_client(id, client));
+        return Ok(state.info(id, client));
     }
     session::migrate_legacy(&app_data(&app)?).map_err(err)?;
     let Some(id) = session::load_index().map_err(err)?.active_id() else {
@@ -614,14 +749,17 @@ pub async fn switch_account(
     state: State<'_, AppState>,
     account_id: String,
 ) -> CmdResult<UserInfo> {
+    let _switching = state.switching.lock().await;
     let mut index = session::load_index().map_err(err)?;
-    if !index.accounts.iter().any(|a| a.id == account_id) {
+    if !state.may_open(&index, &account_id) {
         return Err("Unknown account".into());
     }
     if state.active_id.lock().await.as_deref() == Some(account_id.as_str())
         && let Some(client) = state.client.lock().await.as_ref()
     {
-        return UserInfo::from_client(&account_id, client).ok_or_else(|| "no session".into());
+        return state
+            .info(&account_id, client)
+            .ok_or_else(|| "no session".into());
     }
     load_client(&app, &account_id).await?;
     let info = activate(&app, &state, &account_id).await?;
@@ -634,10 +772,14 @@ pub async fn switch_account(
 /// local data. Other accounts stay signed in; `restore_session` opens the next one.
 #[tauri::command]
 pub async fn logout(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    let switching = state.switching.lock().await;
     let Some(id) = deactivate(&app, &state).await else {
         return Ok(());
     };
     let loaded = state.accounts.lock().await.remove(&id);
+    state.leaving().insert(id.clone());
+    // Not held for the request: a slow server must not block the other accounts.
+    drop(switching);
     if let Some(loaded) = loaded {
         loaded.watcher.abort();
         // Best effort: still clear local data if the server is unreachable.
@@ -645,7 +787,97 @@ pub async fn logout(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()>
             tracing::warn!("server logout failed: {e}");
         }
     }
+    let _switching = state.switching.lock().await;
     forget(&app, &id);
+    state.clear_ended(&id);
+    state.leaving().remove(&id);
     crate::background::update_keep_alive(&app);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn an_account_on_its_way_out_is_not_opened_again() {
+        let state = AppState::default();
+        let index = session::Index {
+            accounts: vec![session::AccountMeta {
+                id: "a".into(),
+                user_id: "@a:x".into(),
+            }],
+            ..Default::default()
+        };
+        assert!(state.may_open(&index, "a"));
+        assert!(!state.may_open(&index, "b"));
+        state.leaving().insert("a".into());
+        assert!(!state.may_open(&index, "a"));
+    }
+
+    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+    use serde_json::json;
+    use wiremock::{
+        Mock, ResponseTemplate,
+        matchers::{method, path},
+    };
+
+    use super::*;
+
+    /// Several requests fail together on a dead session: the channel holds one
+    /// event, so the watcher lags. It must report the expiry all the same.
+    #[tokio::test]
+    async fn an_expiry_is_reported_when_many_requests_fail_at_once() {
+        let (sender, changes) = broadcast::channel(1);
+        let expired = AtomicUsize::new(0);
+        for _ in 0..3 {
+            sender
+                .send(SessionChange::UnknownToken(Default::default()))
+                .unwrap();
+        }
+        drop(sender);
+        watch_session(changes, || async {
+            expired.fetch_add(1, Ordering::SeqCst);
+        })
+        .await;
+        assert_eq!(expired.load(Ordering::SeqCst), 1);
+    }
+
+    /// Nobody listens to session changes here: the renewed tokens are saved by
+    /// the refresh itself, and a write that fails once is tried again.
+    #[tokio::test]
+    async fn renewed_tokens_are_saved_by_the_refresh() {
+        let server = MatrixMockServer::new().await;
+        Mock::given(method("POST"))
+            .and(path("/_matrix/client/v3/refresh"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "access_token": "new-access",
+                "refresh_token": "new-refresh",
+            })))
+            .expect(1)
+            .mount(server.server())
+            .await;
+        let signed_in = server.client_builder().build().await;
+        let mut session = signed_in.matrix_auth().session().unwrap();
+        session.tokens.refresh_token = Some("old-refresh".to_owned());
+        let client = server.client_builder().unlogged().build().await;
+
+        let tries = AtomicUsize::new(0);
+        let saved = Arc::new(StdMutex::new(None));
+        let store = saved.clone();
+        save_renewed_tokens(&client, move |client| {
+            if tries.fetch_add(1, Ordering::SeqCst) == 0 {
+                anyhow::bail!("the credential store is busy");
+            }
+            *store.lock().unwrap() = client.session_tokens();
+            Ok(())
+        })
+        .unwrap();
+        client.restore_session(session).await.unwrap();
+        client.refresh_access_token().await.unwrap();
+
+        let saved = saved.lock().unwrap().clone().expect("tokens were saved");
+        assert_eq!(saved.access_token, "new-access");
+        assert_eq!(saved.refresh_token.as_deref(), Some("new-refresh"));
+    }
 }

@@ -36,6 +36,10 @@ export class Proxy {
   sends: Sent[] = [];
   /** How many sync requests reached the homeserver. */
   syncs = 0;
+  /** The access token the app used last. */
+  private token = "";
+  private refused = new Set<string>();
+  private holds: { path: RegExp; waiting: number; until: Promise<void> }[] = [];
   private current: Mode = "online";
   private sockets = new Set<Socket>();
   private server = http.createServer((req, res) => this.handle(req, res));
@@ -70,6 +74,31 @@ export class Proxy {
     if (next === "offline" || next === "lose-send-replies") this.cut();
   }
 
+  /**
+   * From now on the app's access token is refused, as a homeserver does once it expired. The
+   * device and its keys stay, and a new token works.
+   */
+  refuseToken() {
+    if (!this.token) throw new Error("the app has not used a token yet");
+    this.refused.add(this.token);
+    // A sync still waiting at the homeserver was let in before.
+    this.cut();
+  }
+
+  /** Keep requests to a path waiting until `release`, to decide what ends first. */
+  hold(path: RegExp): { waiting: () => number; release: () => void } {
+    let release = () => {};
+    const hold = { path, waiting: 0, until: new Promise<void>((done) => (release = done)) };
+    this.holds.push(hold);
+    return {
+      waiting: () => hold.waiting,
+      release: () => {
+        this.holds = this.holds.filter((h) => h !== hold);
+        release();
+      },
+    };
+  }
+
   /** Cut every connection that is open. */
   private cut() {
     for (const socket of this.sockets) socket.destroy();
@@ -84,6 +113,20 @@ export class Proxy {
   private handle(req: http.IncomingMessage, res: http.ServerResponse) {
     if (this.current === "offline") return req.socket.destroy();
     const path = req.url ?? "/";
+    const hold = this.holds.find((h) => req.method === "POST" && h.path.test(path));
+    if (hold) {
+      hold.waiting++;
+      void hold.until.then(() => this.handle(req, res));
+      return;
+    }
+    const token = req.headers.authorization;
+    if (token && this.refused.has(token)) {
+      req.resume();
+      res.writeHead(401, { "content-type": "application/json" });
+      res.end(JSON.stringify({ errcode: "M_UNKNOWN_TOKEN", error: "Access token has expired" }));
+      return;
+    }
+    if (token) this.token = token;
     const send = req.method === "PUT" ? SEND.exec(path) : null;
     if (SYNC.test(path)) this.syncs++;
     if (!send) return this.current === "lose-send-replies" ? req.socket.destroy() : this.forward(req, res, path);

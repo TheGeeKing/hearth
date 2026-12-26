@@ -1,5 +1,4 @@
-// Drafts and prefs: what survives a restart (localStorage), and what a corrupt
-// or unavailable storage does.
+// Drafts and prefs: what is kept, and what a corrupt storage does.
 import { describe, expect, it, vi } from "vitest";
 import { loadDraft, saveDraft } from "./drafts";
 
@@ -18,18 +17,13 @@ describe("drafts", () => {
     saveDraft("!a:x", null, "hello");
     saveDraft("!a:x", null, "   \n ");
     expect(loadDraft("!a:x")).toBe("");
-    expect(localStorage.length).toBe(0);
   });
 
-  it("survives storage that throws", () => {
-    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-      throw new Error("denied");
-    });
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new Error("full");
-    });
-    expect(() => saveDraft("!a:x", null, "x")).not.toThrow();
-    expect(loadDraft("!a:x")).toBe("");
+  it("never writes one to this webview's storage, which is plain text", () => {
+    const set = vi.spyOn(Storage.prototype, "setItem");
+    saveDraft("!a:x", null, "secret");
+    expect(set).not.toHaveBeenCalled();
+    set.mockRestore();
   });
 });
 

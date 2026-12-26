@@ -135,6 +135,10 @@ impl Settings {
         self.account_mutes.entry(user_id.to_owned()).or_default()
     }
 
+    fn forget_mutes(&mut self, user_id: &str) {
+        self.account_mutes.remove(user_id);
+    }
+
     /// Give mutes from before accounts had their own to every signed-in account,
     /// which keeps what each of them did. Returns whether anything moved.
     fn migrate_mutes(&mut self, accounts: &[String]) -> bool {
@@ -214,6 +218,11 @@ fn load_in(path: &std::path::Path, accounts: &[String]) -> Settings {
 /// can't be read: saving the defaults plus this change would erase the rest.
 pub fn change(app: &AppHandle, apply: impl FnOnce(&mut Settings)) -> Result<Settings> {
     change_in(&settings_path(app)?, &accounts_signed_in(), apply)
+}
+
+/// Delete what an account muted, when it is signed out.
+pub fn forget_mutes(app: &AppHandle, user_id: &str) -> Result<()> {
+    change(app, |settings| settings.forget_mutes(user_id)).map(drop)
 }
 
 fn unreadable_defaults() -> Settings {
@@ -629,6 +638,20 @@ mod tests {
 
         // Muting on one account leaves the other alone.
         settings.mutes_mut("@a:x").rooms.remove("!room:x");
+        assert!(settings.mutes_of("@b:x").rooms.contains_key("!room:x"));
+    }
+
+    #[test]
+    fn signing_out_forgets_the_mutes_of_that_account_only() {
+        let mut settings = Settings::default();
+        for account in ["@a:x", "@b:x"] {
+            let mutes = settings.mutes_mut(account);
+            mutes.rooms.insert("!room:x".into(), u64::MAX);
+            mutes.users.insert("@spam:x".into());
+        }
+        settings.forget_mutes("@a:x");
+        let text = serde_json::to_string(&settings).unwrap();
+        assert!(!text.contains("@a:x"));
         assert!(settings.mutes_of("@b:x").rooms.contains_key("!room:x"));
     }
 

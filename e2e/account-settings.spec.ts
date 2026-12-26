@@ -143,7 +143,7 @@ test.describe("my account", () => {
         { account_id: "a1", user_id: "@alex:matrix.org", active: true },
         { account_id: "a2", user_id: "@work:example.org", active: false },
       ]);
-      f.answer("switch_account", { account_id: "a2", user_id: "@work:example.org", device_id: "D2", homeserver: "https://example.org" });
+      f.answer("switch_account", { account_id: "a2", user_id: "@work:example.org", device_id: "D2", homeserver: "https://example.org", session_ended: false });
     });
     await openPage(app, "My account");
     await app.getByLabel("Display name").fill("Alexandra");

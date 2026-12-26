@@ -124,6 +124,11 @@ impl ChatState {
             open.task.abort();
             open.typing_task.abort();
         }
+        self.stop_sync().await;
+    }
+
+    /// Stop only the sync: what is on screen stays.
+    pub async fn stop_sync(&self) {
         if let Some(sync) = self.sync.lock().await.take() {
             sync.room_list_task.abort();
             sync.service.stop().await;

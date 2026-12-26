@@ -62,6 +62,34 @@ export class Matrix {
     return (text ? JSON.parse(text) : {}) as T;
   }
 
+  /** The ID of the app's device: the one it named itself. */
+  async appDevice(): Promise<string> {
+    const { devices } = await this.call<{ devices: { device_id: string; display_name?: string }[] }>("GET", "/devices");
+    const mine = devices.filter((d) => d.display_name === "Hearth");
+    if (mine.length !== 1) throw new Error(`expected one Hearth device, found ${mine.length}`);
+    return mine[0].device_id;
+  }
+
+  /** Remove a device, as signing it out from elsewhere does: its tokens and its public keys go. */
+  async removeDevice(deviceId: string): Promise<void> {
+    const path = `${HOMESERVER}/_matrix/client/v3/delete_devices`;
+    const headers = { authorization: `Bearer ${this.user.accessToken}`, "content-type": "application/json" };
+    const ask = (auth?: Json) => fetch(path, { method: "POST", headers, body: JSON.stringify({ devices: [deviceId], auth }) });
+    const first = await ask();
+    if (first.ok) return;
+    const { session } = (await first.json()) as { session?: string };
+    const identifier = { type: "m.id.user", user: this.user.userId };
+    const res = await ask({ type: "m.login.password", identifier, password: this.user.password, session });
+    if (!res.ok) throw new Error(`removing a device: ${res.status} ${await res.text()}`);
+  }
+
+  /** Whether the homeserver has public keys for a device. */
+  async hasDeviceKeys(deviceId: string): Promise<boolean> {
+    const { userId } = this.user;
+    const { device_keys } = await this.call<{ device_keys: Record<string, Record<string, unknown>> }>("POST", "/keys/query", { device_keys: { [userId]: [] } });
+    return !!device_keys[userId]?.[deviceId];
+  }
+
   /** Returns the room's ID. */
   async createRoom(options: Json = {}): Promise<string> {
     return (await this.call<{ room_id: string }>("POST", "/createRoom", options)).room_id;

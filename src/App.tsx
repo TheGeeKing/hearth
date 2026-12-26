@@ -1,7 +1,8 @@
-import { createSignal, Match, Show, Switch, untrack } from "solid-js";
+import { createSignal, flush, Match, Show, Switch, untrack } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
 import Chat from "./Chat";
 import Login from "./Login";
+import SessionEnded from "./SessionEnded";
 import UpdateBanner from "./UpdateBanner";
 import { logout, restoreSession, switchAccount, type UserInfo } from "./lib/api";
 import { checkForUpdate } from "./lib/updater";
@@ -9,8 +10,9 @@ import { onSettledAsync } from "./lib/lifecycle";
 import { listenKnocks } from "./lib/knocks";
 import { startOpenRequests } from "./lib/openRequest";
 import { clearAccountUnread, listenAccountUnread } from "./lib/accounts";
-import { clearDrafts, setDraftOwner } from "./lib/drafts";
-import { clearFavouriteGifs, setFavouriteGifsOwner } from "./lib/favouriteGifs";
+import { clearDrafts, openDrafts, setDraftOwner } from "./lib/drafts";
+import { clearLastRooms } from "./lib/lastRooms";
+import { clearFavouriteGifs, openFavouriteGifs, setFavouriteGifsOwner } from "./lib/favouriteGifs";
 // Bundled colour emoji, so emoji the OS font lacks still render.
 import "@fontsource/noto-color-emoji/emoji.css";
 import "./App.css";
@@ -26,6 +28,13 @@ function App() {
   const [adding, setAdding] = createSignal(false);
   // A problem worth showing while the app stays signed in.
   const [notice, setNotice] = createSignal("");
+  // The account whose session the server ended, and whether its pop-up was put off.
+  const [ended, setEnded] = createSignal<{ accountId: string; later: boolean } | null>(null);
+  /** The account on screen, if its session has ended. */
+  const endedHere = () => {
+    const user = signedInUser();
+    return user && ended()?.accountId === user.account_id ? user : undefined;
+  };
   // Narrowed accessors so <Match> can hand typed values to its children.
   const signedOut = () => {
     const s = screen();
@@ -36,35 +45,48 @@ function App() {
     return s.kind === "signed-in" ? s.user : undefined;
   };
 
+  /** Counts the changes of account, so that one overtaken by another gives up. */
+  let turn = 0;
+  /** The account on screen is being signed out: its chat stays until the next screen. */
+  let signingOut = false;
+
+  /**
+   * Open the chat of an account, once what it needs from the start is read. The
+   * chat of the previous one goes first: its buttons would act on this one.
+   * Resolves to whether the account is now on screen.
+   */
+  async function show(user: UserInfo): Promise<boolean> {
+    const mine = ++turn;
+    setScreen({ kind: "loading" });
+    if (user.session_ended) sessionEnded(user.account_id);
+    flush();
+    // Whatever happens to those, the chat opens.
+    await Promise.allSettled([openDrafts(user), openFavouriteGifs(user)]);
+    if (mine !== turn) return false;
+    setScreen({ kind: "signed-in", user });
+    return true;
+  }
+
+  /** Every request that fails reports it again, which must not reopen a pop-up that was put off. */
+  const sessionEnded = (accountId: string) =>
+    setEnded((now) => (now?.accountId === accountId ? now : { accountId, later: false }));
+
   /** Delete what this webview kept for an account that is signed out. */
   function forget(userId: string) {
     clearDrafts(userId);
     clearFavouriteGifs(userId);
+    clearLastRooms(userId);
   }
 
   onSettledAsync(async (cleanup) => {
-    const unlisten = await listen("session-expired", async () => {
-      // Drop the dead account (so it can be added again), then fall back to another one.
-      const ended = "Your session has ended. Please sign in again.";
-      setAdding(false);
-      const gone = signedInUser()?.user_id;
-      await logout().catch(() => {});
-      if (gone) forget(gone);
-      const next = await restoreSession().catch(() => null);
-      if (next) {
-        setScreen({ kind: "signed-in", user: next });
-        setNotice(ended);
-      } else {
-        setScreen({ kind: "signed-out", notice: ended });
-      }
-    });
+    // Nothing is deleted here: that waits for an answer in the pop-up.
+    const unlisten = await listen<string>("session-expired", (e) => void sessionEnded(e.payload));
     cleanup(unlisten);
 
     const unlistenUnread = await listenAccountUnread();
     cleanup(unlistenUnread);
     const unlistenExpired = await listen<string | null>("account-expired", (e) => {
-      if (e.payload) forget(e.payload);
-      setNotice(`${e.payload ?? "An account"} was signed out: its session has ended.`);
+      setNotice(`The session of ${e.payload ?? "another account"} has ended. Switch to it to sign in again.`);
     });
     cleanup(unlistenExpired);
 
@@ -87,38 +109,61 @@ function App() {
 
     try {
       const user = await restoreSession();
-      setScreen(user ? { kind: "signed-in", user } : { kind: "signed-out" });
+      if (user) await show(user);
+      else setScreen({ kind: "signed-out" });
     } catch (e) {
       setScreen({ kind: "signed-out", notice: `Could not restore your session: ${e}` });
     }
   });
 
+  /**
+   * An account has a working session again: open its chat afresh, unless the user went
+   * to another account meanwhile (no `user`).
+   */
+  function signedInAgain(accountId: string, user: UserInfo | null) {
+    setEnded((now) => (now?.accountId === accountId ? null : now));
+    // The reply is late while another account is on its way, or this one on its way out.
+    if (user && !signingOut && signedInUser()?.account_id === accountId) void show(user);
+  }
+
+  function showSignedOut(notice?: string) {
+    turn++;
+    setScreen({ kind: "signed-out", notice });
+  }
+
   /** Sign out of the current account; another signed-in account takes over. */
   async function signOut() {
     const gone = signedInUser()?.user_id;
+    turn++;
+    signingOut = true;
     try {
       await logout();
       if (gone) forget(gone);
       const next = await restoreSession();
-      setScreen(next ? { kind: "signed-in", user: next } : { kind: "signed-out" });
+      if (next) await show(next);
+      else showSignedOut();
     } catch (e) {
-      setScreen({ kind: "signed-out", notice: `Sign-out problem: ${e}` });
+      showSignedOut(`Sign-out problem: ${e}`);
+    } finally {
+      signingOut = false;
     }
   }
 
   /** Resolves to whether the account is now on screen. */
   async function switchTo(accountId: string): Promise<boolean> {
+    const mine = ++turn;
     setNotice("");
     setScreen({ kind: "loading" });
     try {
       const user = await switchAccount(accountId);
       clearAccountUnread(user.account_id);
-      setScreen({ kind: "signed-in", user });
-      return true;
+      return mine === turn && (await show(user));
     } catch (e) {
+      if (mine !== turn) return false;
       // The previous account stays the saved one: reopen it.
       const back = await restoreSession().catch(() => null);
-      setScreen(back ? { kind: "signed-in", user: back } : { kind: "signed-out" });
+      if (back) await show(back);
+      else setScreen({ kind: "signed-out" });
       setNotice(`Could not switch account: ${e}`);
       return false;
     }
@@ -134,7 +179,7 @@ function App() {
         </main>
       </Match>
       <Match when={signedOut()}>
-        {(s) => <Login notice={s().notice} onSignedIn={(user) => setScreen({ kind: "signed-in", user })} />}
+        {(s) => <Login notice={s().notice} onSignedIn={(user) => void show(user)} />}
       </Match>
       <Match when={signedInUser()}>
         {(user) => (
@@ -164,10 +209,32 @@ function App() {
           onSignedIn={(user) => {
             setAdding(false);
             setNotice("");
-            setScreen({ kind: "signed-in", user });
+            void show(user);
           }}
         />
       </div>
+    </Show>
+    <Show when={endedHere()}>
+      {(user) => (
+        <Show
+          when={!ended()?.later}
+          fallback={
+            <button
+              class="notice app-notice"
+              onClick={() => setEnded({ accountId: user().account_id, later: false })}
+            >
+              Your session has ended: no new messages. Sign in again
+            </button>
+          }
+        >
+          <SessionEnded
+            user={user()}
+            onSignedIn={signedInAgain.bind(null, untrack(() => user().account_id))}
+            onDelete={signOut}
+            onLater={() => setEnded({ accountId: user().account_id, later: true })}
+          />
+        </Show>
+      )}
     </Show>
     <Show when={notice()}>
       <p class="notice app-notice" onClick={() => setNotice("")} title="Dismiss">

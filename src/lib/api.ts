@@ -1,5 +1,21 @@
 // Typed wrappers around the Rust commands in src-tauri/src/auth.rs.
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke as call } from "@tauri-apps/api/core";
+
+export const SESSION_ENDED = "Your session has ended. Please sign in again.";
+
+/** Whether a command failed because the server no longer accepts this sign-in. */
+const sessionEnded = (error: string) =>
+  error.includes("M_UNKNOWN_TOKEN") ||
+  (error.includes("failed to refresh token") && error.includes("invalid_grant"));
+
+/** Calls a command. An ended session is reported in plain words, whatever the command. */
+async function invoke<T>(...args: Parameters<typeof call>): Promise<T> {
+  try {
+    return await call<T>(...args);
+  } catch (e) {
+    throw sessionEnded(String(e)) ? SESSION_ENDED : e;
+  }
+}
 
 export type HomeserverInfo = {
   homeserver: string;
@@ -13,6 +29,8 @@ export type UserInfo = {
   user_id: string;
   device_id: string;
   homeserver: string;
+  /** The server is known to have ended its session. */
+  session_ended: boolean;
 };
 
 export const checkHomeserver = (server: string) =>
@@ -23,7 +41,25 @@ export const loginPassword = (server: string, username: string, password: string
 
 export const loginOAuth = (server: string) => invoke<UserInfo>("login_oauth", { server });
 
+/**
+ * Signs an account in again, the one on screen, after its session ended, keeping its data.
+ * Null when another account is on screen by then.
+ */
+export const signInAgainPassword = (accountId: string, password: string) =>
+  invoke<UserInfo | null>("sign_in_again_password", { accountId, password });
+
+/** The same, in the browser. */
+export const signInAgainOAuth = (accountId: string) =>
+  invoke<UserInfo | null>("sign_in_again_oauth", { accountId });
+
 export const restoreSession = () => invoke<UserInfo | null>("restore_session");
+
+/** What the Rust side keeps encrypted for the window, per account (private_data.rs). */
+export type PrivateKind = "drafts" | "favourite_gifs";
+export const loadPrivateData = (accountId: string, kind: PrivateKind) =>
+  invoke<string | null>("load_private_data", { accountId, kind });
+export const savePrivateData = (accountId: string, kind: PrivateKind, value: string) =>
+  invoke<void>("save_private_data", { accountId, kind, value });
 
 export const logout = () => invoke<void>("logout");
 
