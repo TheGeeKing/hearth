@@ -141,3 +141,32 @@ test("[session] an account in the background keeps its data until the user comes
   expect(await alice.matrix.appDevice()).toBe(device);
   expect(accountsOf(alice)).toHaveLength(2);
 });
+
+test("[session] a sign-in that ends after switching accounts leaves the other one alone", async ({ aliceApp: alice, server }) => {
+  const device = await alice.matrix.appDevice();
+  const bob = await server.createUser("bob");
+  await addAccount(alice.app, alice.proxy, bob);
+  const accounts = await alice.app.invoke<{ account_id: string; user_id: string }[]>("list_accounts");
+  const idOf = (userId: string) => accounts.find((a) => a.user_id === userId)!.account_id;
+  await alice.matrix.removeDevice(device);
+  await expect(alice.app.page.getByText(`The session of ${alice.user.userId} has ended`)).toBeVisible({ timeout: 60_000 });
+
+  // The end of the session is known without asking the server again.
+  alice.proxy.mode = "offline";
+  await alice.app.page.getByTitle("Switch account").click();
+  await alice.app.page.getByRole("menuitem", { name: new RegExp(alice.user.userId) }).click();
+  await expect(popup(alice.app)).toBeVisible();
+  alice.proxy.mode = "online";
+
+  // Alice's sign-in is under way when the user goes to Bob.
+  const signIn = alice.app.invoke("sign_in_again_password", { password: alice.user.password });
+  await alice.app.invoke("switch_account", { accountId: idOf(bob.userId) });
+  await signIn;
+  const now = await alice.app.invoke<{ user_id: string; active: boolean }[]>("list_accounts");
+  expect(now.find((a) => a.active)?.user_id).toBe(bob.userId);
+
+  // Both work: Alice's new session too.
+  expect(await alice.matrix.hasDeviceKeys(device)).toBe(true);
+  const back = await alice.app.invoke<{ session_ended: boolean }>("switch_account", { accountId: idOf(alice.user.userId) });
+  expect(back.session_ended).toBe(false);
+});
