@@ -29,6 +29,7 @@ import {
 import { isUserMuted } from "./lib/mute";
 import { userName } from "./lib/people";
 import { applyDiffsPlain, type ListDiff } from "./lib/listDiff";
+import { captureAnchors, contentShift, drift, type Anchors } from "./lib/scrollAnchor";
 import { shiftSpan, type Span } from "./lib/timelineWindow";
 import { formatDay, formatTime } from "./lib/format";
 import Composer, { ReadOnlyNotice } from "./Composer";
@@ -55,18 +56,32 @@ import "./styles/messages.css";
 type TimelineUpdate = { room_id: string; diffs: ListDiff<TimelineItem>[] };
 
 /**
- * How close (px) the view may get to the top or bottom of the rendered rows
- * before more are rendered, or older messages are fetched.
+ * How close the view may get to the top or bottom of the rendered rows before
+ * more are rendered: this many screens, and at least EDGE_THRESHOLD px.
  */
+const EDGE_SCREENS = 2;
 const EDGE_THRESHOLD = 600;
+/** Older messages are fetched this many screens ahead while scrolling back. */
+const FETCH_SCREENS = 3;
 /**
- * Rows in the DOM at most. Loaded history beyond this is kept as plain data
- * and rendered again when the view scrolls towards it, so the page (DOM nodes,
- * decoded images) stays the same size however far back the user goes.
+ * Rows in the DOM once scrolling stops, or a few more on a tall screen. Loaded
+ * history beyond this is kept as plain data and rendered again when the view
+ * scrolls towards it, so the page (DOM nodes, decoded images) stays the same
+ * size however far back the user goes.
  */
 const MAX_ROWS = 120;
-/** Rows rendered or dropped at a time while scrolling. */
-const ROW_CHUNK = 30;
+/**
+ * Rows rendered per frame while scrolling: as many as this device renders in
+ * about CHUNK_MS, which leaves the rest of the frame for drawing them.
+ */
+const ROW_CHUNK = { min: 2, start: 4, max: 12 };
+const CHUNK_MS = 5;
+/** The same when the view is about to run out of rows. */
+const URGENT_ROW_CHUNK = 30;
+/** Rows rendered above a message that is jumped to. */
+const ROWS_ABOVE_JUMP = 30;
+/** Scrolling is over when nothing has moved for this long. */
+const SCROLL_IDLE_MS = 200;
 /** Messages from the same sender further apart than this start a new group. */
 const GROUP_GAP_MS = 7 * 60 * 1000;
 /**
@@ -285,35 +300,36 @@ export default function Timeline(props: {
 
   // --- Scroll anchoring ---------------------------------------------------
   // Rows change size or come and go above and below the view (history
-  // arriving, rows dropped from the rendered span, images loading). The
-  // browser's own scroll anchoring is off: it is unreliable with
-  // column-reverse. Instead a visible row is remembered with its offset, and
-  // after every change the view is scrolled so that row is back in place.
-  let anchor: { key: string; top: number } | null = null;
+  // arriving, rows dropped from the rendered span, images loading). The rows
+  // on screen are remembered, and after every change the view is scrolled so
+  // that they are back in place (see lib/scrollAnchor.ts).
+  let anchors: Anchors = { rows: [], scrollTop: 0 };
+  /** A smooth scroll to a message is under way: correcting it would stop it. */
+  let gliding = false;
 
   function captureAnchor() {
-    anchor = null;
-    const top = scroller.getBoundingClientRect().top;
-    for (const el of list.children) {
-      const key = (el as HTMLElement).dataset.key;
-      if (!key) continue;
-      const rect = el.getBoundingClientRect();
-      if (rect.bottom > top) {
-        anchor = { key, top: rect.top - top };
-        return;
-      }
-    }
+    anchors = captureAnchors(scroller);
   }
 
   function restoreAnchor() {
     if (stick) {
       if (scroller.scrollTop !== 0) scroller.scrollTop = 0;
-      return;
-    }
-    const el = anchor && list.querySelector(`[data-key="${CSS.escape(anchor.key)}"]`);
-    if (el && anchor) {
-      const delta = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.top;
+    } else if (!gliding) {
+      const delta = drift(scroller, anchors);
       if (Math.abs(delta) >= 1) scroller.scrollTop += delta;
+    }
+    captureAnchor();
+  }
+
+  /**
+   * The view scrolled. Content may have changed size since the last frame too,
+   * and this runs before the resize observer: undo that part of the movement
+   * here, or it would be taken for scrolling and stay.
+   */
+  function followScroll() {
+    if (!stick && !gliding) {
+      const shift = contentShift(scroller, anchors);
+      if (Math.abs(shift) >= 1) scroller.scrollTop += shift;
     }
     captureAnchor();
   }
@@ -324,23 +340,82 @@ export default function Timeline(props: {
     // Dropping the newest rows means the view no longer follows the bottom.
     if (next.hi < items().length) stick = false;
     setSpan(next);
+    flush(); // the rows are measured right after
     restoreAnchor();
   }
 
-  /** Render more rows when the view nears an edge of the rendered ones. */
-  function extendSpan() {
+  /** How close (px) to an edge of the rendered rows more are rendered. */
+  const edge = () => Math.max(EDGE_THRESHOLD, EDGE_SCREENS * scroller.clientHeight);
+
+  let rowChunk = ROW_CHUNK.start;
+
+  /** Render a few more rows when the view nears an edge of the rendered ones. */
+  function extendSpan(): boolean {
     const { lo, hi } = span();
     const len = items().length;
-    if (lo > 0 && distanceFromTop() < EDGE_THRESHOLD) {
-      const nlo = Math.max(0, lo - ROW_CHUNK);
-      moveSpan({ lo: nlo, hi: Math.min(hi, nlo + MAX_ROWS) });
-    } else if (hi < len && -scroller.scrollTop < EDGE_THRESHOLD) {
-      const nhi = Math.min(len, hi + ROW_CHUNK);
-      moveSpan({ lo: Math.max(lo, nhi - MAX_ROWS), hi: nhi });
-    } else {
-      return;
-    }
-    requestAnimationFrame(extendSpan);
+    const above = distanceFromTop();
+    const below = -scroller.scrollTop;
+    const chunk = (room: number) => (room < scroller.clientHeight ? URGENT_ROW_CHUNK : rowChunk);
+    const started = performance.now();
+    if (lo > 0 && above < edge()) moveSpan({ lo: Math.max(0, lo - chunk(above)), hi });
+    else if (hi < len && below < edge()) moveSpan({ lo, hi: Math.min(len, hi + chunk(below)) });
+    else return false;
+    const took = performance.now() - started;
+    if (took > CHUNK_MS) rowChunk = Math.max(ROW_CHUNK.min, rowChunk >> 1);
+    else if (took < CHUNK_MS / 2) rowChunk = Math.min(ROW_CHUNK.max, rowChunk + 1);
+    // Dropping rows below moves the scroll position, which can cut a wheel or
+    // touch scroll short: it waits for a pause, unless too many pile up.
+    if (span().hi - span().lo > 2 * MAX_ROWS) dropFarRows();
+    settleLater();
+    return true;
+  }
+
+  let extendFrame = 0;
+  /** Extend by one step per frame, until the view has enough rows around it. */
+  function queueExtend() {
+    if (extendFrame) return;
+    extendFrame = requestAnimationFrame(() => {
+      extendFrame = 0;
+      if (gliding) return; // taken up again once it has arrived
+      if (extendSpan()) queueExtend();
+      void maybeLoadOlder();
+    });
+  }
+
+  /**
+   * Back to MAX_ROWS, dropping only rows well past the distance at which they
+   * would be rendered again.
+   */
+  function dropFarRows() {
+    let { lo, hi } = span();
+    let excess = hi - lo - MAX_ROWS;
+    if (excess <= 0) return;
+    const first = lo;
+    const rendered = list.querySelectorAll<HTMLElement>(":scope > [data-key]");
+    const view = scroller.getBoundingClientRect();
+    const keep = 1.5 * edge();
+    for (; excess > 0 && rendered[hi - 1 - first].getBoundingClientRect().top > view.bottom + keep; excess--) hi--;
+    for (; excess > 0 && rendered[lo - first].getBoundingClientRect().bottom < view.top - keep; excess--) lo++;
+    if (lo !== first || hi !== span().hi) moveSpan({ lo, hi });
+  }
+
+  let settleTimer: number | undefined;
+  function settleLater() {
+    clearTimeout(settleTimer);
+    settleTimer = window.setTimeout(() => {
+      gliding = false;
+      captureAnchor();
+      dropFarRows();
+      queueExtend();
+    }, SCROLL_IDLE_MS);
+  }
+
+  /** Scroll to a rendered element. */
+  function scrollToRow(el: Element, behavior: ScrollBehavior, block: ScrollLogicalPosition) {
+    gliding = behavior === "smooth";
+    el.scrollIntoView({ behavior, block });
+    captureAnchor(); // this place is the one to keep
+    settleLater();
   }
 
   function lastItemId() {
@@ -401,15 +476,15 @@ export default function Timeline(props: {
     // grows afterwards (new messages, media loading) keeps it there.
     stick = atPresent() && (headingToPresent || -scroller.scrollTop <= 2);
     if (headingToPresent && scroller.scrollTop === 0) headingToPresent = false;
-    captureAnchor();
+    followScroll();
     if (!atBottom()) cancelTrim();
     setAway(-scroller.scrollTop > AWAY_THRESHOLD);
     if (atBottom()) {
       setSeenNewestId(lastItemId());
       scheduleMarkRead();
     }
-    extendSpan();
-    maybeLoadOlder();
+    queueExtend();
+    settleLater();
     scheduleTrim();
   }
 
@@ -426,9 +501,12 @@ export default function Timeline(props: {
       // nothing in between worth scrolling through.
       const len = items().length;
       headingToPresent = false;
+      gliding = false;
       stick = true;
       setSpan({ lo: Math.max(0, len - MAX_ROWS), hi: len });
+      flush(); // scrolled right after
       scroller.scrollTop = 0;
+      captureAnchor();
       return;
     }
     scroller.scrollTo({ top: 0, behavior: "smooth" });
@@ -480,7 +558,7 @@ export default function Timeline(props: {
   function reveal(index: number): ScrollBehavior {
     const { lo, hi } = span();
     if (index >= lo && index < hi) return "smooth";
-    const nlo = Math.max(0, index - ROW_CHUNK);
+    const nlo = Math.max(0, index - ROWS_ABOVE_JUMP);
     stick = false;
     setSpan({ lo: nlo, hi: Math.min(items().length, nlo + MAX_ROWS) });
     flush(); // the row is looked up right after
@@ -497,7 +575,7 @@ export default function Timeline(props: {
         const target = scroller.querySelector(
           firstUnreadIndex() >= 0 ? ".unread-divider" : ".timeline-start",
         );
-        if (target) target.scrollIntoView({ behavior, block: "start" });
+        if (target) scrollToRow(target, behavior, "start");
         else setError("Could not find the first unread message.");
       },
     );
@@ -551,7 +629,7 @@ export default function Timeline(props: {
     const behavior = reveal(index);
     const el = list.querySelector<HTMLElement>(`[data-key="${CSS.escape(items()[index].id)}"]`);
     if (!el) return;
-    el.scrollIntoView({ behavior, block: "center" });
+    scrollToRow(el, behavior, "center");
     // Flash the message itself: the row also contains its top margin.
     flashMessage(el.querySelector<HTMLElement>(".message") ?? el);
   }
@@ -566,10 +644,14 @@ export default function Timeline(props: {
     }
   }
 
-  /** Fetch older history once every loaded row above is rendered. */
+  /**
+   * Fetch older history once every loaded row above is rendered: well ahead
+   * while scrolling back, but not just because a room was opened.
+   */
   async function maybeLoadOlder() {
     if (trimming || loadingOlder() || reachedStart() || span().lo > 0) return;
-    if (distanceFromTop() > EDGE_THRESHOLD) return;
+    const ahead = stick ? EDGE_THRESHOLD : Math.max(EDGE_THRESHOLD, FETCH_SCREENS * scroller.clientHeight);
+    if (distanceFromTop() > ahead) return;
     setLoadingOlder(true);
     try {
       setReachedStart(await paginateBack(roomId));
@@ -579,7 +661,7 @@ export default function Timeline(props: {
       setLoadingOlder(false);
     }
     // Still not enough to fill the screen? Keep going.
-    requestAnimationFrame(maybeLoadOlder);
+    queueExtend();
   }
 
   /** Only when the newest message is on screen and the window is focused. */
@@ -780,7 +862,8 @@ export default function Timeline(props: {
       if (e.payload.room_id !== roomId) return;
       const old = items();
       captureAnchor();
-      setSpan(shiftSpan(span(), old.length, e.payload.diffs, MAX_ROWS));
+      const follow = atPresent() && -scroller.scrollTop <= AWAY_THRESHOLD;
+      setSpan(shiftSpan(span(), old.length, e.payload.diffs, MAX_ROWS, follow));
       setItems(applyDiffsPlain(old, e.payload.diffs));
       flush(); // everything below is about the new list
       ready = true;
@@ -795,10 +878,7 @@ export default function Timeline(props: {
       scheduleMarkRead();
       scheduleTrim();
       // Not enough rendered to fill the screen? Render or fetch more.
-      requestAnimationFrame(() => {
-        extendSpan();
-        maybeLoadOlder();
-      });
+      queueExtend();
     });
     // Files dragged from Explorer arrive as paths through Tauri, not the DOM.
     const unlistenDrop = await getCurrentWebview().onDragDropEvent((e) => {
@@ -846,6 +926,8 @@ export default function Timeline(props: {
       unlistenDrop();
       clearTimeout(readTimer);
       clearTimeout(trimTimer);
+      clearTimeout(settleTimer);
+      cancelAnimationFrame(extendFrame);
       resizeObserver.disconnect();
     });
     // Left already: opening the room now would take the backend away from the next one.
@@ -962,15 +1044,18 @@ export default function Timeline(props: {
         onWheel={() => {
           cancelJump();
           headingToPresent = false;
+          gliding = false;
         }}
         onTouchMove={() => {
           cancelJump();
           headingToPresent = false;
+          gliding = false;
         }}
       >
         <div class="timeline-items" ref={list}>
-          <Show when={loadingOlder()}>
-            <p class="muted center">Loading older messages…</p>
+          {/* Always the same height: the messages must not move when loading starts or ends. */}
+          <Show when={!reachedStart()}>
+            <p class="timeline-older muted center">{loadingOlder() ? "Loading older messages…" : ""}</p>
           </Show>
           <For each={rows()}>
             {(item, index) => (

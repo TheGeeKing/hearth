@@ -11,18 +11,27 @@ export type Span = { lo: number; hi: number };
  * Where the rendered span ends up after `diffs` are applied to a list of
  * `oldLength` items, so it keeps covering the same items.
  *
- * - Items inserted before the span shift it; inside it, they widen it.
- * - A span that reached the end of the list (the newest message) keeps
- *   following it as messages arrive.
+ * - Items inserted before the span or at its top edge (older history) shift
+ *   it: they are rendered later, a few at a time. Inside it, they widen it.
+ * - With `follow` (the newest message is on screen), it keeps following the
+ *   end of the list as messages arrive.
  * - A full reset starts over at the end.
+ *
+ * It may end up wider than `maxRows` unless it follows the end: only the view
+ * knows which rows are far enough away to be dropped.
  */
-export function shiftSpan<T>(span: Span, oldLength: number, diffs: ListDiff<T>[], maxRows: number): Span {
-  const following = span.hi >= oldLength;
+export function shiftSpan<T>(
+  span: Span,
+  oldLength: number,
+  diffs: ListDiff<T>[],
+  maxRows: number,
+  follow: boolean,
+): Span {
+  // Nothing rendered yet: there is no place to keep.
+  const following = follow || span.lo === span.hi;
   let { lo, hi } = span;
   let len = oldLength;
   let reset = false;
-  /** Items were added at the top edge of the span (older history arriving). */
-  let grewAtTop = false;
   for (const d of diffs) {
     switch (d.op) {
       case "append":
@@ -42,11 +51,10 @@ export function shiftSpan<T>(span: Span, oldLength: number, diffs: ListDiff<T>[]
       case "pushFront":
       case "insert": {
         const i = d.op === "pushFront" ? 0 : d.index;
-        if (i < lo) {
+        if (i < lo || (i === lo && lo < hi)) {
           lo++;
           hi++;
         } else if (i < hi) {
-          if (i === lo) grewAtTop = true;
           hi++;
         }
         len++;
@@ -81,10 +89,6 @@ export function shiftSpan<T>(span: Span, oldLength: number, diffs: ListDiff<T>[]
     // Following the newest messages: older rows drop off the top, which
     // lies above the view, so the view does not move.
     lo = reset ? Math.max(0, len - maxRows) : Math.max(lo, hi - maxRows);
-  } else if (hi - lo > maxRows) {
-    // Reading history: drop rows from the side the new ones did not come in.
-    if (grewAtTop) hi = lo + maxRows;
-    else lo = hi - maxRows;
   }
   lo = Math.max(0, Math.min(lo, hi));
   return { lo, hi };

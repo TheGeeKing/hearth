@@ -55,7 +55,7 @@
 }
 .focused-timeline.ready { visibility: visible; }
 /* Scroll anchoring is done by hand (see FocusedTimeline.tsx). */
-.focused-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; padding-bottom: 16px; outline: none; }
+.focused-scroll { background: var(--surface); flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; padding-bottom: 16px; outline: none; }
 .focused-bar {
   display: flex;
   align-items: center;

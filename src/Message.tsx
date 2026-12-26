@@ -31,7 +31,7 @@ import { frequentEmoji } from "./lib/emoji";
 import { UserAvatar } from "./Avatar";
 import { useAction } from "./ui";
 import { LinkPreviewCard, LinkText } from "./LinkPreview";
-import { Picture } from "./Picture";
+import { Picture, videoSize } from "./Picture";
 import { menuPoint, openContextMenu, openContextMenuAt, type MenuAction, type MenuItem } from "./ContextMenu";
 import { openUserMenu } from "./UserActions";
 import ReportDialog from "./ReportDialog";
@@ -774,6 +774,7 @@ function MediaContent(props: {
             download every video scrolled past. The sender's thumbnail stands in. */}
         <video
           class="video"
+          style={videoSize(m())}
           controls
           preload="none"
           poster={

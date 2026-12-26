@@ -3,8 +3,8 @@ import type { ListDiff } from "./listDiff";
 import { shiftSpan } from "./timelineWindow";
 
 const MAX = 100;
-const shift = (span: { lo: number; hi: number }, len: number, diffs: ListDiff<unknown>[]) =>
-  shiftSpan(span, len, diffs, MAX);
+const shift = (span: { lo: number; hi: number }, len: number, diffs: ListDiff<unknown>[], follow = span.hi >= len) =>
+  shiftSpan(span, len, diffs, MAX, follow);
 
 describe("shiftSpan", () => {
   it("keeps following the newest message when the span reached the end", () => {
@@ -48,12 +48,28 @@ describe("shiftSpan", () => {
     expect(shift({ lo: 10, hi: 60 }, 200, [{ op: "clear" }])).toEqual({ lo: 0, hi: 0 });
   });
 
-  it("older history arriving at the top of a full span drops rows from the bottom", () => {
-    expect(shift({ lo: 10, hi: 110 }, 300, [{ op: "insert", index: 10, value: 1 }])).toEqual({ lo: 10, hi: 110 });
+  it("does not follow the end when it is rendered but far below the view", () => {
+    expect(shift({ lo: 0, hi: 50 }, 50, [{ op: "pushBack", value: 1 }], false)).toEqual({ lo: 0, hi: 50 });
   });
 
-  it("an insert inside a full span drops rows from the top", () => {
-    expect(shift({ lo: 10, hi: 110 }, 300, [{ op: "insert", index: 50, value: 1 }])).toEqual({ lo: 11, hi: 111 });
+  it("older history arriving at the top edge is left to be rendered later", () => {
+    const page: ListDiff<unknown>[] = Array.from({ length: 40 }, () => ({ op: "pushFront", value: 1 }));
+    expect(shift({ lo: 0, hi: 100 }, 100, page, false)).toEqual({ lo: 40, hi: 140 });
+    expect(shift({ lo: 10, hi: 110 }, 300, [{ op: "insert", index: 10, value: 1 }])).toEqual({ lo: 11, hi: 111 });
+  });
+
+  it("the date divider moving to the front of an older page keeps the same messages", () => {
+    const page: ListDiff<unknown>[] = Array.from({ length: 40 }, () => ({ op: "pushFront", value: 1 }));
+    const diffs: ListDiff<unknown>[] = [{ op: "remove", index: 0 }, ...page, { op: "pushFront", value: 1 }];
+    expect(shift({ lo: 0, hi: 100 }, 100, diffs, false)).toEqual({ lo: 41, hi: 140 });
+  });
+
+  it("an insert inside a full span widens it: the view drops the far rows", () => {
+    expect(shift({ lo: 10, hi: 110 }, 300, [{ op: "insert", index: 50, value: 1 }])).toEqual({ lo: 10, hi: 111 });
+  });
+
+  it("starts at the end when nothing is rendered yet", () => {
+    expect(shift({ lo: 0, hi: 0 }, 0, [{ op: "append", values: [1, 2] }], false)).toEqual({ lo: 0, hi: 2 });
   });
 
   it("a `set` changes nothing", () => {

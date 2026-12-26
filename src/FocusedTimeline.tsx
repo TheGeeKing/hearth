@@ -8,6 +8,7 @@ import { formatDay } from "./lib/format";
 import { onSettledAsync } from "./lib/lifecycle";
 import { messageNav } from "./lib/messageNav";
 import { applyDiffsPlain, type ListDiff } from "./lib/listDiff";
+import { captureAnchors, drift } from "./lib/scrollAnchor";
 import Message, { flashMessage, type MessageActions } from "./Message";
 import { ArrowDownIcon } from "./icons";
 import "./styles/messages.css";
@@ -48,18 +49,11 @@ export default function FocusedTimeline(props: {
 
   /** Apply an update without moving what is being read, also when it lands above. */
   function update(diffs: ListDiff<TimelineItem>[]) {
-    const top = scroller.getBoundingClientRect().top;
-    const anchor = [...scroller.querySelectorAll<HTMLElement>("[data-key]")].find(
-      (row) => row.getBoundingClientRect().bottom > top,
-    );
-    const was = anchor?.getBoundingClientRect().top ?? 0;
+    const anchors = captureAnchors(scroller);
     setItems((old) => applyDiffsPlain(old, diffs));
     flush();
-    if (!anchor) return;
-    const now = anchor.isConnected
-      ? anchor
-      : scroller.querySelector<HTMLElement>(`[data-key="${CSS.escape(anchor.dataset.key!)}"]`);
-    if (now) scroller.scrollTop += now.getBoundingClientRect().top - was;
+    const delta = drift(scroller, anchors);
+    if (delta) scroller.scrollTop += delta;
   }
 
   async function load(end: "back" | "forwards") {
