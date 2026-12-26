@@ -159,10 +159,11 @@ async fn reopen(
     signed_in: Client,
     auth: StoredAuth,
 ) -> CmdResult<Option<UserInfo>> {
-    let _switching = state.switching.lock().await;
+    let switching = state.switching.lock().await;
     let id = ended.account_id;
     let index = session::load_index().map_err(|e| format!("{e:#}"))?;
-    if !index.accounts.iter().any(|a| a.id == id) {
+    if !state.may_open(&index, &id) {
+        drop(switching);
         // Don't leave a stray session behind on the server.
         let _ = signed_in.logout().await;
         return Err("This account was signed out meanwhile.".into());

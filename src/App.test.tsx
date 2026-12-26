@@ -212,6 +212,58 @@ describe("App", () => {
     expect($(host, "[role=dialog]")).toBeNull();
   });
 
+  it("a sign-in reply that comes during a switch does not cancel the switch", async () => {
+    const [signIn, change] = [deferred<unknown>(), deferred<unknown>()];
+    backend({
+      restore_session: user("amy"),
+      switch_account: () => change.promise,
+      sign_in_again_password: () => signIn.promise,
+    });
+    const host = mount(() => <App />);
+    await settle();
+    fire("session-expired", "acc-amy");
+    await settle();
+    await type($(host, "input[type=password]"), "secret");
+    await click(button(host, "Sign in again"));
+    await click($(host, "#to-bob"));
+    signIn.resolve(user("amy"));
+    await settle();
+    expect($(host, "#chat")).toBeNull();
+    change.resolve(user("bob"));
+    await settle();
+    expect($(host, "#chat")!.textContent).toContain("@bob:hs.org");
+    expect($(host, "[role=dialog]")).toBeNull();
+  });
+
+  it("a sign-in reply that comes during a sign-out does not bring the account back", async () => {
+    const [signIn, out] = [deferred<unknown>(), deferred<unknown>()];
+    const restores = [user("amy"), null];
+    const reads = deferred<unknown>();
+    backend({
+      restore_session: () => restores.shift(),
+      logout: () => out.promise,
+      sign_in_again_password: () => signIn.promise,
+    });
+    const host = mount(() => <App />);
+    await settle();
+    fire("session-expired", "acc-amy");
+    await settle();
+    await type($(host, "input[type=password]"), "secret");
+    await click(button(host, "Sign in again"));
+    await click($(host, "#signout"));
+    clearDrafts("@amy:hs.org");
+    backend({ load_private_data: () => reads.promise });
+    signIn.resolve(user("amy"));
+    await settle();
+    out.resolve(undefined);
+    await settle();
+    expect($(host, "#login")).not.toBeNull();
+    reads.resolve(null);
+    await settle();
+    expect($(host, "#login")).not.toBeNull();
+    expect($(host, "#chat")).toBeNull();
+  });
+
   it("the previous account is gone while a new one's data is read", async () => {
     const d = deferred<unknown>();
     backend({

@@ -120,7 +120,13 @@ function App() {
    */
   function signedInAgain(accountId: string, user: UserInfo | null) {
     setEnded((now) => (now?.accountId === accountId ? null : now));
-    if (user) void show(user);
+    // While another account is on its way, the reply is late: that one stays.
+    if (user && signedInUser()?.account_id === accountId) void show(user);
+  }
+
+  function showSignedOut(notice?: string) {
+    turn++;
+    setScreen({ kind: "signed-out", notice });
   }
 
   /** Sign out of the current account; another signed-in account takes over. */
@@ -132,9 +138,9 @@ function App() {
       if (gone) forget(gone);
       const next = await restoreSession();
       if (next) await show(next);
-      else setScreen({ kind: "signed-out" });
+      else showSignedOut();
     } catch (e) {
-      setScreen({ kind: "signed-out", notice: `Sign-out problem: ${e}` });
+      showSignedOut(`Sign-out problem: ${e}`);
     }
   }
 

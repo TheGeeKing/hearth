@@ -60,6 +60,9 @@ pub struct AppState {
     pub(crate) switching: Mutex<()>,
     /// Accounts whose session the server ended, until they are signed in again.
     ended: StdMutex<HashSet<String>>,
+    /// Accounts being signed out: still saved until the server was told, but nothing
+    /// may open them again.
+    leaving: StdMutex<HashSet<String>>,
 }
 
 impl AppState {
@@ -70,6 +73,15 @@ impl AppState {
 
     fn ended(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
         self.ended.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn leaving(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
+        self.leaving.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether an account is signed in, and not on its way out.
+    pub(crate) fn may_open(&self, index: &session::Index, id: &str) -> bool {
+        index.accounts.iter().any(|a| a.id == id) && !self.leaving().contains(id)
     }
 
     /// The server accepts this account again, or it is gone.
@@ -739,7 +751,7 @@ pub async fn switch_account(
 ) -> CmdResult<UserInfo> {
     let _switching = state.switching.lock().await;
     let mut index = session::load_index().map_err(err)?;
-    if !index.accounts.iter().any(|a| a.id == account_id) {
+    if !state.may_open(&index, &account_id) {
         return Err("Unknown account".into());
     }
     if state.active_id.lock().await.as_deref() == Some(account_id.as_str())
@@ -765,6 +777,7 @@ pub async fn logout(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()>
         return Ok(());
     };
     let loaded = state.accounts.lock().await.remove(&id);
+    state.leaving().insert(id.clone());
     // Not held for the request: a slow server must not block the other accounts.
     drop(switching);
     if let Some(loaded) = loaded {
@@ -777,6 +790,7 @@ pub async fn logout(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()>
     let _switching = state.switching.lock().await;
     forget(&app, &id);
     state.clear_ended(&id);
+    state.leaving().remove(&id);
     crate::background::update_keep_alive(&app);
     Ok(())
 }
@@ -784,6 +798,22 @@ pub async fn logout(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()>
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn an_account_on_its_way_out_is_not_opened_again() {
+        let state = AppState::default();
+        let index = session::Index {
+            accounts: vec![session::AccountMeta {
+                id: "a".into(),
+                user_id: "@a:x".into(),
+            }],
+            ..Default::default()
+        };
+        assert!(state.may_open(&index, "a"));
+        assert!(!state.may_open(&index, "b"));
+        state.leaving().insert("a".into());
+        assert!(!state.may_open(&index, "a"));
+    }
 
     use matrix_sdk::test_utils::mocks::MatrixMockServer;
     use serde_json::json;
