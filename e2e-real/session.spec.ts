@@ -159,8 +159,12 @@ test("[session] a sign-in that ends after switching accounts leaves the other on
   alice.proxy.mode = "online";
 
   // Alice's sign-in is under way when the user goes to Bob.
-  const signIn = alice.app.invoke("sign_in_again_password", { password: alice.user.password });
+  const login = alice.proxy.hold(/\/login$/);
+  const accountId = idOf(alice.user.userId);
+  const signIn = alice.app.invoke("sign_in_again_password", { accountId, password: alice.user.password });
+  await expect.poll(login.waiting).toBe(1);
   await alice.app.invoke("switch_account", { accountId: idOf(bob.userId) });
+  login.release();
   await signIn;
   const now = await alice.app.invoke<{ user_id: string; active: boolean }[]>("list_accounts");
   expect(now.find((a) => a.active)?.user_id).toBe(bob.userId);
@@ -178,7 +182,8 @@ test("[session] a sign-in that ends during a sign-out does not bring the account
 
   const login = proxy.hold(/\/login$/);
   const logout = proxy.hold(/\/logout$/);
-  const signIn = app.invoke("sign_in_again_password", { password: user.password }).then(
+  const [{ account_id: accountId }] = await app.invoke<{ account_id: string }[]>("list_accounts");
+  const signIn = app.invoke("sign_in_again_password", { accountId, password: user.password }).then(
     () => "signed in",
     (e) => String(e),
   );
