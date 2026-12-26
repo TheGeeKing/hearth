@@ -130,19 +130,20 @@ pub(crate) async fn resume_unsent_messages(client: &Client) {
 }
 
 /// Restart the service whenever it ends up in a terminal state. It holds only
-/// a weak reference, so it ends with the service.
+/// a weak reference, also while it waits, so it ends with the service: a sync of
+/// an account that was signed out must not come back and keep its files open.
 fn keep_alive(service: &Arc<SyncService>) {
     let weak = Arc::downgrade(service);
     let mut states = service.state();
     tauri::async_runtime::spawn(async move {
         let mut delay = Duration::from_secs(2);
         while let Some(state) = states.next().await {
-            let Some(service) = weak.upgrade() else { break };
             match state {
                 State::Error(e) => {
                     tracing::warn!("sync stopped ({e}), restarting in {delay:?}");
                     tokio::time::sleep(delay).await;
                     delay = (delay * 2).min(Duration::from_secs(60));
+                    let Some(service) = weak.upgrade() else { break };
                     service.start().await;
                 }
                 State::Running => delay = Duration::from_secs(2),
@@ -323,6 +324,28 @@ mod tests {
     use matrix_sdk_test::JoinedRoomBuilder;
 
     use super::*;
+
+    #[tokio::test]
+    async fn a_failed_sync_is_let_go_when_its_account_goes_away() {
+        // Nothing answers the sync requests: the service fails for good.
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let service = Arc::new(SyncService::builder(client).build().await.unwrap());
+        let mut states = service.state();
+        service.start().await;
+        keep_alive(&service);
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !matches!(states.next().await, Some(State::Error(_))) {}
+        })
+        .await
+        .expect("the sync should fail");
+        // Let `keep_alive` see it and start waiting.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+
+        let weak = Arc::downgrade(&service);
+        drop(service);
+        assert!(weak.upgrade().is_none(), "the restart keeps it alive");
+    }
 
     fn sends(requests: &[wiremock::Request]) -> usize {
         requests
