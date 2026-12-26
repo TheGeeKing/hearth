@@ -500,8 +500,10 @@ a { color: var(--link); }
   overflow-y: auto;
   display: flex;
   flex-direction: column-reverse;
-  /* Scroll anchoring is done by hand (see Timeline.tsx). */
+  /* Scroll anchoring is done by hand (see lib/scrollAnchor.ts). */
   overflow-anchor: none;
+  /* Same as behind it. An opaque scroller can scroll while the page is busy. */
+  background: var(--surface);
 }
 .timeline-items { padding: 0 0 24px; }
 /* Contains the message's own margins, so rows measure what they show. */
