@@ -250,6 +250,16 @@ export const sendMessage = (
   threadId: string | null = null,
 ) => invoke<void>("send_message", { roomId, body, replyTo, mentions, roomMention, threadId });
 
+/** Same, but resolves once the server has the message: what is sent next comes after it. */
+export const sendMessageNow = (
+  roomId: string,
+  body: string,
+  replyTo: string | null,
+  mentions: MentionInput[],
+  roomMention: boolean,
+  threadId: string | null,
+) => invoke<void>("send_message", { roomId, body, replyTo, mentions, roomMention, threadId, now: true });
+
 /** Show a thread (a message with no replies yet starts one) as `thread-timeline` events. */
 export const openThread = (roomId: string, threadId: string) =>
   invoke<void>("open_thread", { roomId, threadId });
