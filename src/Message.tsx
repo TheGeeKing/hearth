@@ -32,6 +32,7 @@ import { UserAvatar } from "./Avatar";
 import { useAction } from "./ui";
 import { LinkPreviewCard, LinkText } from "./LinkPreview";
 import { Picture, videoSize } from "./Picture";
+import type { Gallery } from "./ImageViewer";
 import { menuPoint, openContextMenu, openContextMenuAt, type MenuAction, type MenuItem } from "./ContextMenu";
 import { openUserMenu } from "./UserActions";
 import ReportDialog from "./ReportDialog";
@@ -66,7 +67,8 @@ export type MessageActions = {
   /** Absent inside a thread. */
   onDelete?: (ev: EventItem) => void;
   onReact: (ev: EventItem, key: string) => void;
-  onOpenImage: (media: Media) => void;
+  /** `id` is the timeline item it is in, `from` the list the viewer's arrows go through (the room's by default). */
+  onOpenImage: (media: Media, id?: string, from?: Gallery) => void;
   /** Open the full emoji picker next to `anchor`. */
   onPickReaction: (ev: EventItem, anchor: DOMRect) => void;
   /** Open the profile card of `userId` next to the clicked element. */
@@ -1231,7 +1233,7 @@ export default function Message(props: {
                 <MediaContent
                   kind={kind()}
                   media={ev().content.media!}
-                  onOpenImage={props.actions.onOpenImage}
+                  onOpenImage={(media) => props.actions.onOpenImage(media, ev().id)}
                 />
               </Show>
               <Show when={kind() === "poll" && ev().content.poll}>
@@ -1260,7 +1262,7 @@ export default function Message(props: {
               </Show>
               <Show when={props.linkPreviews && kind() === "text" && ev().content.body}>
                 <For each={firstLinks(ev().content.body)}>
-                  {(url) => <LinkPreviewCard url={url} eventKey={ev().id} onOpenImage={props.actions.onOpenImage} />}
+                  {(url) => <LinkPreviewCard url={url} eventKey={ev().id} onOpenImage={(media) => props.actions.onOpenImage(media)} />}
                 </For>
               </Show>
               <Show when={ev().send_state === "failed"}>

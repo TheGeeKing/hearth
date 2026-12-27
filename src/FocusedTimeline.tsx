@@ -9,6 +9,7 @@ import { onSettledAsync } from "./lib/lifecycle";
 import { messageNav } from "./lib/messageNav";
 import { applyDiffsPlain, type ListDiff } from "./lib/listDiff";
 import { captureAnchors, drift } from "./lib/scrollAnchor";
+import { imagesIn } from "./ImageViewer";
 import Message, { flashMessage, type MessageActions } from "./Message";
 import { ArrowDownIcon } from "./icons";
 import "./styles/messages.css";
@@ -113,6 +114,7 @@ export default function FocusedTimeline(props: {
     ...props.actions,
     // Votes and reactions go through the live timeline, which may not have the message.
     readOnly: true,
+    onOpenImage: (media, id) => props.actions.onOpenImage(media, id, { images: () => imagesIn(items()) }),
     onMarkUnread: undefined,
     onDelete: undefined,
     onJumpToEvent: (eventId) => {
