@@ -217,6 +217,44 @@ test.describe("image viewer", () => {
   });
 });
 
+test.describe("opening an image outside", () => {
+  const image = message("$img", ...MAYA, "", {
+    content: { kind: "image", body: "", media: { src: "mxc://x/1", filename: "bed.png", mime: "image/png", size: 10, width: 200, height: 200, thumb: null } },
+  });
+  const choose = (page: Page) => page.getByRole("button", { name: "Choose where to open images" });
+
+  test("the arrow switches between the photo app and the browser, and the choice is kept", async ({ app }) => {
+    await fake.arrive(app, "!general:x", image);
+    await roomView(app).getByTitle("bed.png").click();
+    await app.getByRole("button", { name: "Open in photo app" }).click();
+    await expect.poll(() => fake.calls(app, "open_media")).toEqual([{ src: "mxc://x/1", filename: "bed.png" }]);
+    await choose(app).click();
+    await expect(app.getByRole("menuitemcheckbox", { name: "Open in photo app" })).toBeChecked();
+    await app.getByRole("menuitemcheckbox", { name: "Open in browser" }).click();
+    await expect(app.getByRole("menu")).toHaveCount(0);
+    await app.getByRole("button", { name: "Open in browser" }).click();
+    await expect.poll(() => fake.calls(app, "open_media")).toHaveLength(2);
+    expect((await fake.calls(app, "open_media"))[1]).toEqual({ src: "mxc://x/1", filename: "bed.png", browser: true });
+
+    await app.reload();
+    await openRoom(app, "Garden Club", "general");
+    await fake.arrive(app, "!general:x", image);
+    await roomView(app).getByTitle("bed.png").click();
+    await expect(app.getByRole("button", { name: "Open in browser" })).toBeVisible();
+  });
+
+  test("Escape closes the choice first, then the viewer", async ({ app }) => {
+    await fake.arrive(app, "!general:x", image);
+    await roomView(app).getByTitle("bed.png").click();
+    await choose(app).click();
+    await app.keyboard.press("Escape");
+    await expect(app.getByRole("menu")).toHaveCount(0);
+    await expect(app.locator(".lightbox")).toBeVisible();
+    await app.keyboard.press("Escape");
+    await expect(app.locator(".lightbox")).toHaveCount(0);
+  });
+});
+
 test.describe("image viewer arrows", () => {
   const picture = (n: number) =>
     message(`$pic${n}`, ...MAYA, "", {

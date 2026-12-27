@@ -639,9 +639,16 @@ fn remove_files_in(dir: &Path) {
 /// Download a picture to a temporary folder and open it with the system's
 /// default app (a browser or photo viewer). Media needs the account's access
 /// token (and decryption), so a browser can't open it from its address.
-/// Anything but a picture is refused: opening it could run it.
+/// Anything but a picture is refused: opening it could run it. With `browser`,
+/// it opens in the default browser whatever the default app for pictures is
+/// (not on Android).
 #[tauri::command]
-pub async fn open_media(app: AppHandle, src: String, filename: String) -> CmdResult<()> {
+pub async fn open_media(
+    app: AppHandle,
+    src: String,
+    filename: String,
+    browser: Option<bool>,
+) -> CmdResult<()> {
     let source: MediaSource = serde_json::from_str(&src).map_err(err)?;
     let client = current_client(&app).await.ok_or("Not signed in")?;
     let bytes = fetch(&client, source, None)
@@ -679,7 +686,87 @@ pub async fn open_media(app: AppHandle, src: String, filename: String) -> CmdRes
         .map_err(err)?;
     drop(file);
     mark_from_internet(&path).await;
+    if browser.unwrap_or(false) {
+        return tauri::async_runtime::spawn_blocking(move || show_in_browser(&path))
+            .await
+            .map_err(err)?;
+    }
     show_file(&app, &path)
+}
+
+/// Open a file in the default browser. The system picks an app by the type of
+/// the file, so the browser has to be found and started by name.
+#[cfg(windows)]
+fn show_in_browser(path: &Path) -> CmdResult<()> {
+    let browser = default_browser().ok_or("Could not find your default browser")?;
+    std::process::Command::new(browser)
+        .arg(file_url(path)?)
+        .spawn()
+        .map(drop)
+        .map_err(|e| format!("Could not start your browser: {e}"))
+}
+
+#[cfg(target_os = "linux")]
+fn show_in_browser(path: &Path) -> CmdResult<()> {
+    use std::process::Command;
+
+    let found = Command::new("xdg-settings")
+        .args(["get", "default-web-browser"])
+        .output()
+        .map_err(|e| format!("Could not find your default browser: {e}"))?;
+    let browser = String::from_utf8_lossy(&found.stdout).trim().to_owned();
+    if browser.is_empty() {
+        return Err("Could not find your default browser".into());
+    }
+    let started = Command::new("gtk-launch")
+        .arg(browser)
+        .arg(file_url(path)?)
+        .status()
+        .map_err(|e| format!("Could not start your browser: {e}"))?;
+    if !started.success() {
+        return Err("Could not start your browser".into());
+    }
+    Ok(())
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn show_in_browser(_path: &Path) -> CmdResult<()> {
+    Err("Opening in the browser isn't supported on this system".into())
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+fn file_url(path: &Path) -> CmdResult<String> {
+    tauri::Url::from_file_path(path)
+        .map(String::from)
+        .map_err(|()| "This file has no address".to_owned())
+}
+
+/// The program that opens `https` links.
+#[cfg(windows)]
+fn default_browser() -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_core::w;
+    use windows_sys::Win32::UI::Shell::{ASSOCF_NONE, ASSOCSTR_EXECUTABLE, AssocQueryStringW};
+
+    let mut buffer = [0u16; 1024];
+    let mut len = buffer.len() as u32;
+    // SAFETY: the strings end with a zero, and `len` is the size of `buffer`.
+    let result = unsafe {
+        AssocQueryStringW(
+            ASSOCF_NONE,
+            ASSOCSTR_EXECUTABLE,
+            w!("https").as_ptr(),
+            w!("open").as_ptr(),
+            buffer.as_mut_ptr(),
+            &mut len,
+        )
+    };
+    if result != 0 {
+        return None;
+    }
+    // `len` counts the zero at the end.
+    let path = buffer.get(..(len as usize).checked_sub(1)?)?;
+    Some(PathBuf::from(std::ffi::OsString::from_wide(path))).filter(|p| p.is_file())
 }
 
 /// The opener plugin only takes web addresses on Android, not file paths.
@@ -1005,6 +1092,15 @@ mod tests {
         dropped.set(vec!["c.txt".into()]);
         dropped.set(vec!["d.txt".into()]);
         assert!(dropped.take(&paths(&["c.txt"])).is_err());
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn file_addresses_escape_the_name() {
+        let path = std::env::temp_dir().join("a b#1.png");
+        let url = file_url(&path).unwrap();
+        assert!(url.starts_with("file:///"), "{url}");
+        assert!(url.ends_with("/a%20b%231.png"), "{url}");
     }
 
     #[test]

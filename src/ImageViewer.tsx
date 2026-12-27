@@ -1,9 +1,11 @@
 // A picture over the whole window, with arrows to the ones sent before and after it.
 import { createSignal, onCleanup, Show } from "solid-js";
-import { isAnimatable, mediaUrl, openMedia, saveMedia, type Media, type TimelineItem } from "./lib/api";
+import { isAnimatable, mediaUrl, openMedia, openMediaInBrowser, saveMedia, type Media, type TimelineItem } from "./lib/api";
 import { isMobile } from "./lib/platform";
+import { prefs, setPref, type ImageOpener } from "./lib/prefs";
+import { openContextMenuAt } from "./ContextMenu";
 import { useAction, useEscape } from "./ui";
-import { ChevronLeftIcon, ChevronRightIcon } from "./icons";
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from "./icons";
 
 /** A picture of a list of messages; `id` is its timeline item's. */
 export type Viewable = { id: string; media: Media };
@@ -136,13 +138,7 @@ export default function ImageViewer(props: {
         <Show when={error()}>
           <span class="error small">{error()}</span>
         </Show>
-        <button
-          disabled={busy()}
-          title="Open with your default app (a browser or photo viewer)"
-          onClick={() => run(() => openMedia(media().src, media().filename))}
-        >
-          Open externally
-        </button>
+        <OpenOutside media={media()} busy={busy()} run={run} />
         <button
           disabled={busy()}
           onClick={() => run(() => saveMedia(media().src, media().filename))}
@@ -152,5 +148,64 @@ export default function ImageViewer(props: {
         <button onClick={() => props.onClose()}>Close</button>
       </div>
     </div>
+  );
+}
+
+const OPENERS: Record<ImageOpener, { label: string; title: string; open: typeof openMedia }> = {
+  app: { label: "Open in photo app", title: "Open with your default app for images", open: openMedia },
+  browser: { label: "Open in browser", title: "Open in your default browser", open: openMediaInBrowser },
+};
+
+/** Opens the picture outside of Hearth. Its arrow picks where, which is remembered. */
+function OpenOutside(props: { media: Media; busy: boolean; run: (task: () => Promise<void>) => unknown }) {
+  const opener = () => OPENERS[prefs().openImagesIn] ?? OPENERS.app;
+  const [choosing, setChoosing] = createSignal(false);
+  let group!: HTMLDivElement;
+
+  function choose(e: MouseEvent) {
+    const at = group.getBoundingClientRect();
+    setChoosing(true);
+    openContextMenuAt(
+      at.left,
+      at.top - 4,
+      (["app", "browser"] as const).map((where) => ({
+        label: OPENERS[where].label,
+        checked: opener() === OPENERS[where],
+        onClick: () => setPref("openImagesIn", where),
+      })),
+      // A click made with the keyboard counts none.
+      { above: true, keyboard: e.detail === 0, onClose: () => setChoosing(false) },
+    );
+  }
+
+  return (
+    <Show
+      when={!isMobile}
+      fallback={
+        <button disabled={props.busy} onClick={() => props.run(() => openMedia(props.media.src, props.media.filename))}>
+          Open externally
+        </button>
+      }
+    >
+      <div class="split-button" ref={group}>
+        <button
+          disabled={props.busy}
+          title={opener().title}
+          onClick={() => props.run(() => opener().open(props.media.src, props.media.filename))}
+        >
+          {opener().label}
+        </button>
+        <button
+          class="split-button-more"
+          title="Choose where to open images"
+          aria-label="Choose where to open images"
+          aria-haspopup="menu"
+          aria-expanded={choosing() ? "true" : "false"}
+          onClick={choose}
+        >
+          <ChevronDownIcon size={16} />
+        </button>
+      </div>
+    </Show>
   );
 }
