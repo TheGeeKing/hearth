@@ -2,7 +2,10 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    sync::{Arc, Mutex as StdMutex, PoisonError},
+    sync::{
+        Arc, Mutex as StdMutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -63,6 +66,8 @@ pub struct AppState {
     /// Accounts being signed out: still saved until the server was told, but nothing
     /// may open them again.
     leaving: StdMutex<HashSet<String>>,
+    /// Whether this run looked for account folders an earlier one left behind.
+    swept: AtomicBool,
 }
 
 impl AppState {
@@ -448,6 +453,27 @@ fn forget(app: &AppHandle, id: &str) {
     let _ = session::clear(id);
 }
 
+/// Delete the account folders an earlier run could not delete, once per run. Call before
+/// anyone can sign in (see `session::orphaned_stores`).
+fn sweep_orphaned_stores(state: &AppState, app_data: &std::path::Path) {
+    if state.swept.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let orphans = match session::orphaned_stores(app_data) {
+        Ok(orphans) => orphans,
+        Err(e) => return tracing::warn!("could not look for old account data: {e:#}"),
+    };
+    // Not awaited: it must not hold up the start.
+    tauri::async_runtime::spawn(async move {
+        for store in orphans {
+            match session::delete_store(&store).await {
+                Ok(()) => tracing::info!("deleted the data of an account that was signed out"),
+                Err(e) => tracing::warn!("could not delete old account data: {e:#}"),
+            }
+        }
+    });
+}
+
 /// Make an opened account the active one. The previous active account moves to
 /// background sync.
 pub(crate) async fn activate(app: &AppHandle, state: &AppState, id: &str) -> CmdResult<UserInfo> {
@@ -694,7 +720,9 @@ pub async fn restore_session(
     ) {
         return Ok(state.info(id, client));
     }
-    session::migrate_legacy(&app_data(&app)?).map_err(err)?;
+    let data = app_data(&app)?;
+    session::migrate_legacy(&data).map_err(err)?;
+    sweep_orphaned_stores(&state, &data);
     let Some(id) = session::load_index().map_err(err)?.active_id() else {
         return Ok(None);
     };
@@ -789,6 +817,7 @@ pub async fn logout(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()>
         Err(e) => Err(anyhow::Error::msg(e)),
     };
     if let Err(e) = deleted {
+        // The next start tries again.
         tracing::warn!("could not delete the local data of account {id}: {e:#}");
     }
     state.leaving().remove(&id);
@@ -797,7 +826,7 @@ pub async fn logout(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()>
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::AtomicUsize;
 
     #[test]
     fn an_account_on_its_way_out_is_not_opened_again() {
