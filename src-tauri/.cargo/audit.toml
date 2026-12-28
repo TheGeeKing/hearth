@@ -1,0 +1,11 @@
+# Read by `cargo audit` when it runs in src-tauri.
+[advisories]
+ignore = [
+    # zbus drops its D-Bus connection on an unknown header field. The copies Hearth
+    # compiles have the fix (6.9.0, and 5.19.1 which the advisory doesn't list as
+    # patched yet). zbus 4.4.0 has no fix, but it is only in Cargo.lock, as an optional
+    # dependency of keyring 3 that is never compiled.
+    # Remove once keyring 3 is gone and the advisory lists 5.19.1. Until then, keep
+    # zbus at 5.19.1 / 6.9.0 or later: this hides the advisory for every version.
+    "RUSTSEC-2026-0724",
+]
