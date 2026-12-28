@@ -746,14 +746,17 @@ fn file_url(path: &Path) -> CmdResult<String> {
 fn default_browser() -> Option<PathBuf> {
     use std::os::windows::ffi::OsStringExt;
     use windows_core::w;
-    use windows_sys::Win32::UI::Shell::{ASSOCF_NONE, ASSOCSTR_EXECUTABLE, AssocQueryStringW};
+    use windows_sys::Win32::UI::Shell::{
+        ASSOCF_IS_PROTOCOL, ASSOCSTR_EXECUTABLE, AssocQueryStringW,
+    };
 
     let mut buffer = [0u16; 1024];
     let mut len = buffer.len() as u32;
     // SAFETY: the strings end with a zero, and `len` is the size of `buffer`.
     let result = unsafe {
         AssocQueryStringW(
-            ASSOCF_NONE,
+            // The browser this user chose, not just any registered for `https`.
+            ASSOCF_IS_PROTOCOL,
             ASSOCSTR_EXECUTABLE,
             w!("https").as_ptr(),
             w!("open").as_ptr(),
