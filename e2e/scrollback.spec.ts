@@ -1,6 +1,6 @@
 // Scrolling back through a room: what is on screen may only move by what was scrolled.
 import type { Page } from "@playwright/test";
-import { test, expect, openApp, openRoom, fake, message } from "./fixtures";
+import { test, expect, openApp, openRoom, fake, message, pickRoom } from "./fixtures";
 
 const MAYA = ["@maya:matrix.org", "Maya"] as const;
 const SAM = ["@sam:matrix.org", "Sam"] as const;
@@ -137,4 +137,53 @@ test("rows far from the view are dropped once scrolling stops", async ({ app }) 
   const { first } = await scrollBy(app, -60, 200);
   await expect.poll(() => app.locator(".timeline-scroll [data-key]").count()).toBeLessThanOrEqual(120);
   await expect(app.locator(`[data-key="${first}"]`)).toBeInViewport();
+});
+
+test.describe("when older messages cannot be loaded", () => {
+  const calls = async (page: Page) => (await fake.calls(page, "paginate_back")).length;
+  /** A room too short to fill the screen, which asks for older messages by itself. */
+  const shortRoom = async (page: Page) => {
+    await openApp(page);
+    await fake.setTimeline(page, GENERAL, range(10, 13, short));
+    await fake.setHistory(page, GENERAL, [range(0, 10, short)]);
+  };
+
+  test("a short room tries again only now and then, and loads them once it can", async ({ app }) => {
+    await shortRoom(app);
+    await fake.fail(app, "paginate_back", "server unreachable");
+    await openRoom(app, "Garden Club", "general");
+    await expect(app.getByText("server unreachable")).toBeVisible();
+    await app.waitForTimeout(4000);
+    const tried = await calls(app);
+    expect(tried).toBeGreaterThan(1);
+    expect(tried).toBeLessThan(5);
+    await fake.restore(app, "paginate_back");
+    await expect(app.locator('[data-key="$m0"]')).toBeVisible();
+    await expect(app.getByText("server unreachable")).toHaveCount(0);
+  });
+
+  test("they load at once when the device is back online", async ({ app }) => {
+    await shortRoom(app);
+    await fake.fail(app, "paginate_back", "server unreachable");
+    await openRoom(app, "Garden Club", "general");
+    // The pause after the third failure is much longer than what is waited for below.
+    await expect.poll(() => calls(app), { timeout: 10_000 }).toBe(3);
+    await fake.restore(app, "paginate_back");
+    await app.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect(app.locator('[data-key="$m0"]')).toBeVisible({ timeout: 1500 });
+  });
+
+  test("leaving the room ends the tries", async ({ app }) => {
+    await shortRoom(app);
+    await fake.fail(app, "paginate_back", "server unreachable");
+    await fake.hold(app, "paginate_back");
+    await openRoom(app, "Garden Club", "general");
+    await fake.waiting(app, "paginate_back");
+    await pickRoom(app, "photos");
+    await expect(app.getByPlaceholder("Message #photos")).toBeVisible();
+    await fake.unhold(app, "paginate_back");
+    await app.waitForTimeout(3000);
+    const rooms = (await fake.calls(app, "paginate_back")).map((c) => c.roomId);
+    expect(rooms.filter((r) => r === GENERAL)).toHaveLength(1);
+  });
 });
