@@ -25,9 +25,9 @@ use mime::Mime;
 use percent_encoding::percent_decode_str;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tauri::{State, ipc::InvokeBody};
+use tauri::State;
 
-use crate::auth::AppState;
+use crate::{auth::AppState, raw_body::file_bytes};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -532,9 +532,7 @@ pub async fn set_room_avatar(
     auth: State<'_, AppState>,
     request: tauri::ipc::Request<'_>,
 ) -> CmdResult<Option<String>> {
-    let InvokeBody::Raw(bytes) = request.body() else {
-        return Err("Expected the picture's bytes".into());
-    };
+    let bytes = file_bytes(request.body()).ok_or("Could not read the picture")?;
     let header = |name: &str| {
         request
             .headers()
@@ -548,7 +546,7 @@ pub async fn set_room_avatar(
         .ok_or("Missing picture type")?;
     let client = current_client(&auth).await?;
     let room = get_room(&client, &room_id)?;
-    set_avatar_in(&room, bytes, &mime).await
+    set_avatar_in(&room, &bytes, &mime).await
 }
 
 #[tauri::command]

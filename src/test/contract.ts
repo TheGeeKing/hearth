@@ -192,7 +192,9 @@ export function check(table: Table, cmd: string, args: unknown): string[] {
   const command = table[cmd];
   if (!command) return [`${cmd} is not a command of the Rust side`];
   if (command.raw) {
-    return args instanceof Uint8Array || args instanceof ArrayBuffer ? [] : [`${cmd} takes raw bytes as its body`];
+    // Android sends the bytes as base64 (`fileBody` in api.ts).
+    const base64 = typeof (args as { base64?: unknown } | null | undefined)?.base64 === "string";
+    return base64 || args instanceof Uint8Array || args instanceof ArrayBuffer ? [] : [`${cmd} takes raw bytes as its body`];
   }
   const given = (args ?? {}) as Record<string, unknown>;
   if (typeof given !== "object" || given instanceof Uint8Array) return [`${cmd} takes an object of arguments`];

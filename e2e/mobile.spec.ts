@@ -503,3 +503,17 @@ for (const scheme of ["light", "dark"] as const) {
     });
   });
 }
+
+test("sends a picked picture as base64, which is all Android's webview can pass", async ({ app }) => {
+  await openGeneral(app);
+  await app.locator('input[type="file"]').setInputFiles({
+    name: "photo.png", mimeType: "image/png", buffer: Buffer.from([0, 255, 137, 80]),
+  });
+  await expect(app.locator(".staged")).toHaveCount(1);
+  await app.locator(".send-button").click();
+  await expect(app.locator(".staged")).toHaveCount(0);
+  expect(await fake.calls(app, "send_file_bytes")).toEqual([{ base64: "AP+JUA==" }]);
+  expect(await fake.callHeaders(app, "send_file_bytes")).toEqual([
+    expect.objectContaining({ "x-filename": "photo.png", "x-mime": "image/png" }),
+  ]);
+});

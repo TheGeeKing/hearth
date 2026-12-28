@@ -2418,6 +2418,7 @@ version = "1.19.0"
 dependencies = [
  "ammonia",
  "anyhow",
+ "base64 0.22.1",
  "chacha20poly1305",
  "eyeball-im",
  "futures-util",
