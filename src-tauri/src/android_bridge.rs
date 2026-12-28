@@ -4,7 +4,9 @@
 
 use anyhow::{Context, Result, anyhow};
 use jni::{
-    Env, JavaVM, jni_sig, jni_str,
+    Env, JavaVM,
+    errors::Error,
+    jni_sig, jni_str,
     objects::{JByteArray, JClass, JObject, JString, JValue},
     strings::JNIStr,
 };
@@ -43,7 +45,16 @@ fn with_bridge<T>(
         let class = env.cast_local::<JClass>(class)?;
         f(env, &context, &class)
     })
-    .map_err(|e: jni::errors::Error| anyhow!("android bridge: {e}"))
+    .map_err(|e| match e {
+        // Its text holds a stack trace, and callers show these errors to the user.
+        Error::CaughtJavaException {
+            name, msg, stack, ..
+        } => {
+            tracing::warn!("android bridge: {name}: {msg}\n{stack}");
+            anyhow!("android bridge: Java exception was thrown")
+        }
+        e => anyhow!("android bridge: {e}"),
+    })
 }
 
 fn bytes_call(method: &JNIStr, input: &[u8]) -> Result<Vec<u8>> {
