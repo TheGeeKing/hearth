@@ -525,6 +525,8 @@ export default function Timeline(props: {
   let retryDelay = RETRY_MS.first;
   /** Set during the pause after a failed load: nothing is fetched just for being near the top. */
   let retryTimer: number | undefined;
+  /** The device came back online during a load: if that one fails, the next needs no pause. */
+  let backOnline = false;
   /** The failed load the user was told of, to say it once, and take it away once a load works. */
   let shownLoadError = "";
   /** The user has left the room. */
@@ -538,6 +540,7 @@ export default function Timeline(props: {
   /** The network is back: no need to wait any longer. */
   function retryNow() {
     retryDelay = RETRY_MS.first;
+    backOnline = loadingOlder();
     if (retryTimer === undefined) return;
     endPause();
     queueExtend();
@@ -550,6 +553,7 @@ export default function Timeline(props: {
 
   /** Load one page of older messages. A failure is thrown, and starts a pause. */
   async function loadOlderPage() {
+    backOnline = false;
     setLoadingOlder(true);
     try {
       setReachedStart(await paginateBack(roomId));
@@ -559,7 +563,9 @@ export default function Timeline(props: {
       shownLoadError = "";
     } catch (e) {
       endPause();
-      if (!left) {
+      if (backOnline && !left) {
+        queueExtend();
+      } else if (!left) {
         retryTimer = window.setTimeout(() => {
           retryTimer = undefined;
           queueExtend();

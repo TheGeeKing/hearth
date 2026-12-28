@@ -173,6 +173,22 @@ test.describe("when older messages cannot be loaded", () => {
     await expect(app.locator('[data-key="$m0"]')).toBeVisible({ timeout: 1500 });
   });
 
+  test("a load that was under way when the device came back online is tried again at once", async ({ app }) => {
+    await shortRoom(app);
+    await fake.fail(app, "paginate_back", "server unreachable");
+    await fake.hold(app, "paginate_back");
+    await openRoom(app, "Garden Club", "general");
+    await fake.waiting(app, "paginate_back");
+    await app.evaluate(() => window.dispatchEvent(new Event("online")));
+    await fake.release(app, "paginate_back");
+    // Without a pause, which would be 2 seconds.
+    await expect.poll(() => calls(app), { timeout: 1000, intervals: [50] }).toBe(2);
+    // That was for one failure only: the next one is followed by a pause.
+    await fake.release(app, "paginate_back");
+    await app.waitForTimeout(1000);
+    expect(await calls(app)).toBe(2);
+  });
+
   test("a failure that a given-up jump kept quiet is still said when scrolling back fails", async ({ app }) => {
     await openApp(app);
     await fake.setTimeline(app, GENERAL, range(100, 200, short));
