@@ -32,13 +32,13 @@ use percent_encoding::percent_decode_str;
 use tauri::{
     AppHandle, DragDropEvent, Manager, State, WindowEvent,
     http::{Request, Response, StatusCode, header, response},
-    ipc::InvokeBody,
 };
 #[cfg(not(target_os = "android"))]
 use tauri_plugin_opener::OpenerExt;
 
 use crate::{
     auth::AppState,
+    raw_body::file_bytes,
     rooms::{ChatState, timeline_for, timeline_in},
 };
 
@@ -981,7 +981,8 @@ fn header_value(request: &tauri::ipc::Request<'_>, name: &str) -> Option<String>
     Some(percent_decode_str(value).decode_utf8_lossy().into_owned())
 }
 
-/// Send raw bytes (pasted images). The body is the file; headers carry
+/// Send in-memory data (pasted images, files picked in the composer). The body
+/// is the file (see raw_body.rs); headers carry
 /// `x-room-id`, `x-filename`, `x-mime` and optionally `x-reply-to`, `x-thread-id` and
 /// `x-caption`, all percent-encoded.
 #[tauri::command]
@@ -989,9 +990,7 @@ pub async fn send_file_bytes(
     chat: State<'_, ChatState>,
     request: tauri::ipc::Request<'_>,
 ) -> CmdResult<()> {
-    let InvokeBody::Raw(bytes) = request.body() else {
-        return Err("Expected raw file bytes".into());
-    };
+    let bytes = file_bytes(request.body()).ok_or("Could not read the file")?;
     let room_id = header_value(&request, "x-room-id").ok_or("Missing room")?;
     let filename =
         header_value(&request, "x-filename").unwrap_or_else(|| "pasted-image.png".into());
@@ -1003,14 +1002,14 @@ pub async fn send_file_bytes(
     let thread_id = header_value(&request, "x-thread-id");
 
     let dims = if mime.type_() == mime::IMAGE {
-        imagesize::blob_size(bytes).ok()
+        imagesize::blob_size(&bytes).ok()
     } else {
         None
     };
     let info = attachment_info(&mime, bytes.len(), dims);
     let timeline = timeline_in(&chat, &room_id, thread_id.as_deref()).await?;
     let source = AttachmentSource::Data {
-        bytes: bytes.clone(),
+        bytes: bytes.into_owned(),
         filename,
     };
     let options = SendOptions::new(reply_to.as_deref(), caption.as_deref());

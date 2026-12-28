@@ -1,5 +1,6 @@
 // Typed wrappers around the Rust commands in src-tauri/src/auth.rs.
 import { convertFileSrc, invoke as call } from "@tauri-apps/api/core";
+import { isAndroid } from "./platform";
 
 export const SESSION_ENDED = "Your session has ended. Please sign in again.";
 
@@ -15,6 +16,26 @@ async function invoke<T>(...args: Parameters<typeof call>): Promise<T> {
   } catch (e) {
     throw sessionEnded(String(e)) ? SESSION_ENDED : e;
   }
+}
+
+/**
+ * A file as the body of a command (src-tauri/src/raw_body.rs). Android's webview
+ * can't pass raw bytes: Tauri would turn them into a JSON array of numbers, many
+ * times the size of the file, so they go as base64 there.
+ */
+async function fileBody(file: File): Promise<Uint8Array | { base64: string }> {
+  if (!isAndroid) return new Uint8Array(await file.arrayBuffer());
+  const url = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+  // Past the longest string it can make, Chromium gives "" and no error. An empty
+  // file still has the "data:...;base64," part.
+  const comma = url.indexOf(",");
+  if (comma < 0) throw "This file is too large to send from this device";
+  return { base64: url.slice(comma + 1) };
 }
 
 export type HomeserverInfo = {
@@ -500,7 +521,7 @@ export async function setRoomAvatar(roomId: string, file: File) {
     "x-room-id": encodeURIComponent(roomId),
     "x-mime": encodeURIComponent(file.type),
   };
-  return invoke<string | null>("set_room_avatar", new Uint8Array(await file.arrayBuffer()), { headers });
+  return invoke<string | null>("set_room_avatar", await fileBody(file), { headers });
 }
 
 export const removeRoomAvatar = (roomId: string) => invoke<void>("remove_room_avatar", { roomId });
@@ -629,7 +650,7 @@ export const sendFiles = (
   caption: string | null = null,
 ) => invoke<void>("send_files", { roomId, paths, replyTo, caption });
 
-/** Send in-memory data (e.g. a pasted image) as a raw IPC body. */
+/** Send in-memory data (a pasted image, a picked file) as the IPC body. */
 export async function sendFileBytes(
   roomId: string,
   file: File,
@@ -645,8 +666,7 @@ export async function sendFileBytes(
   if (replyTo) headers["x-reply-to"] = encodeURIComponent(replyTo);
   if (threadId) headers["x-thread-id"] = encodeURIComponent(threadId);
   if (caption?.trim()) headers["x-caption"] = encodeURIComponent(caption);
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  return invoke<void>("send_file_bytes", bytes, { headers });
+  return invoke<void>("send_file_bytes", await fileBody(file), { headers });
 }
 
 // --- Encryption (src-tauri/src/crypto.rs) ---
@@ -1118,7 +1138,7 @@ export const setOwnName = (name: string) => invoke<string | null>("set_own_name"
 /** Resolves to the new picture, for `mediaUrl`. */
 export async function setOwnAvatar(file: File) {
   const headers = { "x-mime": encodeURIComponent(file.type) };
-  return invoke<string>("set_own_avatar", new Uint8Array(await file.arrayBuffer()), { headers });
+  return invoke<string>("set_own_avatar", await fileBody(file), { headers });
 }
 export const removeOwnAvatar = () => invoke<void>("remove_own_avatar");
 export const changePassword = (currentPassword: string, newPassword: string, signOutOthers: boolean) =>

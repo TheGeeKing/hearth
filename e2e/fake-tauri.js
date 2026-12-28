@@ -367,7 +367,11 @@
   const wrong = (cmd, args) => {
     const command = contract[cmd];
     if (!command) return [`${cmd} is not a command of the Rust side`];
-    if (command.raw) return args instanceof Uint8Array || args instanceof ArrayBuffer ? [] : [`${cmd} takes raw bytes as its body`];
+    if (command.raw) {
+      // Android sends the bytes as base64 (`fileBody` in api.ts).
+      const base64 = typeof args?.base64 === "string";
+      return base64 || args instanceof Uint8Array || args instanceof ArrayBuffer ? [] : [`${cmd} takes raw bytes as its body`];
+    }
     const given = args || {};
     const problems = [];
     // An argument that is undefined is dropped by JSON, so the Rust side never sees it.

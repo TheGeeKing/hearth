@@ -23,10 +23,10 @@ use matrix_sdk::{
 use mime::Mime;
 use percent_encoding::percent_decode_str;
 use serde::Serialize;
-use tauri::{State, ipc::InvokeBody};
+use tauri::State;
 use tokio::sync::Mutex;
 
-use crate::auth::AppState;
+use crate::{auth::AppState, raw_body::file_bytes};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -117,9 +117,7 @@ pub async fn set_own_avatar(
     auth: State<'_, AppState>,
     request: tauri::ipc::Request<'_>,
 ) -> CmdResult<String> {
-    let InvokeBody::Raw(bytes) = request.body() else {
-        return Err("Expected the picture's bytes".into());
-    };
+    let bytes = file_bytes(request.body()).ok_or("Could not read the picture")?;
     if bytes.len() > MAX_AVATAR_BYTES {
         return Err("That picture is too large (10 MB at most)".into());
     }
@@ -135,7 +133,7 @@ pub async fn set_own_avatar(
     let client = current_client(&auth).await?;
     let url = client
         .account()
-        .upload_avatar(&mime, bytes.clone())
+        .upload_avatar(&mime, bytes.into_owned())
         .await
         .map_err(err)?;
     serde_json::to_string(&MediaSource::Plain(url)).map_err(err)

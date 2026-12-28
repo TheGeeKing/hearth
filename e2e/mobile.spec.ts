@@ -503,3 +503,53 @@ for (const scheme of ["light", "dark"] as const) {
     });
   });
 }
+
+test("sends a picked picture as base64, which is all Android's webview can pass", async ({ app }) => {
+  await openGeneral(app);
+  await app.locator('input[type="file"]').setInputFiles({
+    name: "photo.png", mimeType: "image/png", buffer: Buffer.from([0, 255, 137, 80]),
+  });
+  await expect(app.locator(".staged")).toHaveCount(1);
+  await app.locator(".send-button").click();
+  await expect(app.locator(".staged")).toHaveCount(0);
+  expect(await fake.calls(app, "send_file_bytes")).toEqual([{ base64: "AP+JUA==" }]);
+  expect(await fake.callHeaders(app, "send_file_bytes")).toEqual([
+    expect.objectContaining({ "x-filename": "photo.png", "x-mime": "image/png" }),
+  ]);
+});
+
+test("a file too large for the webview to read is refused, not sent empty", async ({ app }) => {
+  await openGeneral(app);
+  // What Chromium does past its longest string: no error, an empty result.
+  await app.evaluate(() => {
+    FileReader.prototype.readAsDataURL = function () {
+      Object.defineProperty(this, "result", { value: "" });
+      setTimeout(() => this.dispatchEvent(new ProgressEvent("load")));
+    };
+  });
+  await app.locator('input[type="file"]').setInputFiles({
+    name: "film.mp4", mimeType: "video/mp4", buffer: Buffer.from("film"),
+  });
+  await app.locator(".send-button").click();
+  await expect(app.getByText("This file is too large to send from this device")).toBeVisible();
+  await expect(app.locator(".staged")).toHaveCount(1);
+  expect(await fake.calls(app, "send_file_bytes")).toEqual([]);
+});
+
+test("profile and room pictures go as base64 too", async ({ app }) => {
+  const picture = { name: "me.png", mimeType: "image/png", buffer: Buffer.from([0, 255, 137, 80]) };
+  await openGeneral(app);
+  await app.getByRole("button", { name: "Room actions" }).click();
+  await app.getByRole("button", { name: "Room settings" }).click();
+  const room = app.getByRole("dialog", { name: "Room settings" });
+  await room.locator('input[type="file"]').setInputFiles(picture);
+  await expect.poll(() => fake.calls(app, "set_room_avatar")).toEqual([{ base64: "AP+JUA==" }]);
+
+  await openApp(app);
+  await app.getByRole("button", { name: "Garden Club", exact: true }).click();
+  await app.locator(".tabbar").getByRole("button", { name: "Settings" }).click();
+  await app.getByRole("button", { name: /^My account/ }).click();
+  await app.locator(".account-card input[type=file]").setInputFiles(picture);
+  await app.getByRole("button", { name: "Save picture" }).click();
+  await expect.poll(() => fake.calls(app, "set_own_avatar")).toEqual([{ base64: "AP+JUA==" }]);
+});
