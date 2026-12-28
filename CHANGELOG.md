@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.20.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.19.0...hearth-v1.20.0) (2026-12-28)
+
+
+### Features
+
+* **viewer:** image arrows, choice of photo app or browser, and text sent before files ([#50](https://github.com/TheGeeKing/hearth/issues/50)) ([ebf51b0](https://github.com/TheGeeKing/hearth/commit/ebf51b016bc6060b4ca7e747fe41a86ec2ef2acd))
+
+
+### Bug Fixes
+
+* **android:** send picked files and pictures ([#51](https://github.com/TheGeeKing/hearth/issues/51)) ([c558ce4](https://github.com/TheGeeKing/hearth/commit/c558ce44809e8d0c79a222e6297e061f0ba8d8dd))
+* **deps:** update zbus for RUSTSEC-2026-0724 ([#52](https://github.com/TheGeeKing/hearth/issues/52)) ([304bda0](https://github.com/TheGeeKing/hearth/commit/304bda0114428047d19f03696d6124472039f018))
+
 ## [1.19.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.18.0...hearth-v1.19.0) (2026-12-26)
 
 
