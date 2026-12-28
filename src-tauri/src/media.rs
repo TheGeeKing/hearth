@@ -14,7 +14,7 @@ use std::{
 };
 
 use matrix_sdk::{
-    Client,
+    Client, SharedObservable, TransmissionProgress,
     attachment::{AttachmentInfo, BaseFileInfo, BaseImageInfo},
     config::RequestConfig,
     media::{
@@ -91,13 +91,14 @@ impl MediaFetcher for FewRetries {
         &'a self,
         client: &'a Client,
         request: &'a MediaRequestParameters,
+        progress: Option<SharedObservable<TransmissionProgress>>,
     ) -> Pin<Box<dyn Future<Output = matrix_sdk::Result<Vec<u8>>> + Send + 'a>> {
         // No timeout, as the SDK does: a file takes as long as the network needs.
         let config = client
             .request_config()
             .timeout(Some(Duration::MAX))
             .retry_limit(MEDIA_TRIES);
-        DefaultMediaFetcher.fetch_media_content_with_config(client, request, config)
+        DefaultMediaFetcher.fetch_media_content_with_config(client, request, config, progress)
     }
 
     fn fetch_media_content_with_config<'a>(
@@ -105,8 +106,9 @@ impl MediaFetcher for FewRetries {
         client: &'a Client,
         request: &'a MediaRequestParameters,
         config: RequestConfig,
+        progress: Option<SharedObservable<TransmissionProgress>>,
     ) -> Pin<Box<dyn Future<Output = matrix_sdk::Result<Vec<u8>>> + Send + 'a>> {
-        DefaultMediaFetcher.fetch_media_content_with_config(client, request, config)
+        DefaultMediaFetcher.fetch_media_content_with_config(client, request, config, progress)
     }
 }
 

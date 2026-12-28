@@ -4,65 +4,78 @@
 
 use anyhow::{Context, Result, anyhow};
 use jni::{
-    JNIEnv, JavaVM,
-    objects::{JByteArray, JClass, JObject, JValue},
+    Env, JavaVM,
+    errors::Error,
+    jni_sig, jni_str,
+    objects::{JByteArray, JClass, JObject, JString, JValue},
+    strings::JNIStr,
 };
 
 const BRIDGE: &str = "io.github.thegeeking.hearth.HearthBridge";
 
 /// Run `f` on a thread attached to the JVM, with the app context and the bridge class.
 fn with_bridge<T>(
-    f: impl FnOnce(&mut JNIEnv, &JObject, &JClass) -> jni::errors::Result<T>,
+    f: impl FnOnce(&mut Env, &JObject, &JClass) -> jni::errors::Result<T>,
 ) -> Result<T> {
     let android = ndk_context::android_context();
     // SAFETY: the VM and context pointers come from Android and live as long as the app.
-    let vm = unsafe { JavaVM::from_raw(android.vm().cast()) }.context("java vm")?;
-    let mut env = vm
-        .attach_current_thread()
-        .context("attach to the java vm")?;
-    let context = unsafe { JObject::from_raw(android.context().cast()) };
-
-    let result = (|| {
+    let vm = unsafe { JavaVM::from_raw(android.vm().cast()) };
+    // A Kotlin exception is cleared and returned as an error, so it can't poison the next call.
+    vm.attach_current_thread(|env| {
+        // SAFETY: as above.
+        let context = unsafe { JObject::from_raw(env, android.context().cast()) };
         // Native threads can't see app classes through `FindClass`: ask the app's loader.
         let loader = env
-            .call_method(&context, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?
+            .call_method(
+                &context,
+                jni_str!("getClassLoader"),
+                jni_sig!("()Ljava/lang/ClassLoader;"),
+                &[],
+            )?
             .l()?;
         let name = env.new_string(BRIDGE)?;
         let class = env
             .call_method(
                 &loader,
-                "loadClass",
-                "(Ljava/lang/String;)Ljava/lang/Class;",
+                jni_str!("loadClass"),
+                jni_sig!("(Ljava/lang/String;)Ljava/lang/Class;"),
                 &[JValue::Object(&name)],
             )?
             .l()?;
-        f(&mut env, &context, &JClass::from(class))
-    })();
-    if result.is_err() {
-        // A Kotlin exception stays pending until cleared, and would poison the next call.
-        let _ = env.exception_clear();
-    }
-    result.map_err(|e| anyhow!("android bridge: {e}"))
+        let class = env.cast_local::<JClass>(class)?;
+        f(env, &context, &class)
+    })
+    .map_err(|e| match e {
+        // Its text holds a stack trace, and callers show these errors to the user.
+        Error::CaughtJavaException {
+            name, msg, stack, ..
+        } => {
+            tracing::warn!("android bridge: {name}: {msg}\n{stack}");
+            anyhow!("android bridge: Java exception was thrown")
+        }
+        e => anyhow!("android bridge: {e}"),
+    })
 }
 
-fn bytes_call(method: &str, input: &[u8]) -> Result<Vec<u8>> {
+fn bytes_call(method: &JNIStr, input: &[u8]) -> Result<Vec<u8>> {
     with_bridge(|env, _, class| {
         let input = env.byte_array_from_slice(input)?;
         let out = env
-            .call_static_method(class, method, "([B)[B", &[JValue::Object(&input)])?
+            .call_static_method(class, method, jni_sig!("([B)[B"), &[JValue::Object(&input)])?
             .l()?;
-        env.convert_byte_array(JByteArray::from(out))
+        let out = env.cast_local::<JByteArray>(out)?;
+        env.convert_byte_array(&out)
     })
 }
 
 /// Encrypt with the Android Keystore key.
 pub fn seal(plain: &[u8]) -> Result<Vec<u8>> {
-    bytes_call("seal", plain)
+    bytes_call(jni_str!("seal"), plain)
 }
 
 /// Decrypt what [`seal`] produced.
 pub fn open(sealed: &[u8]) -> Result<Vec<u8>> {
-    bytes_call("open", sealed)
+    bytes_call(jni_str!("open"), sealed)
 }
 
 /// A file bundled in the APK's assets.
@@ -72,15 +85,16 @@ pub fn read_asset(path: &str) -> Result<Option<Vec<u8>>> {
         let out = env
             .call_static_method(
                 class,
-                "readAsset",
-                "(Landroid/content/Context;Ljava/lang/String;)[B",
+                jni_str!("readAsset"),
+                jni_sig!("(Landroid/content/Context;Ljava/lang/String;)[B"),
                 &[JValue::Object(context), JValue::Object(&path)],
             )?
             .l()?;
         if out.is_null() {
             return Ok(None);
         }
-        env.convert_byte_array(JByteArray::from(out)).map(Some)
+        let out = env.cast_local::<JByteArray>(out)?;
+        env.convert_byte_array(&out).map(Some)
     })
 }
 
@@ -88,17 +102,17 @@ pub fn read_asset(path: &str) -> Result<Option<Vec<u8>>> {
 /// Tauri takes every message to come from the app's own page.
 pub fn can_identify_frames() -> Result<bool> {
     with_bridge(|env, _, class| {
-        env.call_static_method(class, "canIdentifyFrames", "()Z", &[])?
+        env.call_static_method(class, jni_str!("canIdentifyFrames"), jni_sig!("()Z"), &[])?
             .z()
     })
 }
 
-fn service_call(method: &str) -> Result<()> {
+fn service_call(method: &JNIStr) -> Result<()> {
     with_bridge(|env, context, class| {
         env.call_static_method(
             class,
             method,
-            "(Landroid/content/Context;)V",
+            jni_sig!("(Landroid/content/Context;)V"),
             &[JValue::Object(context)],
         )
         .map(|_| ())
@@ -107,11 +121,11 @@ fn service_call(method: &str) -> Result<()> {
 
 /// Keep the app alive in the background so messages keep arriving.
 pub fn start_sync_service() -> Result<()> {
-    service_call("startSyncService")
+    service_call(jni_str!("startSyncService"))
 }
 
 pub fn stop_sync_service() -> Result<()> {
-    service_call("stopSyncService")
+    service_call(jni_str!("stopSyncService"))
 }
 
 /// What the Kotlin side knows about push (see `HearthBridge.pushState`).
@@ -126,10 +140,8 @@ pub struct PushState {
     pub error: Option<String>,
 }
 
-fn string_of(env: &mut JNIEnv, value: JObject) -> jni::errors::Result<String> {
-    let jstr = jni::objects::JString::from(value);
-    let text: String = env.get_string(&jstr)?.into();
-    Ok(text)
+fn string_of(env: &Env, value: JObject) -> jni::errors::Result<String> {
+    env.cast_local::<JString>(value)?.try_to_string(env)
 }
 
 pub fn push_state() -> Result<PushState> {
@@ -137,8 +149,8 @@ pub fn push_state() -> Result<PushState> {
         let out = env
             .call_static_method(
                 class,
-                "pushState",
-                "(Landroid/content/Context;)Ljava/lang/String;",
+                jni_str!("pushState"),
+                jni_sig!("(Landroid/content/Context;)Ljava/lang/String;"),
                 &[JValue::Object(context)],
             )?
             .l()?;
@@ -157,8 +169,8 @@ pub fn enable_push(distributor: Option<&str>) -> Result<()> {
         let out = env
             .call_static_method(
                 class,
-                "enablePush",
-                "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;",
+                jni_str!("enablePush"),
+                jni_sig!("(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;"),
                 &[JValue::Object(context), JValue::Object(&distributor)],
             )?
             .l()?;
@@ -173,8 +185,8 @@ pub fn set_push_filter(filter: &str) -> Result<()> {
         let filter = env.new_string(filter)?;
         env.call_static_method(
             class,
-            "setPushFilter",
-            "(Landroid/content/Context;Ljava/lang/String;)V",
+            jni_str!("setPushFilter"),
+            jni_sig!("(Landroid/content/Context;Ljava/lang/String;)V"),
             &[JValue::Object(context), JValue::Object(&filter)],
         )
         .map(|_| ())
@@ -182,7 +194,7 @@ pub fn set_push_filter(filter: &str) -> Result<()> {
 }
 
 pub fn disable_push() -> Result<()> {
-    service_call("disablePush")
+    service_call(jni_str!("disablePush"))
 }
 
 /// Turn the "" or problem a Kotlin method returns into a `Result`.
@@ -203,8 +215,8 @@ pub fn save_to_downloads(name: &str, bytes: &[u8]) -> Result<String> {
         let out = env
             .call_static_method(
                 class,
-                "saveToDownloads",
-                "(Landroid/content/Context;Ljava/lang/String;[B)Ljava/lang/String;",
+                jni_str!("saveToDownloads"),
+                jni_sig!("(Landroid/content/Context;Ljava/lang/String;[B)Ljava/lang/String;"),
                 &[
                     JValue::Object(context),
                     JValue::Object(&name),
@@ -227,8 +239,8 @@ pub fn view_file(path: &str) -> Result<()> {
         let out = env
             .call_static_method(
                 class,
-                "viewFile",
-                "(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;",
+                jni_str!("viewFile"),
+                jni_sig!("(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;"),
                 &[JValue::Object(context), JValue::Object(&path)],
             )?
             .l()?;
@@ -241,11 +253,10 @@ pub fn view_file(path: &str) -> Result<()> {
 /// Android's trust store. Without this the first request (the server picker's
 /// "Continue") panics and the app dies. Call once at startup, before any network.
 pub fn init_tls() {
-    use jni22::{JavaVM, errors::Error, objects::JObject};
     let ctx = ndk_context::android_context();
     // SAFETY: both pointers come from Tauri's own initialisation and live as long as the process.
     let vm = unsafe { JavaVM::from_raw(ctx.vm().cast()) };
-    let result: Result<(), Error> = vm.attach_current_thread(|env| {
+    let result: jni::errors::Result<()> = vm.attach_current_thread(|env| {
         let context = unsafe { JObject::from_raw(env, ctx.context().cast()) };
         rustls_platform_verifier::android::init_with_env(env, context)
     });
@@ -258,7 +269,12 @@ pub fn init_tls() {
 pub fn take_oauth_redirect() -> Result<Option<String>> {
     with_bridge(|env, _context, class| {
         let out = env
-            .call_static_method(class, "takeOauth", "()Ljava/lang/String;", &[])?
+            .call_static_method(
+                class,
+                jni_str!("takeOauth"),
+                jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )?
             .l()?;
         if out.is_null() {
             Ok(None)
