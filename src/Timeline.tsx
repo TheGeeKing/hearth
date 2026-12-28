@@ -6,21 +6,16 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
   markRead,
   markUnreadFrom as markUnreadFromApi,
-  isAnimatable,
-  mediaUrl,
   memberNames,
-  openMedia,
   openRoom,
   paginateBack,
   pinnedEvents,
   roomPermissions,
   setPinned,
   setRoomUnread,
-  saveMedia,
   sendFiles,
   toggleReaction,
   type EventItem,
-  type Media,
   type RoomPermissions,
   type RoomSummary,
   type TimelineItem,
@@ -41,7 +36,8 @@ import { prefs, setPref } from "./lib/prefs";
 import { FloatingEmojiPicker } from "./Pickers";
 import { rememberEmoji } from "./lib/emoji";
 import { hasKnownName, openProfile, rememberNames, roomName } from "./lib/people";
-import { BackCloses, useAction, useEscape } from "./ui";
+import { BackCloses } from "./ui";
+import ImageViewer, { imagesIn, type Gallery, type Viewing } from "./ImageViewer";
 import { ArrowDownIcon } from "./icons";
 import MembersPanel from "./MembersPanel";
 import RoomHeader from "./RoomHeader";
@@ -153,7 +149,7 @@ export default function Timeline(props: {
   const [replyTo, setReplyTo] = createSignal<EventItem | null>(null);
   const [editing, setEditing] = createSignal<EventItem | null>(null);
   const [deleting, setDeleting] = createSignal<EventItem | null>(null);
-  const [viewing, setViewing] = createSignal<Media | null>(null);
+  const [viewing, setViewing] = createSignal<Viewing | null>(null);
   const [permissions, setPermissions] = createSignal<RoomPermissions>({
     can_redact_others: false,
     can_pin: false,
@@ -427,8 +423,12 @@ export default function Timeline(props: {
   /** The room is being reopened: the Rust timeline is briefly gone. */
   let trimming = false;
 
-  /** Reopening the room closes its thread in the backend: not while one is being read. */
-  const canTrim = () => items().length > MAX_LOADED_ITEMS && threadId() === null && atBottom();
+  /**
+   * Reopening the room closes its thread in the backend, and drops the pictures
+   * the viewer goes through: not while one of them is open.
+   */
+  const inUse = () => threadId() !== null || viewing() !== null;
+  const canTrim = () => items().length > MAX_LOADED_ITEMS && !inUse() && atBottom();
 
   /** Not reset by later calls, so busy rooms still get trimmed. */
   function scheduleTrim() {
@@ -442,11 +442,11 @@ export default function Timeline(props: {
     }, TRIM_DELAY_MS);
   }
 
-  // An open thread holds the history back: once it is closed, the history may go.
+  // An open thread or picture holds the history back: once it is closed, the history may go.
   createEffect(
-    threadId,
-    (id) => {
-      if (id === null) untrack(scheduleTrim);
+    inUse,
+    (used) => {
+      if (!used) untrack(scheduleTrim);
     },
     { defer: true },
   );
@@ -709,6 +709,19 @@ export default function Timeline(props: {
     }
   }
 
+  /** The pictures of the room, for the viewer. */
+  const gallery: Gallery = {
+    images: () => imagesIn(items()),
+    older: () => {
+      if (reachedStart()) return null;
+      return () => {
+        const first = imagesIn(items())[0]?.id;
+        cancelJump();
+        return loadOlderUntil(() => imagesIn(items())[0]?.id !== first, jumpTurn, MAX_MESSAGE_PAGES);
+      };
+    },
+  };
+
   const actions: MessageActions = {
     permissions,
     roomId,
@@ -733,7 +746,8 @@ export default function Timeline(props: {
       if (!ev.reactions.some((r) => r.key === key && r.mine)) rememberEmoji(key);
       report(toggleReaction(roomId, ev.item_ref, key));
     },
-    onOpenImage: (media) => setViewing(media),
+    onOpenImage: (media, id, from = gallery) =>
+      setViewing({ media, ...from.images().find((i) => i.id === id), gallery: from }),
     onPickReaction: (ev, anchor) => setReactPicker({ ev, anchor }),
     onOpenProfile: (userId, anchor) => openProfile(userId, anchor, roomId),
     onJumpToEvent: (eventId) => void goToMessage(eventId),
@@ -1184,10 +1198,14 @@ export default function Timeline(props: {
         )}
       </Show>
       <Show when={viewing()}>
-        {(media) => (
+        {(open) => (
           <>
             <BackCloses onClose={() => setViewing(null)} />
-            <ImageViewer media={media()} onClose={() => setViewing(null)} />
+            <ImageViewer
+              viewing={open()}
+              onShow={(image) => setViewing((v) => v && { ...v, ...image })}
+              onClose={() => setViewing(null)}
+            />
           </>
         )}
       </Show>
@@ -1241,62 +1259,6 @@ export default function Timeline(props: {
         </>
       )}
     </Show>
-    </div>
-  );
-}
-
-function ImageViewer(props: { media: Media; onClose: () => void }) {
-  const { busy, error, run } = useAction();
-  useEscape(() => props.onClose());
-  // Fitted to the window by default: a 4K picture is shrunk before it is
-  // decoded. Clicking shows it at full size; animated pictures always do.
-  const [full, setFull] = createSignal(false);
-  const animated = () => isAnimatable(props.media.mime);
-  const src = () =>
-    animated() || full()
-      ? mediaUrl(props.media.src, { mime: props.media.mime })
-      : mediaUrl(props.media.src, {
-          thumb: Math.max(window.innerWidth, window.innerHeight),
-          mime: props.media.mime,
-        });
-  return (
-    <div
-      class="lightbox"
-      onClick={(e) => e.target === e.currentTarget && props.onClose()}
-      tabindex={-1}
-      ref={(el) => queueMicrotask(() => el.focus())}
-    >
-      <div
-        class="lightbox-stage"
-        onClick={(e) => e.target === e.currentTarget && props.onClose()}
-      >
-        <img class={{ zoomed: full(), zoomable: !animated() }}
-          src={src()}
-          alt={props.media.filename}
-          title={animated() ? undefined : full() ? "Click to fit the window" : "Click for full size"}
-          onClick={() => !animated() && setFull(!full())}
-        />
-      </div>
-      <div class="lightbox-bar">
-        <span class="small">{props.media.filename}</span>
-        <Show when={error()}>
-          <span class="error small">{error()}</span>
-        </Show>
-        <button
-          disabled={busy()}
-          title="Open with your default app (a browser or photo viewer)"
-          onClick={() => run(() => openMedia(props.media.src, props.media.filename))}
-        >
-          Open externally
-        </button>
-        <button
-          disabled={busy()}
-          onClick={() => run(() => saveMedia(props.media.src, props.media.filename))}
-        >
-          {busy() ? "Working…" : "Save"}
-        </button>
-        <button onClick={() => props.onClose()}>Close</button>
-      </div>
     </div>
   );
 }

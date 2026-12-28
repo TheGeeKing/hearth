@@ -6,6 +6,7 @@ import {
   listRoomMembers,
   sendFileBytes,
   sendMessage,
+  sendMessageNow,
   typingNotice,
   type EventItem,
   type RoomMember,
@@ -309,7 +310,7 @@ export default function Composer(props: {
     input.focus();
   }
 
-  /** Put files in the tray; they're sent together, with the caption. */
+  /** Put files in the tray; they're sent together, after the text. */
   function stage(files: File[]) {
     if (files.length === 0) return;
     const added = files.map((file) => ({
@@ -347,9 +348,9 @@ export default function Composer(props: {
   onCleanup(revokePreviews);
 
   /**
-   * Upload every staged file in order. The caption and the reply go on the
-   * first file, so the batch reads as one message followed by more pictures.
-   * On failure, the files not yet sent stay in the tray.
+   * Send the text, then upload every staged file in order. The reply goes on
+   * whichever comes first. On failure, what is not yet sent stays: the text in
+   * the box, the files in the tray.
    */
   async function sendStaged() {
     const items = staged();
@@ -357,26 +358,32 @@ export default function Composer(props: {
     const replyTo = props.editing ? null : replyEventId();
     const picked = [...chosen];
     const raw = text().trim();
-    const caption = raw ? finalizeMentions(raw, picked, canMentionRoom()).body : null;
+    const threadId = props.threadId ?? null;
+    setProgress(`1/${items.length}`);
     try {
+      if (raw) {
+        const { body, mentions, room } = finalizeMentions(raw, picked, canMentionRoom());
+        await sendMessageNow(props.roomId, body, replyTo, mentions, room, threadId);
+        // Only what was sent is gone: what was added meanwhile stays.
+        const rest = text().trimStart().startsWith(raw) ? text().trimStart().slice(raw.length).trimStart() : text();
+        update(rest);
+        setToken(null);
+        // Those tagged in what is left are still tagged when it is sent.
+        chosen = stillIn(rest, chosen);
+        props.onCancel();
+      }
       for (const [i, item] of items.entries()) {
         setProgress(`${i + 1}/${items.length}`);
         await sendFileBytes(
           props.roomId,
           item.file,
-          i === 0 ? replyTo : null,
-          i === 0 ? caption : null,
-          props.threadId ?? null,
+          i === 0 && !raw ? replyTo : null,
+          null,
+          threadId,
         );
         unstage(item.id);
+        if (i === 0 && !raw) props.onCancel();
       }
-      // Only the caption is gone: what was added during the upload stays.
-      const rest = text().trimStart().startsWith(raw) ? text().trimStart().slice(raw.length).trimStart() : text();
-      update(rest);
-      setToken(null);
-      // Those tagged in what is left are still tagged when it is sent.
-      chosen = stillIn(rest, chosen);
-      props.onCancel();
     } catch (e) {
       props.onError(String(e));
     } finally {

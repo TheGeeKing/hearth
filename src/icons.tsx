@@ -44,6 +44,16 @@ export const ArrowDownIcon = (p: P) => (
     <path d="M12 5v14M6 13l6 6 6-6" />
   </Icon>
 );
+export const ChevronDownIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="m6 9 6 6 6-6" />
+  </Icon>
+);
+export const ChevronLeftIcon = (p: P) => (
+  <Icon size={p.size}>
+    <path d="m15 18-6-6 6-6" />
+  </Icon>
+);
 export const ChevronRightIcon = (p: P) => (
   <Icon size={p.size}>
     <path d="m9 18 6-6-6-6" />

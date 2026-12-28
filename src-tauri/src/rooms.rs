@@ -13,14 +13,19 @@ use std::sync::{
 use futures_util::{StreamExt, pin_mut};
 use matrix_sdk::{
     Room, RoomState,
-    room::{Receipts, edit::EditedContent},
+    room::{
+        Receipts,
+        edit::EditedContent,
+        reply::{EnforceThread, Reply},
+    },
     ruma::{
         EventId, OwnedEventId, OwnedRoomId, OwnedUserId, RoomId, UserId,
         events::{
             Mentions,
             room::message::{
-                FormattedBody, MessageType, RoomMessageEventContent,
-                RoomMessageEventContentWithoutRelation, TextMessageEventContent,
+                AddMentions, FormattedBody, MessageType, ReplyWithinThread,
+                RoomMessageEventContent, RoomMessageEventContentWithoutRelation,
+                TextMessageEventContent,
             },
         },
         events::{
@@ -847,8 +852,10 @@ fn link_mentions(body: &str, mentions: &[MentionInput]) -> String {
 
 /// Send a text message (Markdown is converted to formatted text), optionally
 /// as a reply to the event `reply_to`. `mentions` are the tagged users, and
-/// `room_mention` pings everybody (`@room`); both go in `m.mentions`.
+/// `room_mention` pings everybody (`@room`); both go in `m.mentions`. With
+/// `now`, it returns once the server has the message (see [`send_now`]).
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn send_message(
     chat: State<'_, ChatState>,
     room_id: String,
@@ -857,6 +864,7 @@ pub async fn send_message(
     mentions: Option<Vec<MentionInput>>,
     room_mention: Option<bool>,
     thread_id: Option<String>,
+    now: Option<bool>,
 ) -> CmdResult<()> {
     let body = body.trim();
     if body.is_empty() {
@@ -903,9 +911,13 @@ pub async fn send_message(
     }
 
     let timeline = timeline_in(&chat, &room_id, thread_id.as_deref()).await?;
+    let reply_to = reply_to.map(EventId::parse).transpose().map_err(err)?;
+    if now.unwrap_or(false) {
+        let thread_root = thread_id.map(EventId::parse).transpose().map_err(err)?;
+        return send_now(&timeline, content, reply_to, thread_root).await;
+    }
     match reply_to {
         Some(event_id) => {
-            let event_id = EventId::parse(&event_id).map_err(err)?;
             timeline.send_reply(content, event_id).await.map_err(err)?;
         }
         None => {
@@ -915,6 +927,50 @@ pub async fn send_message(
                 .map_err(err)?;
         }
     }
+    Ok(())
+}
+
+/// Send a message without the send queue, and wait for the server to have it.
+/// Files don't go through the queue either, so one sent right after a queued
+/// message could overtake it. When it fails, nothing is left to be sent later.
+async fn send_now(
+    timeline: &Timeline,
+    content: RoomMessageEventContentWithoutRelation,
+    reply_to: Option<OwnedEventId>,
+    thread_root: Option<OwnedEventId>,
+) -> CmdResult<()> {
+    let enforce_thread = match (&thread_root, &reply_to) {
+        (Some(_), Some(_)) => EnforceThread::Threaded(ReplyWithinThread::Yes),
+        (Some(_), None) => EnforceThread::Threaded(ReplyWithinThread::No),
+        (None, _) => EnforceThread::MaybeThreaded,
+    };
+    let event_id = match (reply_to, thread_root) {
+        (Some(event_id), _) => Some(event_id),
+        // Clients without threads show it as a reply to the latest message there.
+        (None, Some(root)) => Some(
+            timeline
+                .items()
+                .await
+                .iter()
+                .rev()
+                .find_map(|item| item.as_event()?.event_id().map(ToOwned::to_owned))
+                .unwrap_or(root),
+        ),
+        (None, None) => None,
+    };
+    let room = timeline.room();
+    let content = match event_id {
+        Some(event_id) => {
+            let reply = Reply {
+                event_id,
+                enforce_thread,
+                add_mentions: AddMentions::Yes,
+            };
+            room.make_reply_event(content, reply).await.map_err(err)?
+        }
+        None => content.with_relation(None),
+    };
+    room.send(content).await.map_err(err)?;
     Ok(())
 }
 
@@ -1455,6 +1511,44 @@ mod tests {
     use matrix_sdk_test::{JoinedRoomBuilder, event_factory::EventFactory};
 
     use super::*;
+
+    /// The server has the message when `send_now` returns, and a refused one is
+    /// neither shown as failed nor sent later.
+    #[tokio::test]
+    async fn a_message_sent_now_is_there_or_failed_on_return() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        server.mock_room_state_encryption().plain().mount().await;
+        let room = server
+            .sync_joined_room(&client, room_id!("!a:hs.org"))
+            .await;
+        let timeline = room.timeline().await.unwrap();
+        let text = || RoomMessageEventContentWithoutRelation::text_plain("first");
+        {
+            let _refused = server
+                .mock_room_send()
+                .respond_with_code_and_json(
+                    403,
+                    serde_json::json!({ "errcode": "M_FORBIDDEN", "error": "no" }),
+                )
+                .mount_as_scoped()
+                .await;
+            send_now(&timeline, text(), None, None).await.unwrap_err();
+        }
+        let (waiting, _) = room.send_queue().subscribe().await.unwrap();
+        assert!(waiting.is_empty(), "nothing may be sent later");
+
+        server
+            .mock_room_send()
+            .ok(matrix_sdk::ruma::event_id!("$sent"))
+            .expect(1)
+            .mount()
+            .await;
+        send_now(&timeline, text(), None, None).await.unwrap();
+        let sent = server.server().received_requests().await.unwrap();
+        let last = sent.last().unwrap();
+        assert!(last.url.path().contains("/send/m.room.message/"));
+    }
 
     /// The topic, the member count and what is known about encryption.
     #[tokio::test]

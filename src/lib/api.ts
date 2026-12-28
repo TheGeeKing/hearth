@@ -250,6 +250,16 @@ export const sendMessage = (
   threadId: string | null = null,
 ) => invoke<void>("send_message", { roomId, body, replyTo, mentions, roomMention, threadId });
 
+/** Same, but resolves once the server has the message: what is sent next comes after it. */
+export const sendMessageNow = (
+  roomId: string,
+  body: string,
+  replyTo: string | null,
+  mentions: MentionInput[],
+  roomMention: boolean,
+  threadId: string | null,
+) => invoke<void>("send_message", { roomId, body, replyTo, mentions, roomMention, threadId, now: true });
+
 /** Show a thread (a message with no replies yet starts one) as `thread-timeline` events. */
 export const openThread = (roomId: string, threadId: string) =>
   invoke<void>("open_thread", { roomId, threadId });
@@ -602,6 +612,10 @@ export function mediaUrl(
 /** Downloads to a temporary file and opens it with the system's default app. */
 export const openMedia = (src: string, filename: string) =>
   invoke<void>("open_media", { src, filename });
+
+/** Same, in the default browser rather than the default app for pictures. Not on Android. */
+export const openMediaInBrowser = (src: string, filename: string) =>
+  invoke<void>("open_media", { src, filename, browser: true });
 
 /** Saves into Downloads and reveals the file (Android shows a toast). Resolves to the saved path. */
 export const saveMedia = (src: string, filename: string) =>

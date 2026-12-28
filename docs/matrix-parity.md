@@ -15,7 +15,7 @@ in `src-tauri/src/lib.rs`; their wrappers are in `src/lib/api.ts`.
 | Feature | Status | Notes and where |
 | --- | --- | --- |
 | Text, notices, emotes | Yes | Markdown on send (`markdown` feature of the SDK in `Cargo.toml`). `rooms.rs` `send_message`. |
-| Images, video, audio, files | Yes | Pick, drag onto the room (`Timeline.tsx`, `onDragDropEvent`) or paste an image (`Composer.tsx`). `media.rs`. Captions are supported. Opening a picture or a file uses the system's viewer (`Message.tsx`, "Open externally"): there is no gallery inside Hearth. |
+| Images, video, audio, files | Yes | Pick, drag onto the room (`Timeline.tsx`, `onDragDropEvent`) or paste an image (`Composer.tsx`). `media.rs`. Captions are shown; text written with files is sent as a message before them. A picture opens in a viewer with arrows to the ones before and after (`ImageViewer.tsx`), and from there in the photo app or the browser. |
 | Voice messages | No | Audio is shown as an audio file; nothing records or marks a voice message. |
 | Stickers, custom emoji, packs | Yes | `stickers.rs`, `pack_store.rs`, `PackStore.tsx`. Beyond the spec: a pack store and pack spaces. |
 | GIFs | Yes | `gifs.rs`: searched with your own GIPHY or KLIPY key, sent as a link or an upload (`settings/Gifs.tsx`); browsed by category (`GifPicker.tsx`). Favourites are kept on the device, per account (`lib/favouriteGifs.ts`). |

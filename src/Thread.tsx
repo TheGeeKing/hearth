@@ -14,6 +14,7 @@ import Composer, { ReadOnlyNotice } from "./Composer";
 import DeleteDialog from "./DeleteDialog";
 import { FloatingEmojiPicker } from "./Pickers";
 import { applyDiffsPlain, type ListDiff } from "./lib/listDiff";
+import { imagesIn } from "./ImageViewer";
 import Message, { flashMessage, type MessageActions } from "./Message";
 import { CloseIcon, ThreadIcon } from "./icons";
 
@@ -49,6 +50,7 @@ export default function Thread(props: {
   const actions = createMemo((): MessageActions => ({
     ...props.actions,
     threadId: props.threadId,
+    onOpenImage: (media, id) => props.actions.onOpenImage(media, id, { images: () => imagesIn(items()) }),
     onReply: undefined,
     onDelete: (ev) => setDeleting(ev),
     onOpenThread: undefined,

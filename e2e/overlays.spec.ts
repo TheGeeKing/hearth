@@ -217,6 +217,120 @@ test.describe("image viewer", () => {
   });
 });
 
+test.describe("opening an image outside", () => {
+  const image = message("$img", ...MAYA, "", {
+    content: { kind: "image", body: "", media: { src: "mxc://x/1", filename: "bed.png", mime: "image/png", size: 10, width: 200, height: 200, thumb: null } },
+  });
+  const choose = (page: Page) => page.getByRole("button", { name: "Choose where to open images" });
+
+  test("the arrow switches between the photo app and the browser, and the choice is kept", async ({ app }) => {
+    await fake.arrive(app, "!general:x", image);
+    await roomView(app).getByTitle("bed.png").click();
+    await app.getByRole("button", { name: "Open in photo app" }).click();
+    await expect.poll(() => fake.calls(app, "open_media")).toEqual([{ src: "mxc://x/1", filename: "bed.png" }]);
+    await choose(app).click();
+    await expect(app.getByRole("menuitemcheckbox", { name: "Open in photo app" })).toBeChecked();
+    await app.getByRole("menuitemcheckbox", { name: "Open in browser" }).click();
+    await expect(app.getByRole("menu")).toHaveCount(0);
+    await app.getByRole("button", { name: "Open in browser" }).click();
+    await expect.poll(() => fake.calls(app, "open_media")).toHaveLength(2);
+    expect((await fake.calls(app, "open_media"))[1]).toEqual({ src: "mxc://x/1", filename: "bed.png", browser: true });
+
+    await app.reload();
+    await openRoom(app, "Garden Club", "general");
+    await fake.arrive(app, "!general:x", image);
+    await roomView(app).getByTitle("bed.png").click();
+    await expect(app.getByRole("button", { name: "Open in browser" })).toBeVisible();
+  });
+
+  test("Escape closes the choice first, then the viewer", async ({ app }) => {
+    await fake.arrive(app, "!general:x", image);
+    await roomView(app).getByTitle("bed.png").click();
+    await choose(app).click();
+    await app.keyboard.press("Escape");
+    await expect(app.getByRole("menu")).toHaveCount(0);
+    await expect(app.locator(".lightbox")).toBeVisible();
+    await app.keyboard.press("Escape");
+    await expect(app.locator(".lightbox")).toHaveCount(0);
+  });
+});
+
+test.describe("image viewer arrows", () => {
+  const picture = (n: number) =>
+    message(`$pic${n}`, ...MAYA, "", {
+      content: { kind: "image", body: "", media: { src: `mxc://x/pic${n}`, filename: `pic${n}.png`, mime: "image/png", size: 10, width: 200, height: 200, thumb: null } },
+    });
+  const viewer = (page: Page) => page.locator(".lightbox");
+  const shown = (page: Page) => viewer(page).locator("img");
+  const previous = (page: Page) => viewer(page).getByRole("button", { name: "Previous image" });
+  const next = (page: Page) => viewer(page).getByRole("button", { name: "Next image" });
+
+  test("the buttons and the arrow keys go through the room's pictures, past other messages", async ({ app }) => {
+    for (const item of [picture(1), message("$words", ...MAYA, "in between"), picture(2), picture(3)])
+      await fake.arrive(app, "!general:x", item);
+    await roomView(app).getByTitle("pic2.png").click();
+    await shown(app).click();
+    await expect(shown(app)).toHaveClass(/zoomed/);
+    await next(app).click();
+    await expect(shown(app)).toHaveAttribute("alt", "pic3.png");
+    await expect(shown(app)).not.toHaveClass(/zoomed/);
+    await expect(next(app)).toBeDisabled();
+    // The arrow just used is disabled now: the keys must still work.
+    await app.keyboard.press("ArrowRight");
+    await expect(shown(app)).toHaveAttribute("alt", "pic3.png");
+    await app.keyboard.press("ArrowLeft");
+    await app.keyboard.press("ArrowLeft");
+    await expect(shown(app)).toHaveAttribute("alt", "pic1.png");
+    await app.keyboard.press("Escape");
+    await expect(viewer(app)).toHaveCount(0);
+  });
+
+  test("the previous arrow loads history until there is an older picture", async ({ app }) => {
+    await openRoom(app, "Garden Club", "photos");
+    await fake.setTimeline(app, "!general:x", [picture(3)]);
+    await fake.setHistory(app, "!general:x", [[message("$old", ...MAYA, "no picture here")], [picture(1)]]);
+    // Hold the history back, so that opening the room does not load it already.
+    await fake.hold(app, "paginate_back");
+    await openRoom(app, "Garden Club", "general");
+    await roomView(app).getByTitle("pic3.png").click();
+    await expect(next(app)).toBeDisabled();
+    await previous(app).click();
+    await expect(viewer(app).getByText("Loading older images…")).toBeVisible();
+    await fake.unhold(app, "paginate_back");
+    await expect(shown(app)).toHaveAttribute("alt", "pic1.png");
+    await expect(previous(app)).toBeDisabled();
+    await expect(next(app)).toBeEnabled();
+  });
+
+  test("a picture deleted while it is open still has its neighbours", async ({ app }) => {
+    await fake.arrive(app, "!general:x", { ...picture(1), timestamp: 1000 });
+    await fake.arrive(app, "!general:x", { ...picture(2), timestamp: 2000 });
+    await fake.arrive(app, "!general:x", { ...picture(3), timestamp: 3000 });
+    await roomView(app).getByTitle("pic2.png").click();
+    const items = await app.locator(".timeline-row").count();
+    await fake.emit(app, "timeline", {
+      room_id: "!general:x",
+      diffs: [{ op: "reset", values: [{ ...picture(1), timestamp: 1000 }, { ...picture(2), timestamp: 2000, content: { kind: "redacted", body: "", media: null } }, { ...picture(3), timestamp: 3000 }] }],
+    });
+    await expect(app.locator(".timeline-row")).not.toHaveCount(items);
+    await expect(shown(app)).toHaveAttribute("alt", "pic2.png");
+    await app.keyboard.press("ArrowRight");
+    await expect(shown(app)).toHaveAttribute("alt", "pic3.png");
+    await app.keyboard.press("ArrowLeft");
+    await expect(shown(app)).toHaveAttribute("alt", "pic1.png");
+  });
+
+  test("in a thread they stay in the thread, and a lone picture has none", async ({ app }) => {
+    await fake.arrive(app, "!general:x", picture(1));
+    await openedThread(app, message("$root", ...MAYA, "Root", { thread }), picture(2), picture(3));
+    await threadPanel(app).getByTitle("pic2.png").click();
+    await expect(previous(app)).toBeDisabled();
+    await next(app).click();
+    await expect(shown(app)).toHaveAttribute("alt", "pic3.png");
+    await expect(next(app)).toBeDisabled();
+  });
+});
+
 test.describe("one thing on top of another: Escape closes only the top one", () => {
   const card = (page: Page) => page.getByRole("dialog", { name: "Profile of @sam:matrix.org" });
 

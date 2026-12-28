@@ -5,6 +5,9 @@ import { createSignal, flush } from "solid-js";
 /** When animated pictures (GIF, animated WebP) play in the timeline. */
 export type AnimatedImages = "always" | "hover" | "click";
 
+/** What opens a picture outside of Hearth. */
+export type ImageOpener = "app" | "browser";
+
 /** How the spaces on the left rail are ordered. */
 export type SpaceSort = "manual" | "recent";
 
@@ -39,6 +42,8 @@ export type Prefs = {
    * clicked. Otherwise they show a still frame, which also uses far less memory.
    */
   animatedImages: AnimatedImages;
+  /** Where the image viewer opens a picture: the system's photo app, or the browser. */
+  openImagesIn: ImageOpener;
   /** Sub-spaces folded in the sidebar, by space ID. */
   collapsedSpaces: string[];
   /** The Rooms view only lists rooms that don't belong to a joined space. */
@@ -76,6 +81,7 @@ const DEFAULTS: Prefs = {
   spaceSort: "manual",
   spaceOrder: [],
   animatedImages: "hover",
+  openImagesIn: "app",
   collapsedSpaces: [],
   hideSpaceRooms: false,
   linkPreviews: true,

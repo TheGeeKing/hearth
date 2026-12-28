@@ -248,7 +248,55 @@ test.describe("sending", () => {
     await expect(context(app)).toHaveCount(0);
   });
 
-  test("text added while a file uploads is kept; only the caption goes", async ({ app }) => {
+  test("the text is sent before the files, with the reply", async ({ app }) => {
+    await act(app, PHOTO, "Reply");
+    await app.locator('input[type="file"]').setInputFiles([FILE, { ...FILE, name: "second.txt" }]);
+    await box(app).fill("look at these");
+    await fake.hold(app, "send_message");
+    await box(app).press("Enter");
+    await fake.waiting(app, "send_message");
+    // The files wait until the server has the text.
+    expect(await fake.calls(app, "send_file_bytes")).toHaveLength(0);
+    await fake.unhold(app, "send_message");
+    await expect(app.locator(".staged")).toHaveCount(0);
+    expect(await fake.order(app, ["send_message", "send_file_bytes"])).toEqual(["send_message", "send_file_bytes", "send_file_bytes"]);
+    const [text] = await fake.calls(app, "send_message");
+    expect(text).toMatchObject({ body: "look at these", now: true });
+    expect(text.replyTo).toBeTruthy();
+    for (const headers of await fake.callHeaders(app, "send_file_bytes")) {
+      expect(headers).not.toHaveProperty("x-caption");
+      expect(headers).not.toHaveProperty("x-reply-to");
+    }
+    await expect(box(app)).toHaveValue("");
+    await expect(context(app)).toHaveCount(0);
+  });
+
+  test("text that could not be sent stays, with its files", async ({ app }) => {
+    await app.locator('input[type="file"]').setInputFiles(FILE);
+    await box(app).fill("look");
+    await fake.fail(app, "send_message", "no network");
+    await box(app).press("Enter");
+    await expect(app.getByText("no network")).toBeVisible();
+    await expect(box(app)).toHaveValue("look");
+    await expect(app.locator(".staged")).toHaveCount(1);
+    expect(await fake.calls(app, "send_file_bytes")).toHaveLength(0);
+  });
+
+  test("a file that fails is tried again without its text", async ({ app }) => {
+    await app.locator('input[type="file"]').setInputFiles(FILE);
+    await box(app).fill("look");
+    await fake.fail(app, "send_file_bytes", "too big");
+    await box(app).press("Enter");
+    await expect(app.getByText("too big")).toBeVisible();
+    await expect(box(app)).toHaveValue("");
+    await expect(app.locator(".staged")).toHaveCount(1);
+    await fake.restore(app, "send_file_bytes");
+    await box(app).press("Enter");
+    await expect(app.locator(".staged")).toHaveCount(0);
+    expect(await fake.calls(app, "send_message")).toHaveLength(1);
+  });
+
+  test("text added while a file uploads is kept; only what was sent goes", async ({ app }) => {
     await app.locator('input[type="file"]').setInputFiles(FILE);
     await expect(app.locator(".staged")).toHaveCount(1);
     await box(app).fill("the plan");
@@ -256,7 +304,9 @@ test.describe("sending", () => {
     await fake.hold(app, "send_file_bytes");
     await box(app).press("Enter");
     await fake.waiting(app, "send_file_bytes");
-    await box(app).pressSequentially(" and more");
+    // The text is gone from the box already.
+    await expect(box(app)).toHaveValue("");
+    await box(app).pressSequentially("and more");
     await fake.unhold(app, "send_file_bytes");
     await expect(app.locator(".staged")).toHaveCount(0);
     await expect(box(app)).toHaveValue("and more");
@@ -275,8 +325,8 @@ test.describe("sending", () => {
     await expect(app.locator(".staged")).toHaveCount(0);
     await expect(box(app)).toHaveValue("@Jules ");
     await box(app).press("Enter");
-    await expect.poll(() => fake.calls(app, "send_message")).toHaveLength(1);
-    expect((await fake.calls(app, "send_message"))[0]).toMatchObject({
+    await expect.poll(() => fake.calls(app, "send_message")).toHaveLength(2);
+    expect((await fake.calls(app, "send_message"))[1]).toMatchObject({
       body: "@Jules",
       mentions: [{ user_id: "@jules:matrix.org", text: "@Jules" }],
     });
