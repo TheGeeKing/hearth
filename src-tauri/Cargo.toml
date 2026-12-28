@@ -58,7 +58,7 @@ imagesize = "0.15.0"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 percent-encoding = "2"
 # Files sent from the Android webview (raw_body.rs).
-base64 = "0.22"
+base64 = "0.23"
 # Compares the running version with the latest release (updates.rs).
 semver = { version = "1", features = ["serde"] }
 tauri-plugin-dialog = "2"
@@ -89,9 +89,9 @@ webkit2gtk = { version = "3", features = ["v2_40"] }
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
-windows-core = "0.62"
+windows-core = "0.100"
 # Asks Windows which program is the default browser (media.rs).
-windows-sys = { version = "0.61", features = ["Win32_UI_Shell"] }
+windows-sys = { version = "0.101", features = ["Win32_UI_Shell"] }
 
 
 # Mock homeserver, for the tests that run the SDK's real sync and event cache.
