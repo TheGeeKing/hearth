@@ -4,6 +4,8 @@ test.describe("rooms and the live timeline", () => {
   test("opening a room shows its messages, oldest first", async ({ app }) => {
     await openApp(app);
     await openRoom(app, "Garden Club", "general");
+    // The heading comes before the messages, which are read only once below.
+    await expect(app.getByText("I'll bring the mint.")).toBeVisible();
     const bodies = await app.locator(".message .body, .msg .body, article").allInnerTexts();
     const text = bodies.join("\n");
     expect(text.indexOf("Send a photo")).toBeGreaterThanOrEqual(0);
