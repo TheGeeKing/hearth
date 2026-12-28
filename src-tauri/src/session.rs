@@ -8,7 +8,10 @@
 //! SQLite store) live in the system credential store (see `secrets`), never in
 //! the frontend.
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use anyhow::{Context, Result};
 use matrix_sdk::{
@@ -23,6 +26,9 @@ use crate::secrets;
 /// Credential name of the single session older versions stored.
 const LEGACY_KEYRING_USER: &str = "session";
 const INDEX_KEYRING_USER: &str = "accounts";
+
+/// How long a closing store may keep its files before we stop trying to delete them.
+const STORE_CLOSES_WITHIN: Duration = Duration::from_secs(5);
 
 /// Everything needed to rebuild a logged-in client at startup.
 #[derive(Serialize, Deserialize)]
@@ -165,6 +171,27 @@ pub fn store_dir(app_data: &Path, id: &str) -> PathBuf {
     app_data.join("accounts").join(id)
 }
 
+/// Delete the store folder of an account whose client was dropped.
+///
+/// The files close a moment after the client: the SDK's tasks hold the stores too, and
+/// only let go of them when the runtime gets to run them. Windows deletes no open file, so
+/// try again for a while, and never block the thread meanwhile: it may be the one those
+/// tasks wait for.
+pub async fn delete_store(store: &Path) -> Result<()> {
+    let until = tokio::time::Instant::now() + STORE_CLOSES_WITHIN;
+    loop {
+        match std::fs::remove_dir_all(store) {
+            Ok(()) => return Ok(()),
+            // Not judged by the error: a file that closes meanwhile can be the one not found.
+            Err(_) if !store.exists() => return Ok(()),
+            Err(e) if tokio::time::Instant::now() >= until => {
+                return Err(e).context("delete the local data");
+            }
+            Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
+        }
+    }
+}
+
 /// Move the single session older versions kept (one credential, one
 /// `matrix-store` folder) into the multi-account layout. Does nothing once done.
 pub fn migrate_legacy(app_data: &Path) -> Result<()> {
@@ -193,4 +220,41 @@ pub fn migrate_legacy(app_data: &Path) -> Result<()> {
     index.active.get_or_insert(id);
     save_index(&index)?;
     delete(LEGACY_KEYRING_USER)
+}
+
+#[cfg(test)]
+mod tests {
+    use matrix_sdk::test_utils::mocks::MatrixMockServer;
+
+    use super::*;
+
+    /// An empty folder of this test's own.
+    fn temp_dir() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("hearth-session-{}", new_account_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// One thread runs everything here, as when the SDK's tasks wait for the very thread
+    /// that deletes: they must get their turn to close the files.
+    #[tokio::test]
+    async fn a_store_is_deleted_once_the_last_task_lets_go_of_it() {
+        let store = temp_dir();
+        let server = MatrixMockServer::new().await;
+        let client = server
+            .client_builder()
+            .on_builder(|builder| builder.sqlite_store(&store, None))
+            .build()
+            .await;
+        assert!(std::fs::read_dir(&store).unwrap().next().is_some());
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            drop(client);
+        });
+
+        delete_store(&store).await.unwrap();
+        assert!(!store.exists());
+        // Already gone: nothing to do.
+        delete_store(&store).await.unwrap();
+    }
 }

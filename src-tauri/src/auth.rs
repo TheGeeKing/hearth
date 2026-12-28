@@ -223,9 +223,11 @@ struct Fresh {
 
 impl Fresh {
     /// Abandon a failed sign-in: drop the client (closing its store) and delete the folder.
-    fn discard(self) {
+    async fn discard(self) {
         drop(self.client);
-        let _ = std::fs::remove_dir_all(self.store);
+        if let Err(e) = session::delete_store(&self.store).await {
+            tracing::warn!("could not delete the data of a failed sign-in: {e:#}");
+        }
     }
 }
 
@@ -246,7 +248,7 @@ async fn fresh_client(app: &AppHandle, server: &str) -> anyhow::Result<Fresh> {
     };
     // .well-known discovery can point a secure name at an insecure server.
     if let Err(e) = ensure_secure(&fresh.client.homeserver()) {
-        fresh.discard();
+        fresh.discard().await;
         return Err(anyhow::Error::msg(e));
     }
     Ok(fresh)
@@ -266,7 +268,7 @@ async fn finish_sign_in(app: &AppHandle, state: &AppState, fresh: Fresh) -> CmdR
             // Don't leave a stray device behind on the server.
             let _ = fresh.client.logout().await;
             let _ = session::clear(&fresh.id);
-            fresh.discard();
+            fresh.discard().await;
             Err(e)
         }
     }
@@ -431,7 +433,7 @@ pub(crate) async fn open_active(
     activate(app, state, id).await
 }
 
-/// Delete an account's saved session, local store and mutes.
+/// Delete an account's saved session and mutes. Its store is left to the caller.
 fn forget(app: &AppHandle, id: &str) {
     crate::media::clear_opened_files(app);
     if let Ok(mut index) = session::load_index() {
@@ -444,17 +446,6 @@ fn forget(app: &AppHandle, id: &str) {
         let _ = session::save_index(&index);
     }
     let _ = session::clear(id);
-    if let Ok(dir) = app_data(app) {
-        let store = session::store_dir(&dir, id);
-        // The store may take a moment to close.
-        for _ in 0..5 {
-            if !store.exists() || std::fs::remove_dir_all(&store).is_ok() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(200));
-        }
-        tracing::warn!("could not delete the local data of account {id}");
-    }
 }
 
 /// Make an opened account the active one. The previous active account moves to
@@ -561,7 +552,7 @@ pub async fn login_password(
         .send()
         .await;
     if let Err(e) = login {
-        fresh.discard();
+        fresh.discard().await;
         return Err(format!("Login failed: {e}"));
     }
     finish_sign_in(&app, &state, fresh).await
@@ -594,7 +585,7 @@ pub async fn login_oauth(
 ) -> CmdResult<UserInfo> {
     let fresh = fresh_client(&app, &server).await.map_err(err)?;
     if let Err(e) = oauth_flow(&app, &fresh.client, None).await {
-        fresh.discard();
+        fresh.discard().await;
         return Err(e);
     }
     finish_sign_in(&app, &state, fresh).await
@@ -787,11 +778,20 @@ pub async fn logout(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()>
             tracing::warn!("server logout failed: {e}");
         }
     }
-    let _switching = state.switching.lock().await;
+    let switching = state.switching.lock().await;
     forget(&app, &id);
     state.clear_ended(&id);
-    state.leaving().remove(&id);
     crate::background::update_keep_alive(&app);
+    // Not held for the deletion either, which may have to wait for the store to close.
+    drop(switching);
+    let deleted = match app_data(&app) {
+        Ok(data) => session::delete_store(&session::store_dir(&data, &id)).await,
+        Err(e) => Err(anyhow::Error::msg(e)),
+    };
+    if let Err(e) = deleted {
+        tracing::warn!("could not delete the local data of account {id}: {e:#}");
+    }
+    state.leaving().remove(&id);
     Ok(())
 }
 
