@@ -535,3 +535,21 @@ test("a file too large for the webview to read is refused, not sent empty", asyn
   await expect(app.locator(".staged")).toHaveCount(1);
   expect(await fake.calls(app, "send_file_bytes")).toEqual([]);
 });
+
+test("profile and room pictures go as base64 too", async ({ app }) => {
+  const picture = { name: "me.png", mimeType: "image/png", buffer: Buffer.from([0, 255, 137, 80]) };
+  await openGeneral(app);
+  await app.getByRole("button", { name: "Room actions" }).click();
+  await app.getByRole("button", { name: "Room settings" }).click();
+  const room = app.getByRole("dialog", { name: "Room settings" });
+  await room.locator('input[type="file"]').setInputFiles(picture);
+  await expect.poll(() => fake.calls(app, "set_room_avatar")).toEqual([{ base64: "AP+JUA==" }]);
+
+  await openApp(app);
+  await app.getByRole("button", { name: "Garden Club", exact: true }).click();
+  await app.locator(".tabbar").getByRole("button", { name: "Settings" }).click();
+  await app.getByRole("button", { name: /^My account/ }).click();
+  await app.locator(".account-card input[type=file]").setInputFiles(picture);
+  await app.getByRole("button", { name: "Save picture" }).click();
+  await expect.poll(() => fake.calls(app, "set_own_avatar")).toEqual([{ base64: "AP+JUA==" }]);
+});

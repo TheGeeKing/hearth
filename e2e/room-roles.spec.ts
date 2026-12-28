@@ -114,6 +114,8 @@ test.describe("the room picture", () => {
     await picker(app).setInputFiles({ name: "room.png", mimeType: "image/png", buffer: PNG });
     await expect(shown(app)).toHaveCount(1);
     expect(await fake.callHeaders(app, "set_room_avatar")).toEqual([{ "x-room-id": "!general:x", "x-mime": "image/png" }]);
+    // Raw on desktop: base64 is for Android only.
+    expect(await fake.calls(app, "set_room_avatar")).toEqual([{ bytes: PNG.length }]);
   });
 
   test("a refused picture leaves the old one and says why", async ({ app }) => {
