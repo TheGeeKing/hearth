@@ -746,7 +746,8 @@ export default function Timeline(props: {
       if (!ev.reactions.some((r) => r.key === key && r.mine)) rememberEmoji(key);
       report(toggleReaction(roomId, ev.item_ref, key));
     },
-    onOpenImage: (media, id, from) => setViewing({ media, id, gallery: from ?? gallery }),
+    onOpenImage: (media, id, from = gallery) =>
+      setViewing({ media, ...from.images().find((i) => i.id === id), gallery: from }),
     onPickReaction: (ev, anchor) => setReactPicker({ ev, anchor }),
     onOpenProfile: (userId, anchor) => openProfile(userId, anchor, roomId),
     onJumpToEvent: (eventId) => void goToMessage(eventId),

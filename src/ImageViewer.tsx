@@ -8,7 +8,7 @@ import { useAction, useEscape } from "./ui";
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from "./icons";
 
 /** A picture of a list of messages; `id` is its timeline item's. */
-export type Viewable = { id: string; media: Media };
+export type Viewable = { id: string; media: Media; timestamp: number };
 
 /** Where a picture was opened from: what the arrows go through. */
 export type Gallery = {
@@ -18,11 +18,14 @@ export type Gallery = {
   older?: () => (() => Promise<unknown>) | null;
 };
 
-export type Viewing = { media: Media; id?: string; gallery?: Gallery };
+/** Without a `timestamp` (a link's picture) there is nothing before or after it. */
+export type Viewing = { media: Media; id?: string; timestamp?: number; gallery?: Gallery };
 
 export const imagesIn = (items: TimelineItem[]): Viewable[] =>
   items.flatMap((i) =>
-    i.type === "event" && i.content.kind === "image" && i.content.media ? [{ id: i.id, media: i.content.media }] : [],
+    i.type === "event" && i.content.kind === "image" && i.content.media
+      ? [{ id: i.id, media: i.content.media, timestamp: i.timestamp }]
+      : [],
   );
 
 export default function ImageViewer(props: {
@@ -51,10 +54,22 @@ export default function ImageViewer(props: {
   // --- The pictures before and after -----------------------------------------
   const [loading, setLoading] = createSignal(false);
   const images = () => props.viewing.gallery?.images() ?? [];
-  const index = () => images().findIndex((i) => i.id === props.viewing.id);
-  const older = () => (index() === 0 && props.viewing.gallery?.older?.()) || null;
-  const hasPrevious = () => index() > 0 || !!older();
-  const hasNext = () => index() >= 0 && index() < images().length - 1;
+  /** The pictures on each side of this one. */
+  const beside = (): { previous?: Viewable; next?: Viewable } => {
+    const { id, timestamp } = props.viewing;
+    if (timestamp === undefined) return {};
+    const list = images();
+    const at = list.findIndex((i) => i.id === id);
+    if (at >= 0) return { previous: list[at - 1], next: list[at + 1] };
+    // Deleted while it is open, or no longer loaded: go by when it was sent.
+    const after = list.findIndex((i) => i.timestamp > timestamp);
+    const next = after < 0 ? list.length : after;
+    return { previous: list[next - 1], next: list[next] };
+  };
+  const older = () =>
+    (props.viewing.timestamp !== undefined && !beside().previous && props.viewing.gallery?.older?.()) || null;
+  const hasPrevious = () => !!beside().previous || !!older();
+  const hasNext = () => !!beside().next;
 
   async function step(by: -1 | 1) {
     // An arrow that gets disabled would keep the keyboard to itself.
@@ -75,8 +90,7 @@ export default function ImageViewer(props: {
       }
       if (gone || props.viewing.id !== from) return;
     }
-    const at = index();
-    const to = at < 0 ? undefined : images()[at + by];
+    const to = by < 0 ? beside().previous : beside().next;
     if (!to) return;
     setFull(false);
     setError("");
@@ -113,7 +127,7 @@ export default function ImageViewer(props: {
           />
         </Show>
       </div>
-      <Show when={!isMobile && index() >= 0 && (hasPrevious() || hasNext())}>
+      <Show when={!isMobile && (hasPrevious() || hasNext())}>
         <button
           class="lightbox-arrow previous"
           title="Previous image (←)"

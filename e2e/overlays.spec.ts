@@ -302,6 +302,24 @@ test.describe("image viewer arrows", () => {
     await expect(next(app)).toBeEnabled();
   });
 
+  test("a picture deleted while it is open still has its neighbours", async ({ app }) => {
+    await fake.arrive(app, "!general:x", { ...picture(1), timestamp: 1000 });
+    await fake.arrive(app, "!general:x", { ...picture(2), timestamp: 2000 });
+    await fake.arrive(app, "!general:x", { ...picture(3), timestamp: 3000 });
+    await roomView(app).getByTitle("pic2.png").click();
+    const items = await app.locator(".timeline-row").count();
+    await fake.emit(app, "timeline", {
+      room_id: "!general:x",
+      diffs: [{ op: "reset", values: [{ ...picture(1), timestamp: 1000 }, { ...picture(2), timestamp: 2000, content: { kind: "redacted", body: "", media: null } }, { ...picture(3), timestamp: 3000 }] }],
+    });
+    await expect(app.locator(".timeline-row")).not.toHaveCount(items);
+    await expect(shown(app)).toHaveAttribute("alt", "pic2.png");
+    await app.keyboard.press("ArrowRight");
+    await expect(shown(app)).toHaveAttribute("alt", "pic3.png");
+    await app.keyboard.press("ArrowLeft");
+    await expect(shown(app)).toHaveAttribute("alt", "pic1.png");
+  });
+
   test("in a thread they stay in the thread, and a lone picture has none", async ({ app }) => {
     await fake.arrive(app, "!general:x", picture(1));
     await openedThread(app, message("$root", ...MAYA, "Root", { thread }), picture(2), picture(3));
