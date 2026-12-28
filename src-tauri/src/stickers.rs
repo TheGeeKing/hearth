@@ -24,7 +24,7 @@ use matrix_sdk::{
         },
     },
 };
-use matrix_sdk_ui::{image_packs::image_packs, spaces::SpaceService};
+use matrix_sdk_ui::{image_packs::available_image_packs, spaces::SpaceService};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::State;
@@ -180,7 +180,7 @@ async fn all_packs(client: &Client, room: &Room) -> Vec<Pack> {
 
     // 2. Stable packs, as the SDK finds them.
     let spaces = SpaceService::new(client.clone()).await;
-    match image_packs(room, &spaces).await {
+    match available_image_packs(room, &spaces).await {
         Ok(found) => packs.extend(found.into_iter().map(|pack| {
             let name = pack
                 .content
