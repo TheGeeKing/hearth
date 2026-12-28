@@ -525,8 +525,8 @@ export default function Timeline(props: {
   let retryDelay = RETRY_MS.first;
   /** Set during the pause after a failed load: nothing is fetched just for being near the top. */
   let retryTimer: number | undefined;
-  /** What the last failed load said, to take it away once one works. */
-  let loadError = "";
+  /** The failed load the user was told of, to say it once, and take it away once a load works. */
+  let shownLoadError = "";
   /** The user has left the room. */
   let left = false;
 
@@ -543,6 +543,11 @@ export default function Timeline(props: {
     queueExtend();
   }
 
+  function showLoadError(reason: string) {
+    shownLoadError = reason;
+    setError(reason);
+  }
+
   /** Load one page of older messages. A failure is thrown, and starts a pause. */
   async function loadOlderPage() {
     setLoadingOlder(true);
@@ -550,10 +555,9 @@ export default function Timeline(props: {
       setReachedStart(await paginateBack(roomId));
       endPause();
       retryDelay = RETRY_MS.first;
-      if (loadError && error() === loadError) setError("");
-      loadError = "";
+      if (shownLoadError && error() === shownLoadError) setError("");
+      shownLoadError = "";
     } catch (e) {
-      loadError = String(e);
       endPause();
       if (!left) {
         retryTimer = window.setTimeout(() => {
@@ -595,7 +599,7 @@ export default function Timeline(props: {
       await loadOlderUntil(found, turn, what === "unread" ? MAX_JUMP_PAGES : MAX_MESSAGE_PAGES);
       if (current()) show();
     } catch (e) {
-      if (current()) setError(String(e));
+      if (current()) showLoadError(String(e));
     } finally {
       if (current()) setJumping(null);
     }
@@ -700,12 +704,11 @@ export default function Timeline(props: {
     if (trimming || loadingOlder() || reachedStart() || span().lo > 0) return;
     const ahead = stick ? EDGE_THRESHOLD : Math.max(EDGE_THRESHOLD, FETCH_SCREENS * scroller.clientHeight);
     if (distanceFromTop() > ahead) return;
-    const shown = loadError;
     try {
       await loadOlderPage();
     } catch (e) {
       // Said once: it may have been dismissed since.
-      if (String(e) !== shown) setError(String(e));
+      if (String(e) !== shownLoadError) showLoadError(String(e));
       return; // Tried again after a pause.
     }
     // Still not enough to fill the screen? Keep going.

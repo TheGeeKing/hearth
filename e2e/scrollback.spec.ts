@@ -173,6 +173,29 @@ test.describe("when older messages cannot be loaded", () => {
     await expect(app.locator('[data-key="$m0"]')).toBeVisible({ timeout: 1500 });
   });
 
+  test("a failure that a given-up jump kept quiet is still said when scrolling back fails", async ({ app }) => {
+    await openApp(app);
+    await fake.setTimeline(app, GENERAL, range(100, 200, short));
+    await fake.answer(app, "pinned_messages", [
+      { event_id: "$m10", sender: MAYA[0], sender_name: MAYA[1], timestamp: NOON, body: "line 10." },
+    ]);
+    await openRoom(app, "Garden Club", "general");
+    await app.locator(".timeline-header").getByTitle("Pinned messages").click();
+    await fake.fail(app, "paginate_back", "server unreachable");
+    await fake.hold(app, "paginate_back");
+    await app.locator(".pinned-jump").click();
+    await fake.waiting(app, "paginate_back");
+    await app.locator(".timeline-scroll").hover();
+    await app.mouse.wheel(0, 50);
+    await expect(app.getByText("Loading the message…")).toHaveCount(0);
+    await fake.unhold(app, "paginate_back");
+    await app.waitForTimeout(300);
+    await expect(app.getByText("server unreachable")).toHaveCount(0);
+    await app.locator(".timeline-scroll").evaluate((el) => (el.scrollTop = -el.scrollHeight));
+    await expect(app.getByText("server unreachable")).toBeVisible();
+    expect(await calls(app)).toBeGreaterThan(1);
+  });
+
   test("leaving the room ends the tries", async ({ app }) => {
     await shortRoom(app);
     await fake.fail(app, "paginate_back", "server unreachable");
