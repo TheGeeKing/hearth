@@ -517,3 +517,21 @@ test("sends a picked picture as base64, which is all Android's webview can pass"
     expect.objectContaining({ "x-filename": "photo.png", "x-mime": "image/png" }),
   ]);
 });
+
+test("a file too large for the webview to read is refused, not sent empty", async ({ app }) => {
+  await openGeneral(app);
+  // What Chromium does past its longest string: no error, an empty result.
+  await app.evaluate(() => {
+    FileReader.prototype.readAsDataURL = function () {
+      Object.defineProperty(this, "result", { value: "" });
+      setTimeout(() => this.dispatchEvent(new ProgressEvent("load")));
+    };
+  });
+  await app.locator('input[type="file"]').setInputFiles({
+    name: "film.mp4", mimeType: "video/mp4", buffer: Buffer.from("film"),
+  });
+  await app.locator(".send-button").click();
+  await expect(app.getByText("This file is too large to send from this device")).toBeVisible();
+  await expect(app.locator(".staged")).toHaveCount(1);
+  expect(await fake.calls(app, "send_file_bytes")).toEqual([]);
+});

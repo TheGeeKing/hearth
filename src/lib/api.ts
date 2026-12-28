@@ -31,7 +31,11 @@ async function fileBody(file: File): Promise<Uint8Array | { base64: string }> {
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(file);
   });
-  return { base64: url.slice(url.indexOf(",") + 1) };
+  // Past the longest string it can make, Chromium gives "" and no error. An empty
+  // file still has the "data:...;base64," part.
+  const comma = url.indexOf(",");
+  if (comma < 0) throw "This file is too large to send from this device";
+  return { base64: url.slice(comma + 1) };
 }
 
 export type HomeserverInfo = {
