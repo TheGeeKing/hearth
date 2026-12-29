@@ -9,11 +9,14 @@
 // --os-input also runs the tests that type real keys (AltGr; Windows only): the window is brought onto the
 // screen and takes the keyboard for a few seconds, so hands off it meanwhile.
 //
-// E2E_SKIP_BUILD=1 reuses the last build. E2E_TARGET_DIR is where cargo builds the app.
+// E2E_SKIP_BUILD=1 reuses the last build. E2E_TARGET_DIR is where cargo builds the app; without it,
+// an `e2e` folder in cargo's own target folder. When cargo is configured with one target folder for
+// everything (`build.target-dir`), all worktrees then share the compiled libraries.
 // To run beside another run: E2E_COMPOSE_PROJECT names the compose project of the homeserver, and
 // E2E_SYNAPSE_PORT the port it is published on (default 18008).
 import { spawnSync } from "node:child_process";
-import { resolve } from "node:path";
+import { copyFileSync, mkdirSync } from "node:fs";
+import { join, resolve } from "node:path";
 
 const args = process.argv.slice(2);
 if (args.includes("--os-input")) {
@@ -33,6 +36,14 @@ const compose = ["compose", ...project, "-f", "dev/e2e/docker-compose.yml"];
 const testEnv = process.env.E2E_SYNAPSE_PORT
   ? { ...process.env, E2E_HOMESERVER: process.env.E2E_HOMESERVER ?? `http://127.0.0.1:${process.env.E2E_SYNAPSE_PORT}` }
   : process.env;
+/** The folder cargo builds into, as its configuration says (`src-tauri/target` when it says nothing). */
+function cargoTargetDir() {
+  const args = ["metadata", "--no-deps", "--format-version", "1", "--manifest-path", resolve("src-tauri", "Cargo.toml")];
+  const { status, stdout } = spawnSync("cargo", args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 64 << 20 });
+  if (status !== 0) throw new Error("cargo metadata failed");
+  return JSON.parse(stdout).target_directory;
+}
+
 let started = false;
 let status = 1;
 
@@ -56,7 +67,8 @@ try {
       run("docker", [...compose, "--profile", "linux", "run", "--rm", "linux", "sh", "dev/e2e-linux/docker.sh", ...playwrightArgs]).status ?? 1;
   } else {
     if (!process.env.E2E_SKIP_BUILD) {
-      const env = { ...process.env, CARGO_TARGET_DIR: process.env.E2E_TARGET_DIR ?? resolve("src-tauri", "target", "e2e") };
+      const targetDir = process.env.E2E_TARGET_DIR ?? join(cargoTargetDir(), "e2e");
+      const env = { ...process.env, CARGO_TARGET_DIR: targetDir };
       const build = node(
         "node_modules/@tauri-apps/cli/tauri.js",
         [
@@ -66,6 +78,14 @@ try {
         { env },
       );
       if (build.status !== 0) throw new Error("the build failed");
+
+      // The tests run this checkout's own copy: another worktree may build into a shared folder meanwhile.
+      const own = resolve("src-tauri", "target", "e2e");
+      if (!process.env.E2E_TARGET_DIR && resolve(targetDir) !== own) {
+        const exe = process.platform === "win32" ? "hearth.exe" : "hearth";
+        mkdirSync(join(own, "debug"), { recursive: true });
+        copyFileSync(join(targetDir, "debug", exe), join(own, "debug", exe));
+      }
     }
 
     status =
