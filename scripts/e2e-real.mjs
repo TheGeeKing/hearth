@@ -44,6 +44,15 @@ function cargoTargetDir() {
   return JSON.parse(stdout).target_directory;
 }
 
+/** Wait for a homeserver this script did not start: it may still be starting (CI starts it beside the build). */
+async function waitForHomeserver(url) {
+  const until = Date.now() + 5 * 60_000;
+  while (!(await fetch(`${url}/health`, { signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false))) {
+    if (Date.now() > until) throw new Error(`no homeserver answers at ${url}`);
+    await new Promise((done) => setTimeout(done, 1000));
+  }
+}
+
 let started = false;
 let status = 1;
 
@@ -87,6 +96,8 @@ try {
         copyFileSync(join(targetDir, "debug", exe), join(own, "debug", exe));
       }
     }
+
+    if (process.env.E2E_HOMESERVER) await waitForHomeserver(process.env.E2E_HOMESERVER);
 
     status =
       (process.platform === "win32"

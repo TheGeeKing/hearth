@@ -5,12 +5,17 @@ name: E2E (real app)
 # `pnpm e2e:real:linux` container does). Kept apart from ci.yml because it is slow and
 # not required yet.
 on:
+  # On main too: a pull request can only read the caches of its own branch and of main,
+  # so without a run there every new one compiles everything (27 minutes on Windows).
+  push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
 concurrency:
   group: e2e-real-${{ github.ref }}
-  cancel-in-progress: true
+  # Only pull requests: runs on main write the cache every other run starts from.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -37,10 +42,9 @@ jobs:
           # The e2e build has its own target folder (see scripts/e2e-real.mjs).
           workspaces: src-tauri -> target/e2e
           key: e2e-real
-          # This job never runs on main, so PR runs have to write the cache
-          # (ci.yml's jobs only let main do it). Still no cache-on-failure: a
-          # failed or cancelled build must not be saved.
-          save-if: true
+          # As in ci.yml, only main writes: a copy per pull request would push
+          # the shared ones out of the repository's 10 GB.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # The windows runners cannot run Linux containers, so no Docker for
       # Synapse: WSL 1 (no virtualization needed) shares 127.0.0.1 with Windows.
@@ -61,12 +65,7 @@ jobs:
           $synapse = Start-Process wsl -WindowStyle Hidden -PassThru `
             -ArgumentList '-d','Ubuntu-24.04','--','bash','-c',"cd '$dir' && tr -d '\r' < dev/e2e/synapse-ci.sh | bash" `
             -RedirectStandardOutput logs/synapse.log -RedirectStandardError logs/synapse.err.log
-          $ready = $false
-          # The first start installs Synapse from pip (a few minutes).
-          foreach ($i in 1..180) {
-            try { Invoke-WebRequest -UseBasicParsing http://127.0.0.1:18008/health | Out-Null; $ready = $true; break } catch { Start-Sleep 2 }
-          }
-          if (-not $ready) { Get-Content logs/synapse*.log; throw 'Synapse did not start' }
+          # It installs itself from pip meanwhile: the script builds the app first, then waits for it.
           $env:E2E_HOMESERVER = 'http://127.0.0.1:18008'
           try {
             pnpm e2e:real --reporter=list,html
@@ -75,6 +74,7 @@ jobs:
             Stop-Process -Id $synapse.Id -Force -ErrorAction SilentlyContinue
             wsl -d Ubuntu-24.04 -- pkill -f synapse.app.homeserver
           }
+          if ($code -ne 0) { Get-Content logs/synapse*.log -Tail 50 }
           exit $code
 
       # Also after a failure: the report, and what the tests attached
@@ -116,8 +116,7 @@ jobs:
         with:
           workspaces: src-tauri -> target/e2e
           key: e2e-real-linux
-          # As the Windows job: this job never runs on main, so PR runs write the cache.
-          save-if: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # The script starts the homeserver (docker compose, on 127.0.0.1:18008), builds the app and runs the tests.
       - run: pnpm e2e:real --reporter=list,html
