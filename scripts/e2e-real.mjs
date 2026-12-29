@@ -15,7 +15,7 @@
 // To run beside another run: E2E_COMPOSE_PROJECT names the compose project of the homeserver, and
 // E2E_SYNAPSE_PORT the port it is published on (default 18008).
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const args = process.argv.slice(2);
@@ -36,12 +36,70 @@ const compose = ["compose", ...project, "-f", "dev/e2e/docker-compose.yml"];
 const testEnv = process.env.E2E_SYNAPSE_PORT
   ? { ...process.env, E2E_HOMESERVER: process.env.E2E_HOMESERVER ?? `http://127.0.0.1:${process.env.E2E_SYNAPSE_PORT}` }
   : process.env;
-/** The folder cargo builds into, as its configuration says (`src-tauri/target` when it says nothing). */
+/**
+ * The folder cargo builds into, as its configuration says (`src-tauri/target` when it says nothing).
+ * Asked from `src-tauri`, where the build runs: cargo looks for its configuration from there.
+ */
 function cargoTargetDir() {
-  const args = ["metadata", "--no-deps", "--format-version", "1", "--manifest-path", resolve("src-tauri", "Cargo.toml")];
-  const { status, stdout } = spawnSync("cargo", args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 64 << 20 });
+  const args = ["metadata", "--no-deps", "--format-version", "1"];
+  const { status, stdout } = spawnSync("cargo", args, {
+    cwd: resolve("src-tauri"),
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+    maxBuffer: 64 << 20,
+  });
   if (status !== 0) throw new Error("cargo metadata failed");
   return JSON.parse(stdout).target_directory;
+}
+
+/** Is the process that wrote this lock still there? */
+function isHeld(lock) {
+  try {
+    const pid = Number(readFileSync(lock, "utf8"));
+    // Created, and not written to yet.
+    if (!pid) return true;
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === "EPERM";
+  }
+}
+
+/**
+ * Do `work` in a build folder other checkouts use too, one checkout at a time.
+ * Cargo takes the app another checkout built there for this one's: when the last build was another's, ours is
+ * built anew. The libraries stay.
+ */
+async function inSharedFolder(targetDir, env, work) {
+  mkdirSync(targetDir, { recursive: true });
+  const lock = join(targetDir, "e2e-build.lock");
+  for (let waiting = false; ; ) {
+    try {
+      writeFileSync(lock, String(process.pid), { flag: "wx" });
+      break;
+    } catch (e) {
+      if (e.code !== "EEXIST") throw e;
+    }
+    if (!isHeld(lock)) {
+      rmSync(lock, { force: true });
+      continue;
+    }
+    if (!waiting) console.log(`Another checkout is building the app: waiting for ${lock} to go away.`);
+    waiting = true;
+    await new Promise((done) => setTimeout(done, 500));
+  }
+  try {
+    const last = join(targetDir, "e2e-checkout.txt");
+    const checkout = resolve(".");
+    if (!existsSync(last) || readFileSync(last, "utf8") !== checkout) {
+      const clean = run("cargo", ["clean", "-p", "hearth"], { cwd: resolve("src-tauri"), env });
+      if (clean.status !== 0) throw new Error("cargo clean failed");
+      writeFileSync(last, checkout);
+    }
+    work();
+  } finally {
+    rmSync(lock, { force: true });
+  }
 }
 
 /** Wait for a homeserver this script did not start: it may still be starting (CI starts it beside the build). */
@@ -78,22 +136,29 @@ try {
     if (!process.env.E2E_SKIP_BUILD) {
       const targetDir = process.env.E2E_TARGET_DIR ?? join(cargoTargetDir(), "e2e");
       const env = { ...process.env, CARGO_TARGET_DIR: targetDir };
-      const build = node(
-        "node_modules/@tauri-apps/cli/tauri.js",
-        [
-          "build", "--debug", "--no-bundle", "--features", "e2e", "--config", "src-tauri/tauri.e2e.conf.json",
-          "--", "--config", resolve("src-tauri", "e2e-cargo.toml"),
-        ],
-        { env },
-      );
-      if (build.status !== 0) throw new Error("the build failed");
+      const build = () => {
+        const { status } = node(
+          "node_modules/@tauri-apps/cli/tauri.js",
+          [
+            "build", "--debug", "--no-bundle", "--features", "e2e", "--config", "src-tauri/tauri.e2e.conf.json",
+            "--", "--config", resolve("src-tauri", "e2e-cargo.toml"),
+          ],
+          { env },
+        );
+        if (status !== 0) throw new Error("the build failed");
+      };
 
-      // The tests run this checkout's own copy: another worktree may build into a shared folder meanwhile.
       const own = resolve("src-tauri", "target", "e2e");
-      if (!process.env.E2E_TARGET_DIR && resolve(targetDir) !== own) {
-        const exe = process.platform === "win32" ? "hearth.exe" : "hearth";
-        mkdirSync(join(own, "debug"), { recursive: true });
-        copyFileSync(join(targetDir, "debug", exe), join(own, "debug", exe));
+      if (process.env.E2E_TARGET_DIR || resolve(targetDir) === own) {
+        build();
+      } else {
+        await inSharedFolder(targetDir, env, () => {
+          build();
+          // The tests run this checkout's own copy: the next checkout to build replaces the shared one.
+          const exe = process.platform === "win32" ? "hearth.exe" : "hearth";
+          mkdirSync(join(own, "debug"), { recursive: true });
+          copyFileSync(join(targetDir, "debug", exe), join(own, "debug", exe));
+        });
       }
     }
 
