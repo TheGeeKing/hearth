@@ -143,7 +143,7 @@ async function launchWindows(options: LaunchOptions, asked: LaunchOptions): Prom
       }
     } catch (e) {
       lastError = e instanceof Error ? e.message.split("\n")[0] : String(e);
-      await sleep(1000);
+      await sleep(200);
     }
     if (browser && !page) await sleep(500);
   }

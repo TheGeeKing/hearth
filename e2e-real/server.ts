@@ -16,7 +16,8 @@ let counter = 0;
 
 /** A new account on the homeserver, through its open registration (dev/e2e/homeserver.yaml: that server only). */
 export async function createUser(prefix: string): Promise<User> {
-  const username = `${prefix}-${Date.now().toString(36)}${(counter++).toString(36)}`;
+  // Random, not a counter: the workers register accounts at the same time, each in its own process.
+  const username = `${prefix}-${randomBytes(6).toString("hex")}`;
   const password = `pw-${randomBytes(16).toString("hex")}`;
   const register = (auth: Json) =>
     fetch(`${HOMESERVER}/_matrix/client/v3/register`, {
