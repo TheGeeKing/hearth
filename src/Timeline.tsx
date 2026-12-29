@@ -99,6 +99,11 @@ const MANY_UNREAD = 20;
 const MAX_JUMP_PAGES = 60;
 /** The same for a message: one further back opens in a view of its own (`FocusedTimeline`). */
 const MAX_MESSAGE_PAGES = 5;
+/**
+ * Older messages that failed to load are asked for again after this long, then
+ * twice as long after each new failure, up to the longest pause.
+ */
+const RETRY_MS = { first: 2000, longest: 30_000 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export default function Timeline(props: {
@@ -516,6 +521,63 @@ export default function Timeline(props: {
     stick = true;
   }
 
+  /** The pause after the next failed load. */
+  let retryDelay = RETRY_MS.first;
+  /** Set during the pause after a failed load: nothing is fetched just for being near the top. */
+  let retryTimer: number | undefined;
+  /** The device came back online during a load: if that one fails, the next needs no pause. */
+  let backOnline = false;
+  /** The failed load the user was told of, to say it once, and take it away once a load works. */
+  let shownLoadError = "";
+  /** The user has left the room. */
+  let left = false;
+
+  function endPause() {
+    clearTimeout(retryTimer);
+    retryTimer = undefined;
+  }
+
+  /** The network is back: no need to wait any longer. */
+  function retryNow() {
+    retryDelay = RETRY_MS.first;
+    backOnline = loadingOlder();
+    if (retryTimer === undefined) return;
+    endPause();
+    queueExtend();
+  }
+
+  function showLoadError(reason: string) {
+    shownLoadError = reason;
+    setError(reason);
+  }
+
+  /** Load one page of older messages. A failure is thrown, and starts a pause. */
+  async function loadOlderPage() {
+    backOnline = false;
+    setLoadingOlder(true);
+    try {
+      setReachedStart(await paginateBack(roomId));
+      endPause();
+      retryDelay = RETRY_MS.first;
+      if (shownLoadError && error() === shownLoadError) setError("");
+      shownLoadError = "";
+    } catch (e) {
+      endPause();
+      if (backOnline && !left) {
+        queueExtend();
+      } else if (!left) {
+        retryTimer = window.setTimeout(() => {
+          retryTimer = undefined;
+          queueExtend();
+        }, retryDelay);
+        retryDelay = Math.min(2 * retryDelay, RETRY_MS.longest);
+      }
+      throw e;
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
+
   /**
    * Load older pages until `found`, the start of the room, or too many pages.
    * They are added above the view, which stays put, so nothing moves meanwhile.
@@ -528,12 +590,7 @@ export default function Timeline(props: {
       }
       if (reachedStart() || pages >= maxPages) return;
       pages++;
-      setLoadingOlder(true);
-      try {
-        setReachedStart(await paginateBack(roomId));
-      } finally {
-        setLoadingOlder(false);
-      }
+      await loadOlderPage();
       await sleep(80); // let the timeline update reach us
     }
   }
@@ -548,7 +605,7 @@ export default function Timeline(props: {
       await loadOlderUntil(found, turn, what === "unread" ? MAX_JUMP_PAGES : MAX_MESSAGE_PAGES);
       if (current()) show();
     } catch (e) {
-      if (current()) setError(String(e));
+      if (current()) showLoadError(String(e));
     } finally {
       if (current()) setJumping(null);
     }
@@ -649,16 +706,16 @@ export default function Timeline(props: {
    * while scrolling back, but not just because a room was opened.
    */
   async function maybeLoadOlder() {
+    if (left || retryTimer !== undefined) return;
     if (trimming || loadingOlder() || reachedStart() || span().lo > 0) return;
     const ahead = stick ? EDGE_THRESHOLD : Math.max(EDGE_THRESHOLD, FETCH_SCREENS * scroller.clientHeight);
     if (distanceFromTop() > ahead) return;
-    setLoadingOlder(true);
     try {
-      setReachedStart(await paginateBack(roomId));
+      await loadOlderPage();
     } catch (e) {
-      setError(String(e));
-    } finally {
-      setLoadingOlder(false);
+      // Said once: it may have been dismissed since.
+      if (String(e) !== shownLoadError) showLoadError(String(e));
+      return; // Tried again after a pause.
     }
     // Still not enough to fill the screen? Keep going.
     queueExtend();
@@ -866,6 +923,12 @@ export default function Timeline(props: {
     cleanup(takeRoomKeys({ find: findInRoom, markRead: markReadFromKey }));
     cleanup(messageNav(list));
     cleanup(() => jumpTurn++);
+    window.addEventListener("online", retryNow);
+    cleanup(() => {
+      left = true;
+      endPause();
+      window.removeEventListener("online", retryNow);
+    });
     const loadPermissions = () => roomPermissions(roomId).then((p) => void (gone() || setPermissions(p)), () => {});
     void loadPermissions();
     pinnedEvents(roomId).then(setPinnedIds, () => {});
