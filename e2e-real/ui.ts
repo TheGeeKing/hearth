@@ -12,9 +12,12 @@ export const roomRow = (page: Ui, roomId: string): Loc => page.locator(`[data-ro
 export async function openRoom(app: App, roomId: string): Promise<void> {
   const row = roomRow(app.page, roomId);
   // A fresh start shows the direct messages: rooms are under the rail's "Rooms".
-  if ((await row.count()) === 0) await app.page.getByRole("button", { name: "Rooms", exact: true }).click();
-  await expect(row).toBeVisible({ timeout: 60_000 });
-  await row.click();
+  // A room just joined leaves the invitations for the rooms: it can go between being seen and clicked.
+  await expect(async () => {
+    if ((await row.count()) === 0) await app.page.getByRole("button", { name: "Rooms", exact: true }).click({ timeout: 5000 });
+    await expect(row).toBeVisible({ timeout: 5000 });
+    await row.click({ timeout: 5000 });
+  }).toPass({ timeout: 60_000 });
   await expect(composer(app.page)).toBeVisible();
 }
 
