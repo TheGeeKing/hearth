@@ -35,7 +35,7 @@ use serde_json::json;
 use tauri::State;
 use tokio::sync::Mutex;
 
-use crate::{auth::AppState, room_menu::lists, room_names::UNNAMED_ROOM};
+use crate::{auth::AppState, room_menu::lists, room_names::UNNAMED_ROOM, room_state};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -753,6 +753,12 @@ pub struct LeavePreview {
 }
 
 async fn preview(client: &Client, space_id: &RoomId) -> CmdResult<LeavePreview> {
+    // The rooms are read from the space's state. Without it the space would seem to have none.
+    if let Some(space) = client.get_room(space_id) {
+        room_state::complete(client, &space)
+            .await
+            .map_err(|e| format!("Could not load the rooms of the space: {e}"))?;
+    }
     let handle = SpaceService::new(client.clone())
         .await
         .leave_space(space_id)
@@ -1495,6 +1501,23 @@ mod tests {
         );
         assert!(shown.space_last_owner);
         assert!(preview(&client, room_id!("!nowhere:hs.org")).await.is_err());
+    }
+
+    /// Sync can leave the state of a joined space out: its rooms are asked for, not said to be none.
+    #[tokio::test]
+    async fn leaving_a_space_that_sync_sent_without_its_state_shows_its_rooms() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        leavable(&server, &client).await;
+        let space = room_state::tests::joined_without_state(&server, &client).await;
+        server
+            .mock_sliding_sync()
+            .respond_with(room_state::tests::everything(&client))
+            .mount()
+            .await;
+        let shown = preview(&client, space.room_id()).await.unwrap();
+        let rooms: Vec<_> = shown.rooms.iter().map(|r| r.room_id.as_str()).collect();
+        assert_eq!(rooms, ["!one:hs.org"]);
     }
 
     #[tokio::test]

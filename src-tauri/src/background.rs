@@ -64,6 +64,7 @@ pub async fn start_service(
     );
     service.start().await;
     keep_alive(&service);
+    crate::room_state::watch(&client, &service);
     resume_unsent_messages(&client).await;
     drop(switch_send_queue_back_on(&client));
     Ok(service)
