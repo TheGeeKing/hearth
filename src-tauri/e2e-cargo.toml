@@ -1,5 +1,71 @@
-# Cargo options of the build `pnpm e2e:real` makes (passed with `--config`): the libraries run
-# optimized. Opening the encrypted stores of a new account took five seconds unoptimized, a third
-# of a test. The e2e build has its own target folder, so a normal debug build is unaffected.
-[profile.dev.package."*"]
-opt-level = 2
+# Cargo options of the build `pnpm e2e:real` makes (passed with `--config`). The e2e build has its
+# own target folder, so a normal debug build is unaffected.
+#
+# Only what encrypts and stores runs optimized: opening the encrypted stores of a new account took
+# five seconds unoptimized, a third of a test. Optimizing every library made the tests no faster,
+# and a build from nothing more than twice as long (9 min 40 s against 4 min 05 s on 16 cores).
+#
+# matrix-sdk-store-encryption is in the list because the generic code of the others (the key
+# derivation, above all) is compiled there.
+[profile.dev.package.aes]
+opt-level = 3
+[profile.dev.package.aws-lc-sys]
+opt-level = 3
+[profile.dev.package.blake3]
+opt-level = 3
+[profile.dev.package.block-buffer]
+opt-level = 3
+[profile.dev.package.block-padding]
+opt-level = 3
+[profile.dev.package.cbc]
+opt-level = 3
+[profile.dev.package.chacha20]
+opt-level = 3
+[profile.dev.package.chacha20poly1305]
+opt-level = 3
+[profile.dev.package.cipher]
+opt-level = 3
+[profile.dev.package.ctr]
+opt-level = 3
+[profile.dev.package.curve25519-dalek]
+opt-level = 3
+[profile.dev.package.digest]
+opt-level = 3
+[profile.dev.package.ed25519-dalek]
+opt-level = 3
+[profile.dev.package.generic-array]
+opt-level = 3
+[profile.dev.package.hkdf]
+opt-level = 3
+[profile.dev.package.hmac]
+opt-level = 3
+[profile.dev.package.hybrid-array]
+opt-level = 3
+[profile.dev.package.inout]
+opt-level = 3
+[profile.dev.package.libsqlite3-sys]
+opt-level = 3
+[profile.dev.package.matrix-sdk-store-encryption]
+opt-level = 3
+[profile.dev.package.pbkdf2]
+opt-level = 3
+[profile.dev.package.poly1305]
+opt-level = 3
+[profile.dev.package.ring]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.subtle]
+opt-level = 3
+[profile.dev.package.universal-hash]
+opt-level = 3
+[profile.dev.package.vodozemac]
+opt-level = 3
+[profile.dev.package.x25519-dalek]
+opt-level = 3
+[profile.dev.package.zeroize]
+opt-level = 3
+
+# Rust's bundled LLVM linker, much faster than link.exe (as in .cargo/dev.toml).
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld"
