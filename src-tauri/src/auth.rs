@@ -2,7 +2,10 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    sync::{Arc, Mutex as StdMutex, PoisonError},
+    sync::{
+        Arc, Mutex as StdMutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -63,6 +66,8 @@ pub struct AppState {
     /// Accounts being signed out: still saved until the server was told, but nothing
     /// may open them again.
     leaving: StdMutex<HashSet<String>>,
+    /// Whether this run looked for account folders an earlier one left behind.
+    swept: AtomicBool,
 }
 
 impl AppState {
@@ -223,9 +228,11 @@ struct Fresh {
 
 impl Fresh {
     /// Abandon a failed sign-in: drop the client (closing its store) and delete the folder.
-    fn discard(self) {
+    async fn discard(self) {
         drop(self.client);
-        let _ = std::fs::remove_dir_all(self.store);
+        if let Err(e) = session::delete_store(&self.store).await {
+            tracing::warn!("could not delete the data of a failed sign-in: {e:#}");
+        }
     }
 }
 
@@ -246,7 +253,7 @@ async fn fresh_client(app: &AppHandle, server: &str) -> anyhow::Result<Fresh> {
     };
     // .well-known discovery can point a secure name at an insecure server.
     if let Err(e) = ensure_secure(&fresh.client.homeserver()) {
-        fresh.discard();
+        fresh.discard().await;
         return Err(anyhow::Error::msg(e));
     }
     Ok(fresh)
@@ -266,7 +273,7 @@ async fn finish_sign_in(app: &AppHandle, state: &AppState, fresh: Fresh) -> CmdR
             // Don't leave a stray device behind on the server.
             let _ = fresh.client.logout().await;
             let _ = session::clear(&fresh.id);
-            fresh.discard();
+            fresh.discard().await;
             Err(e)
         }
     }
@@ -431,7 +438,7 @@ pub(crate) async fn open_active(
     activate(app, state, id).await
 }
 
-/// Delete an account's saved session, local store and mutes.
+/// Delete an account's saved session and mutes. Its store is left to the caller.
 fn forget(app: &AppHandle, id: &str) {
     crate::media::clear_opened_files(app);
     if let Ok(mut index) = session::load_index() {
@@ -444,17 +451,27 @@ fn forget(app: &AppHandle, id: &str) {
         let _ = session::save_index(&index);
     }
     let _ = session::clear(id);
-    if let Ok(dir) = app_data(app) {
-        let store = session::store_dir(&dir, id);
-        // The store may take a moment to close.
-        for _ in 0..5 {
-            if !store.exists() || std::fs::remove_dir_all(&store).is_ok() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(200));
-        }
-        tracing::warn!("could not delete the local data of account {id}");
+}
+
+/// Delete the account folders an earlier run could not delete, once per run. Call before
+/// anyone can sign in (see `session::orphaned_stores`).
+fn sweep_orphaned_stores(state: &AppState, app_data: &std::path::Path) {
+    if state.swept.swap(true, Ordering::SeqCst) {
+        return;
     }
+    let orphans = match session::orphaned_stores(app_data) {
+        Ok(orphans) => orphans,
+        Err(e) => return tracing::warn!("could not look for old account data: {e:#}"),
+    };
+    // Not awaited: it must not hold up the start.
+    tauri::async_runtime::spawn(async move {
+        for store in orphans {
+            match session::delete_store(&store).await {
+                Ok(()) => tracing::info!("deleted the data of an account that was signed out"),
+                Err(e) => tracing::warn!("could not delete old account data: {e:#}"),
+            }
+        }
+    });
 }
 
 /// Make an opened account the active one. The previous active account moves to
@@ -561,7 +578,7 @@ pub async fn login_password(
         .send()
         .await;
     if let Err(e) = login {
-        fresh.discard();
+        fresh.discard().await;
         return Err(format!("Login failed: {e}"));
     }
     finish_sign_in(&app, &state, fresh).await
@@ -594,7 +611,7 @@ pub async fn login_oauth(
 ) -> CmdResult<UserInfo> {
     let fresh = fresh_client(&app, &server).await.map_err(err)?;
     if let Err(e) = oauth_flow(&app, &fresh.client, None).await {
-        fresh.discard();
+        fresh.discard().await;
         return Err(e);
     }
     finish_sign_in(&app, &state, fresh).await
@@ -703,7 +720,9 @@ pub async fn restore_session(
     ) {
         return Ok(state.info(id, client));
     }
-    session::migrate_legacy(&app_data(&app)?).map_err(err)?;
+    let data = app_data(&app)?;
+    session::migrate_legacy(&data).map_err(err)?;
+    sweep_orphaned_stores(&state, &data);
     let Some(id) = session::load_index().map_err(err)?.active_id() else {
         return Ok(None);
     };
@@ -787,17 +806,27 @@ pub async fn logout(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()>
             tracing::warn!("server logout failed: {e}");
         }
     }
-    let _switching = state.switching.lock().await;
+    let switching = state.switching.lock().await;
     forget(&app, &id);
     state.clear_ended(&id);
-    state.leaving().remove(&id);
     crate::background::update_keep_alive(&app);
+    // Not held for the deletion either, which may have to wait for the store to close.
+    drop(switching);
+    let deleted = match app_data(&app) {
+        Ok(data) => session::delete_store(&session::store_dir(&data, &id)).await,
+        Err(e) => Err(anyhow::Error::msg(e)),
+    };
+    if let Err(e) = deleted {
+        // The next start tries again.
+        tracing::warn!("could not delete the local data of account {id}: {e:#}");
+    }
+    state.leaving().remove(&id);
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::AtomicUsize;
 
     #[test]
     fn an_account_on_its_way_out_is_not_opened_again() {

@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { addAccount, signedIn, type App } from "./app";
 import { expect, test, type Person } from "./fixtures";
@@ -200,4 +200,17 @@ test("[session] a sign-in that ends during a sign-out does not bring the account
   await signOut;
   expect(await app.invoke("list_accounts")).toEqual([]);
   await expect.poll(() => accountsOf(alice).length, { message: "account folders left" }).toBe(0);
+});
+
+test("[session] the data an earlier sign-out left behind is deleted at the next start", async ({ aliceApp: alice }) => {
+  const [mine] = accountsOf(alice);
+  await alice.app.quit();
+  const left = path.join(alice.root, path.dirname(mine), "00000000000000ff");
+  mkdirSync(left);
+  writeFileSync(path.join(left, "matrix-sdk-state.sqlite3"), "old");
+  expect(accountsOf(alice)).toHaveLength(2);
+
+  alice.app = await alice.app.relaunch();
+  await expect(signedIn(alice.app.page)).toBeVisible({ timeout: 60_000 });
+  await expect.poll(() => accountsOf(alice), { message: "account folders left" }).toEqual([mine]);
 });
