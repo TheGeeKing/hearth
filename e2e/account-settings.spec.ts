@@ -46,8 +46,9 @@ test.describe("appearance", () => {
     await app.getByLabel("Text size").selectOption("large");
     await expect.poll(() => themeOf(app)).toBe("light");
     // The app itself never arrives: only what index.html does by itself counts.
-    await app.route("**/src/index.tsx", (route) => route.abort());
+    await app.route("**/assets/*.js", (route) => route.abort());
     await app.reload({ waitUntil: "domcontentloaded" });
+    await expect(app.locator("#root")).toBeEmpty();
     expect(await app.evaluate(() => ({ ...document.documentElement.dataset }))).toEqual({
       theme: "light",
       text: "large",
