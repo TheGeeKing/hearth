@@ -213,6 +213,28 @@ test("[8] leaving a space without choosing leaves only the space", async ({ alic
   for (const id of [...roomIds, outside]) await expect(roomRow(bob.app.page, id)).toBeVisible();
 });
 
+test("[8] a space joined while the room list was behind still shows its rooms", async ({ aliceApp: alice, bobApp: bob }) => {
+  const { spaceId, roomIds } = await makeSpace(alice.matrix, "Late", [{ name: "Rota" }, { name: "Seeds swap" }]);
+  // Bob's app gets the invitation, then no sync until he is in the space and in newer rooms. It
+  // asks for as many rooms as it knew: the space is not among them, and Synapse later sends only
+  // what changed since the invitation, without the space's rooms.
+  const syncs = bob.proxy.hold(/\/sync(\?|$)/);
+  await alice.matrix.invite(spaceId, bob.user.userId);
+  await expect(roomRow(bob.app.page, spaceId)).toBeVisible();
+  await expect.poll(() => syncs.waiting()).toBeGreaterThan(0);
+  await bob.matrix.join(spaceId);
+  for (const id of roomIds) await bob.matrix.join(id);
+  await bob.matrix.createRoom({ name: "Newest", preset: "private_chat" });
+  syncs.release();
+
+  // Its rooms are in the space's own list, and offered when leaving it.
+  await openSpace(bob.app, spaceId);
+  for (const id of roomIds) await expect(roomRow(bob.app.page, id)).toBeVisible();
+  const dialog = await startLeaving(bob.app, spaceId);
+  await dialog.getByRole("radio", { name: /^Choose/ }).click();
+  for (const name of [/Rota/, /Seeds swap/]) await expect(dialog.getByRole("checkbox", { name })).toBeVisible();
+});
+
 test("[8] leaving all its rooms keeps the room where Bob is the only admin", async ({ aliceApp: alice, bobApp: bob }) => {
   const { spaceId, roomIds, outside } = await bobInASpace(alice, bob);
   // Bob made a room that the space lists, and nobody else runs it.

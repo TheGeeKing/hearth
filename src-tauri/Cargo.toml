@@ -58,7 +58,7 @@ imagesize = "0.15.0"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 percent-encoding = "2"
 # Files sent from the Android webview (raw_body.rs).
-base64 = "0.22"
+base64 = "0.23"
 # Compares the running version with the latest release (updates.rs).
 semver = { version = "1", features = ["serde"] }
 tauri-plugin-dialog = "2"

@@ -41,6 +41,7 @@ mod room_names;
 mod room_permissions;
 mod room_preview;
 mod room_settings;
+mod room_state;
 mod room_upgrade;
 mod rooms;
 mod search;
