@@ -15,7 +15,9 @@
 // To run beside another run: E2E_COMPOSE_PROJECT names the compose project of the homeserver, and
 // E2E_SYNAPSE_PORT the port it is published on (default 18008).
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 
 const args = process.argv.slice(2);
@@ -52,16 +54,23 @@ function cargoTargetDir() {
   return JSON.parse(stdout).target_directory;
 }
 
-/** Is the process that wrote this lock still there? */
-function isHeld(lock) {
-  try {
-    const pid = Number(readFileSync(lock, "utf8"));
-    // Created, and not written to yet.
-    if (!pid) return true;
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return e.code === "EPERM";
+/**
+ * Hold the build folder for this process, waiting while another one does. The lock is a named pipe (an
+ * abstract socket on Linux) and not a file: the system frees it when its process ends, however it ends.
+ */
+async function lockFolder(folder) {
+  const path = process.platform === "win32" ? resolve(folder).toLowerCase() : resolve(folder);
+  const name = `hearth-e2e-${createHash("sha256").update(path).digest("hex").slice(0, 32)}`;
+  for (let waiting = false; ; ) {
+    const lock = createServer();
+    const taken = await new Promise((done, fail) => {
+      lock.once("error", (e) => (e.code === "EADDRINUSE" ? done(true) : fail(e)));
+      lock.listen(process.platform === "win32" ? `\\\\.\\pipe\\${name}` : `\0${name}`, () => done(false));
+    });
+    if (!taken) return lock;
+    if (!waiting) console.log(`Another checkout is building the app in ${folder}: waiting for it.`);
+    waiting = true;
+    await new Promise((done) => setTimeout(done, 500));
   }
 }
 
@@ -72,22 +81,7 @@ function isHeld(lock) {
  */
 async function inSharedFolder(targetDir, env, work) {
   mkdirSync(targetDir, { recursive: true });
-  const lock = join(targetDir, "e2e-build.lock");
-  for (let waiting = false; ; ) {
-    try {
-      writeFileSync(lock, String(process.pid), { flag: "wx" });
-      break;
-    } catch (e) {
-      if (e.code !== "EEXIST") throw e;
-    }
-    if (!isHeld(lock)) {
-      rmSync(lock, { force: true });
-      continue;
-    }
-    if (!waiting) console.log(`Another checkout is building the app: waiting for ${lock} to go away.`);
-    waiting = true;
-    await new Promise((done) => setTimeout(done, 500));
-  }
+  const lock = await lockFolder(targetDir);
   try {
     const last = join(targetDir, "e2e-checkout.txt");
     const checkout = resolve(".");
@@ -98,7 +92,7 @@ async function inSharedFolder(targetDir, env, work) {
     }
     work();
   } finally {
-    rmSync(lock, { force: true });
+    lock.close();
   }
 }
 
