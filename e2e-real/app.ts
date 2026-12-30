@@ -53,14 +53,28 @@ export type App = {
   invoke<T = unknown>(command: string, args?: Record<string, unknown>): Promise<T>;
 };
 
-const freePort = () =>
-  new Promise<number>((done, fail) => {
-    const probe = net.createServer().on("error", fail);
-    probe.listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as net.AddressInfo;
-      probe.close(() => done(port));
-    });
+const isFree = (port: number) =>
+  new Promise<boolean>((done) => {
+    const probe = net.createServer().on("error", () => done(false));
+    probe.listen(port, "127.0.0.1", () => probe.close(() => done(true)));
   });
+
+const PORTS_PER_WORKER = 500;
+let nextPort = Math.floor(Math.random() * PORTS_PER_WORKER);
+
+/**
+ * A port to attach to the app on. It is free only until somebody takes it, and the app takes it a while
+ * later: every worker has its own range, so that none can attach to the app of another. The ranges are
+ * below the ports the system hands out by itself.
+ */
+async function freePort(): Promise<number> {
+  const first = 20_000 + Number(process.env.TEST_PARALLEL_INDEX ?? 0) * PORTS_PER_WORKER;
+  for (let i = 0; i < PORTS_PER_WORKER; i++) {
+    const port = first + (nextPort++ % PORTS_PER_WORKER);
+    if (await isFree(port)) return port;
+  }
+  throw new Error(`no free port from ${first} to ${first + PORTS_PER_WORKER - 1}`);
+}
 
 /** How long to wait for the window to answer over CDP, in seconds (`E2E_ATTACH_TIMEOUT`): a first start on a slow machine creates the web view's profile. */
 const ATTACH_TIMEOUT = Math.max(10, Number(process.env.E2E_ATTACH_TIMEOUT) || 90);
@@ -143,7 +157,7 @@ async function launchWindows(options: LaunchOptions, asked: LaunchOptions): Prom
       }
     } catch (e) {
       lastError = e instanceof Error ? e.message.split("\n")[0] : String(e);
-      await sleep(1000);
+      await sleep(200);
     }
     if (browser && !page) await sleep(500);
   }

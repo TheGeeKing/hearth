@@ -7,8 +7,11 @@ export default defineConfig({
   testDir: "e2e-real",
   timeout: 120_000,
   expect: { timeout: 20_000 },
-  workers: 1,
-  fullyParallel: false,
+  // Every test has its own app, files, account and proxy: they only share the homeserver. With
+  // four workers some tests fail now and then, on a fast machine too. Real key presses go to the window in
+  // front, so those tests run alone.
+  workers: process.env.HEARTH_E2E_OS_INPUT === "1" ? 1 : 2,
+  fullyParallel: true,
   retries: process.env.CI ? 1 : 0,
   reporter: [["list"]],
   outputDir: "test-results/e2e-real",

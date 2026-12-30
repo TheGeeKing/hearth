@@ -32,6 +32,25 @@ async function choose(page: Ui, userId: string, entry: string, sub?: string) {
   if (sub) await page.getByRole("menuitemcheckbox", { name: sub, exact: true }).click();
 }
 
+/**
+ * Wait until the app gives a person this rank. The homeserver has it first: until the app's sync brings
+ * it, the menu still ticks the old rank, and choosing that one again does nothing.
+ */
+async function expectRole(page: Ui, userId: string, role: string) {
+  const menu = page.getByRole("menu");
+  await expect(async () => {
+    await member(page, userId).click({ button: "right", timeout: 5000 });
+    try {
+      await page.getByRole("menuitem", { name: "Role", exact: true }).click({ timeout: 5000 });
+      await expect(page.getByRole("menuitemcheckbox", { name: role, exact: true })).toHaveAttribute("aria-checked", "true", { timeout: 500 });
+    } finally {
+      // The ranks are a menu of their own: Escape closes one at a time.
+      for (let i = 0; i < 5 && (await menu.count()) > 0; i++) await page.keyboard.press("Escape");
+    }
+    await expect(menu).toHaveCount(0, { timeout: 5000 });
+  }).toPass({ timeout: 30_000 });
+}
+
 /** The events of Carol in the room, as the homeserver keeps them: a removed one has no body any more. */
 const bodiesOf = async (matrix: Matrix, roomId: string, sender: string) =>
   (await matrix.messages(roomId)).filter((e: Event) => e.type === "m.room.message" && e.sender === sender).map((e) => e.content.body ?? null);
@@ -58,6 +77,7 @@ test("[9] an admin moderates a member: rank, messages, removal, ban, unban", asy
   // Moderator, then member again.
   await choose(page, carol.userId, "Role", "Moderator");
   await expect.poll(() => alice.matrix.powerLevel(roomId, carol.userId)).toBe(50);
+  await expectRole(page, carol.userId, "Moderator");
   await choose(page, carol.userId, "Role", "Member");
   await expect.poll(async () => (await alice.matrix.powerLevel(roomId, carol.userId)) ?? 0).toBe(0);
 

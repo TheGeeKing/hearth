@@ -9,11 +9,16 @@
 // --os-input also runs the tests that type real keys (AltGr; Windows only): the window is brought onto the
 // screen and takes the keyboard for a few seconds, so hands off it meanwhile.
 //
-// E2E_SKIP_BUILD=1 reuses the last build. E2E_TARGET_DIR is where cargo builds the app.
+// E2E_SKIP_BUILD=1 reuses the last build. E2E_TARGET_DIR is where cargo builds the app; without it,
+// an `e2e` folder in cargo's own target folder. When cargo is configured with one target folder for
+// everything (`build.target-dir`), all worktrees then share the compiled libraries.
 // To run beside another run: E2E_COMPOSE_PROJECT names the compose project of the homeserver, and
 // E2E_SYNAPSE_PORT the port it is published on (default 18008).
 import { spawnSync } from "node:child_process";
-import { resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { join, resolve } from "node:path";
 
 const args = process.argv.slice(2);
 if (args.includes("--os-input")) {
@@ -33,6 +38,73 @@ const compose = ["compose", ...project, "-f", "dev/e2e/docker-compose.yml"];
 const testEnv = process.env.E2E_SYNAPSE_PORT
   ? { ...process.env, E2E_HOMESERVER: process.env.E2E_HOMESERVER ?? `http://127.0.0.1:${process.env.E2E_SYNAPSE_PORT}` }
   : process.env;
+/**
+ * The folder cargo builds into, as its configuration says (`src-tauri/target` when it says nothing).
+ * Asked from `src-tauri`, where the build runs: cargo looks for its configuration from there.
+ */
+function cargoTargetDir() {
+  const args = ["metadata", "--no-deps", "--format-version", "1"];
+  const { status, stdout } = spawnSync("cargo", args, {
+    cwd: resolve("src-tauri"),
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+    maxBuffer: 64 << 20,
+  });
+  if (status !== 0) throw new Error("cargo metadata failed");
+  return JSON.parse(stdout).target_directory;
+}
+
+/**
+ * Hold the build folder for this process, waiting while another one does. The lock is a named pipe (an
+ * abstract socket on Linux) and not a file: the system frees it when its process ends, however it ends.
+ */
+async function lockFolder(folder) {
+  const path = process.platform === "win32" ? resolve(folder).toLowerCase() : resolve(folder);
+  const name = `hearth-e2e-${createHash("sha256").update(path).digest("hex").slice(0, 32)}`;
+  for (let waiting = false; ; ) {
+    const lock = createServer();
+    const taken = await new Promise((done, fail) => {
+      lock.once("error", (e) => (e.code === "EADDRINUSE" ? done(true) : fail(e)));
+      lock.listen(process.platform === "win32" ? `\\\\.\\pipe\\${name}` : `\0${name}`, () => done(false));
+    });
+    if (!taken) return lock;
+    if (!waiting) console.log(`Another checkout is building the app in ${folder}: waiting for it.`);
+    waiting = true;
+    await new Promise((done) => setTimeout(done, 500));
+  }
+}
+
+/**
+ * Do `work` in a build folder other checkouts use too, one checkout at a time.
+ * Cargo takes the app another checkout built there for this one's: when the last build was another's, ours is
+ * built anew. The libraries stay.
+ */
+async function inSharedFolder(targetDir, env, work) {
+  mkdirSync(targetDir, { recursive: true });
+  const lock = await lockFolder(targetDir);
+  try {
+    const last = join(targetDir, "e2e-checkout.txt");
+    const checkout = resolve(".");
+    if (!existsSync(last) || readFileSync(last, "utf8") !== checkout) {
+      const clean = run("cargo", ["clean", "-p", "hearth"], { cwd: resolve("src-tauri"), env });
+      if (clean.status !== 0) throw new Error("cargo clean failed");
+      writeFileSync(last, checkout);
+    }
+    work();
+  } finally {
+    lock.close();
+  }
+}
+
+/** Wait for a homeserver this script did not start: it may still be starting (CI starts it beside the build). */
+async function waitForHomeserver(url) {
+  const until = Date.now() + 5 * 60_000;
+  while (!(await fetch(`${url}/health`, { signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false))) {
+    if (Date.now() > until) throw new Error(`no homeserver answers at ${url}`);
+    await new Promise((done) => setTimeout(done, 1000));
+  }
+}
+
 let started = false;
 let status = 1;
 
@@ -56,17 +128,35 @@ try {
       run("docker", [...compose, "--profile", "linux", "run", "--rm", "linux", "sh", "dev/e2e-linux/docker.sh", ...playwrightArgs]).status ?? 1;
   } else {
     if (!process.env.E2E_SKIP_BUILD) {
-      const env = { ...process.env, CARGO_TARGET_DIR: process.env.E2E_TARGET_DIR ?? resolve("src-tauri", "target", "e2e") };
-      const build = node(
-        "node_modules/@tauri-apps/cli/tauri.js",
-        [
-          "build", "--debug", "--no-bundle", "--features", "e2e", "--config", "src-tauri/tauri.e2e.conf.json",
-          "--", "--config", resolve("src-tauri", "e2e-cargo.toml"),
-        ],
-        { env },
-      );
-      if (build.status !== 0) throw new Error("the build failed");
+      const targetDir = process.env.E2E_TARGET_DIR ?? join(cargoTargetDir(), "e2e");
+      const env = { ...process.env, CARGO_TARGET_DIR: targetDir };
+      const build = () => {
+        const { status } = node(
+          "node_modules/@tauri-apps/cli/tauri.js",
+          [
+            "build", "--debug", "--no-bundle", "--features", "e2e", "--config", "src-tauri/tauri.e2e.conf.json",
+            "--", "--config", resolve("src-tauri", "e2e-cargo.toml"),
+          ],
+          { env },
+        );
+        if (status !== 0) throw new Error("the build failed");
+      };
+
+      const own = resolve("src-tauri", "target", "e2e");
+      if (process.env.E2E_TARGET_DIR || resolve(targetDir) === own) {
+        build();
+      } else {
+        await inSharedFolder(targetDir, env, () => {
+          build();
+          // The tests run this checkout's own copy: the next checkout to build replaces the shared one.
+          const exe = process.platform === "win32" ? "hearth.exe" : "hearth";
+          mkdirSync(join(own, "debug"), { recursive: true });
+          copyFileSync(join(targetDir, "debug", exe), join(own, "debug", exe));
+        });
+      }
     }
+
+    if (process.env.E2E_HOMESERVER) await waitForHomeserver(process.env.E2E_HOMESERVER);
 
     status =
       (process.platform === "win32"

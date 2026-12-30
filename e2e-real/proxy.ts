@@ -91,6 +91,19 @@ export class Proxy {
     this.cut();
   }
 
+  /**
+   * Wait until the app starts no new sync for a second: those under way then wait at the homeserver, and
+   * bring what happens next even when new ones are held.
+   */
+  async syncsIdle(): Promise<void> {
+    const until = Date.now() + 30_000;
+    for (let seen = -1; seen !== this.syncs; ) {
+      if (Date.now() > until) throw new Error("the app keeps starting new syncs");
+      seen = this.syncs;
+      await new Promise((done) => setTimeout(done, 1000));
+    }
+  }
+
   /** Keep requests to a path waiting until `release`, to decide what ends first. */
   hold(path: RegExp): { waiting: () => number; release: () => void } {
     let release = () => {};
