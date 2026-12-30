@@ -218,6 +218,7 @@ test("[8] a space joined while the room list was behind still shows its rooms", 
   // Bob's app gets the invitation, then no sync until he is in the space and in newer rooms. It
   // asks for as many rooms as it knew: the space is not among them, and Synapse later sends only
   // what changed since the invitation, without the space's rooms.
+  await bob.proxy.syncsIdle();
   const syncs = bob.proxy.hold(/\/sync(\?|$)/);
   await alice.matrix.invite(spaceId, bob.user.userId);
   await expect(roomRow(bob.app.page, spaceId)).toBeVisible();
