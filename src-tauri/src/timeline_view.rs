@@ -1356,6 +1356,22 @@ mod read_only_tests {
         assert_eq!(json["can_reply"], true);
     }
 
+    /// The SDK places date dividers with jiff, which silently uses UTC when it
+    /// has no time zone database (see jiff in Cargo.toml).
+    #[test]
+    fn date_dividers_can_follow_the_local_time_zone() {
+        let paris = jiff::tz::db()
+            .get("Europe/Paris")
+            .expect("jiff has a time zone database");
+        // 2026-12-31 23:15 UTC is already the new year in Paris.
+        let sent: jiff::Timestamp = "2026-12-31T23:15:00Z".parse().unwrap();
+        assert_eq!(
+            paris.to_datetime(sent).date(),
+            jiff::civil::date(2027, 1, 1)
+        );
+        jiff::tz::TimeZone::try_system().expect("the system's time zone is found");
+    }
+
     #[test]
     fn other_items_are_left_as_they_are() {
         let divider = TimelineItemView::DateDivider {
