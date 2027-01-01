@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use matrix_sdk::{
     Client, Room, RoomMemberships, RoomState,
+    room::Invite,
     ruma::{
         OwnedEventId, OwnedServerName, RoomId, RoomOrAliasId, UInt, UserId,
         api::{
@@ -73,12 +74,33 @@ pub struct InviteInfo {
     is_dm: bool,
 }
 
+/// How long to wait for an invitation that is still being saved.
+const INVITE_WAIT: Duration = Duration::from_secs(5);
+
+/// The invitation to this room. The SDK lists a room as soon as it reads the
+/// sync, before it saves our own member event, so an invitation opened right
+/// away may lack it: wait for it, at most `wait`.
+async fn invite_of(room: &Room, wait: Duration) -> matrix_sdk::Result<Invite> {
+    // The room info is set once the sync is saved. Subscribe before looking, so
+    // that a save in between is not missed.
+    let mut updates = room.subscribe_info();
+    let saved = async {
+        while room.state() == RoomState::Invited
+            && matches!(room.get_member_no_sync(room.own_user_id()).await, Ok(None))
+            && updates.next().await.is_some()
+        {}
+    };
+    // Too late or not, the SDK's answer is the one to give.
+    let _ = tokio::time::timeout(wait, saved).await;
+    room.invite_details().await
+}
+
 /// Who invited us to this room.
 #[tauri::command]
 pub async fn invite_details(auth: State<'_, AppState>, room_id: String) -> CmdResult<InviteInfo> {
     let client = current_client(&auth).await?;
     let room = get_room(&client, &room_id)?;
-    let invite = room.invite_details().await.map_err(err)?;
+    let invite = invite_of(&room, INVITE_WAIT).await.map_err(err)?;
     let is_dm = room.is_direct().await.unwrap_or(false);
     Ok(InviteInfo {
         inviter_id: Some(invite.inviter_id.to_string()),
@@ -1500,6 +1522,44 @@ mod tests {
         let states = created[0]["initial_state"].as_array().unwrap();
         assert_eq!(states.len(), 1);
         assert_eq!(states[0]["type"], "m.room.encryption");
+    }
+
+    /// An invitation opened before its member event is saved shows once it is.
+    #[tokio::test]
+    async fn an_invitation_opened_too_early_waits_for_its_event() {
+        let maya = user_id!("@maya:hs.org");
+        let id = room_id!("!club:hs.org");
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let me = client.user_id().unwrap().to_owned();
+        let room = server.sync_room(&client, InvitedRoomBuilder::new(id)).await;
+        assert_eq!(room.state(), RoomState::Invited);
+        assert!(room.invite_details().await.is_err(), "no event yet");
+
+        let member = serde_json::from_value::<Raw<AnyStrippedStateEvent>>(json!({
+            "type": "m.room.member",
+            "state_key": me,
+            "sender": maya,
+            "content": { "membership": "invite" },
+        }))
+        .unwrap();
+        let (invite, _) = tokio::join!(invite_of(&room, Duration::from_secs(30)), async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let invited = InvitedRoomBuilder::new(id).add_state_event(member);
+            server.sync_room(&client, invited).await
+        });
+        assert_eq!(invite.unwrap().inviter_id, maya);
+    }
+
+    #[tokio::test]
+    async fn an_invitation_whose_event_never_comes_fails_in_the_end() {
+        let server = MatrixMockServer::new().await;
+        let client = server.client_builder().build().await;
+        let invited = InvitedRoomBuilder::new(room_id!("!club:hs.org"));
+        let room = server.sync_room(&client, invited).await;
+        let answer = invite_of(&room, Duration::from_millis(50));
+        let answer = tokio::time::timeout(Duration::from_secs(10), answer).await;
+        assert!(answer.expect("the wait is bounded").is_err());
     }
 
     #[tokio::test]
