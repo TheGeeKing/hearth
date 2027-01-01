@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.20.1](https://github.com/TheGeeKing/hearth/compare/hearth-v1.20.0...hearth-v1.20.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **auth:** reliably delete an account's local data at sign-out ([#59](https://github.com/TheGeeKing/hearth/issues/59)) ([0d11da3](https://github.com/TheGeeKing/hearth/commit/0d11da34cda16a7ffd340f0cf8616e1c484077df))
+* **deps:** bump base64 to 0.23 and jni to 0.22.5 ([#60](https://github.com/TheGeeKing/hearth/issues/60)) ([7500493](https://github.com/TheGeeKing/hearth/commit/750049320a98f64bd2abe1e75faba967321e94c2))
+* **deps:** update ammonia and zbus for RUSTSEC-2026-0756 and 0752 ([#71](https://github.com/TheGeeKing/hearth/issues/71)) ([b5ce41d](https://github.com/TheGeeKing/hearth/commit/b5ce41d61c766152f07ef645b5152d0ec55b5663))
+* **deps:** update zbus and zvariant for RUSTSEC-2026-0740 and 0741 ([#68](https://github.com/TheGeeKing/hearth/issues/68)) ([56d065e](https://github.com/TheGeeKing/hearth/commit/56d065e90c2a945ea961b9b420ded85a65e51c18))
+* **invites:** wait for an invitation that is still being saved ([#67](https://github.com/TheGeeKing/hearth/issues/67)) ([25d308d](https://github.com/TheGeeKing/hearth/commit/25d308dae8005e1b0c39eba5435bcb90d23cbdb2))
+* **spaces:** get the state of a joined room that sync left out ([#62](https://github.com/TheGeeKing/hearth/issues/62)) ([03cbe17](https://github.com/TheGeeKing/hearth/commit/03cbe17a7b163437ca2e2e57830ce3ce7a426773))
+* **timeline:** pause between failed loads of older messages ([#58](https://github.com/TheGeeKing/hearth/issues/58)) ([b948aca](https://github.com/TheGeeKing/hearth/commit/b948aca076e852a72d18134daa9e9c48025b3a20))
+* **timeline:** split days at local midnight, not UTC midnight ([#69](https://github.com/TheGeeKing/hearth/issues/69)) ([d42e883](https://github.com/TheGeeKing/hearth/commit/d42e8839ab8898f637542eec184c17d778af15cd))
+
 ## [1.20.0](https://github.com/TheGeeKing/hearth/compare/hearth-v1.19.0...hearth-v1.20.0) (2026-12-28)
 
 
