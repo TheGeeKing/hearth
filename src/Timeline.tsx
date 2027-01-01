@@ -323,9 +323,9 @@ export default function Timeline(props: {
   }
 
   /**
-   * The view scrolled. Content may have changed size since the last frame too,
-   * and this runs before the resize observer: undo that part of the movement
-   * here, or it would be taken for scrolling and stay.
+   * The view scrolled, or its rows are about to change. Content may have changed
+   * size since the last frame too, which the resize observer has yet to see: undo
+   * that part of the movement here, or it would be taken for scrolling and stay.
    */
   function followScroll() {
     if (!stick && !gliding) {
@@ -337,7 +337,7 @@ export default function Timeline(props: {
 
   /** Change the rendered span without moving what is on screen. */
   function moveSpan(next: Span) {
-    captureAnchor();
+    followScroll();
     // Dropping the newest rows means the view no longer follows the bottom.
     if (next.hi < items().length) stick = false;
     setSpan(next);
@@ -404,8 +404,9 @@ export default function Timeline(props: {
   function settleLater() {
     clearTimeout(settleTimer);
     settleTimer = window.setTimeout(() => {
+      if (gliding) captureAnchor();
+      else followScroll();
       gliding = false;
-      captureAnchor();
       dropFarRows();
       queueExtend();
     }, SCROLL_IDLE_MS);
@@ -938,9 +939,13 @@ export default function Timeline(props: {
     const unlistenTimeline = await listen<TimelineUpdate>("timeline", (e) => {
       if (e.payload.room_id !== roomId) return;
       const old = items();
-      captureAnchor();
+      followScroll();
       const follow = atPresent() && -scroller.scrollTop <= AWAY_THRESHOLD;
-      setSpan(shiftSpan(span(), old.length, e.payload.diffs, MAX_ROWS, follow));
+      const next = shiftSpan(span(), old.length, e.payload.diffs, MAX_ROWS, follow);
+      // The view is at the top, waiting for these: the date divider there is often replaced,
+      // and without rows above it there is nothing to scroll by to make up for it.
+      if (!stick && distanceFromTop() < scroller.clientHeight) next.lo = Math.max(0, next.lo - URGENT_ROW_CHUNK);
+      setSpan(next);
       setItems(applyDiffsPlain(old, e.payload.diffs));
       flush(); // everything below is about the new list
       ready = true;

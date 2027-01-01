@@ -41,13 +41,14 @@ const serve = (page: Page, cmd: string, ms: number, pages: unknown[][] = []) =>
   }, [cmd, ms, pages, GENERAL] as const);
 
 /**
- * Scroll by `step` px a frame, for `frames` frames, and compare each painted frame with the one before.
- * Returns the frames where a message moved by something else, how many were held at an end of the
- * list, and what was on screen at the end.
+ * Scroll by `step` px at most 60 times a second, `frames` times, and compare each painted frame with the one before.
+ * Returns the frames where the view moved by something else (`jumps`), or where a message on screen
+ * was pushed by another one (`pushes`), how many were held at an end of the list, and what was on
+ * screen at the end.
  */
-const scrollBy = (page: Page, step: number, frames: number) =>
-  page.evaluate(([step, frames]) => new Promise<{ jumps: string[]; held: number; first: string }>((done) => {
-    const el = document.querySelector<HTMLElement>(".timeline-scroll")!;
+const scrollBy = (page: Page, step: number, frames: number, scroller = ".timeline-scroll") =>
+  page.evaluate(([step, frames, scroller]) => new Promise<{ jumps: string[]; pushes: string[]; held: number; first: string }>((done) => {
+    const el = document.querySelector<HTMLElement>(scroller)!;
     const onScreen = () => {
       const view = el.getBoundingClientRect();
       const found = new Map<string, number>();
@@ -58,10 +59,12 @@ const scrollBy = (page: Page, step: number, frames: number) =>
       return found;
     };
     const jumps: string[] = [];
+    const pushes: string[] = [];
     let before = onScreen();
     let scrolled = 0;
     let held = 0;
     let frame = 0;
+    let steppedAt = 0;
     // What is painted: a new resize observer is called in the same frame, after the app's own has
     // corrected the view. A task after the frame could see an update that is not laid out yet.
     const nextFrame = () => requestAnimationFrame(() => {
@@ -77,10 +80,17 @@ const scrollBy = (page: Page, step: number, frames: number) =>
       // Rows may be pushed by one that grows on screen: the least moved one stands for the view.
       const off = Math.min(...moves.map((m) => Math.abs(m - scrolled)));
       if (moves.length === 0 || off > 2) jumps.push(`frame ${frame}: ${[...before.keys()][0]} -> ${[...now.keys()][0]}, off by ${off}`);
+      const pushed = Math.max(...moves.map((m) => Math.abs(m - scrolled)));
+      if (pushed > 2) pushes.push(`frame ${frame}: by ${pushed}`);
       before = now;
-      if (++frame > frames) return done({ jumps, held, first: [...now.keys()][0] });
+      if (frame > frames) return done({ jumps, pushes, held, first: [...now.keys()][0] });
       // Not in this frame: it would be painted before the app hears of it.
       setTimeout(() => {
+        scrolled = 0;
+        // A fast screen draws more often: those frames are compared too, but not scrolled in.
+        if (performance.now() - steppedAt < 15) return nextFrame();
+        steppedAt = performance.now();
+        frame++;
         const from = el.scrollTop;
         el.scrollTop += step;
         scrolled = from - el.scrollTop;
@@ -89,7 +99,7 @@ const scrollBy = (page: Page, step: number, frames: number) =>
       });
     };
     nextFrame();
-  }), [step, frames] as const);
+  }), [step, frames, scroller] as const);
 
 for (const [name, make] of [["one-line", short], ["mixed", varied]] as const) {
   test(`${name} messages: loaded history scrolls by without a jump, up and down`, async ({ app }) => {
@@ -113,6 +123,18 @@ test("older pages arrive without a jump, and are there before the top is reached
   const { jumps, held } = await scrollBy(app, -60, 200);
   expect(jumps).toEqual([]);
   expect(held).toBe(0);
+});
+
+test("a page that arrives once the top is reached does not move the messages", async ({ app }) => {
+  await openApp(app);
+  await fake.setTimeline(app, GENERAL, [{ type: "dateDivider", id: "divider0", timestamp: NOON }, ...range(400, 440, varied)]);
+  await fake.hold(app, "paginate_back");
+  await serve(app, "paginate_back", 600, range(1, 4, (p) => range(400 - p * 40, 440 - p * 40, varied)));
+  await openRoom(app, "Garden Club", "general");
+  await expect(app.locator('[data-key="$m439"]')).toBeInViewport();
+  const { jumps, held } = await scrollBy(app, -60, 240);
+  expect(held).toBeGreaterThan(0);
+  expect(jumps).toEqual([]);
 });
 
 test("previews that load while scrolling do not move the messages", async ({ app }) => {
