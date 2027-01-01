@@ -25,6 +25,8 @@ export type Sent = {
 
 const SEND = /^\/_matrix\/client\/[^/]+\/rooms\/([^/]+)\/send\/([^/]+)\/([^/?]+)/;
 const SYNC = /\/sync(\?|$)/;
+/** Where the app gets the events of a room from. */
+const EVENTS = /\/(sync|messages)(\?|$)/;
 /**
  * What the app may ask for before it sends to an encrypted room: the members, their keys, and
  * sharing its own. Any `limited` sync makes it ask for the members again, so also for a second message.
@@ -40,6 +42,11 @@ export class Proxy {
   url = "";
   /** Every send attempt, in order. A retry shows as a second entry with the same `txnId`. */
   sends: Sent[] = [];
+  /**
+   * When messages were sent, by their text, as the app is to be told: the homeserver dates every
+   * message itself, with the time it gets it. Plain rooms only.
+   */
+  readonly sentAt = new Map<string, number>();
   /** How many sync requests reached the homeserver. */
   syncs = 0;
   /** The access token the app used last. */
@@ -174,6 +181,15 @@ export class Proxy {
     });
   }
 
+  /** A JSON answer, with the messages of `sentAt` dated as it says. */
+  private redate(json: string): string {
+    const answer: unknown = JSON.parse(json, (_key, value) => {
+      const at = this.sentAt.get(value?.content?.body);
+      return at === undefined ? value : { ...value, origin_server_ts: at };
+    });
+    return JSON.stringify(answer);
+  }
+
   /**
    * Pass one request on. `body` is given when it was read already. `answered`
    * runs once the whole answer is in, just before it goes back.
@@ -196,6 +212,18 @@ export class Proxy {
         agent: false,
       },
       (reply) => {
+        if (!lose && this.sentAt.size > 0 && EVENTS.test(path)) {
+          const chunks: Buffer[] = [];
+          reply.on("data", (c: Buffer) => chunks.push(c));
+          reply.on("end", () => {
+            const body = Buffer.from(this.redate(Buffer.concat(chunks).toString("utf8")));
+            const headers = { ...reply.headers, "content-length": String(body.length) };
+            delete headers["transfer-encoding"];
+            res.writeHead(reply.statusCode ?? 502, headers);
+            res.end(body);
+          });
+          return;
+        }
         if (!lose) {
           res.writeHead(reply.statusCode ?? 502, reply.headers);
           reply.pipe(res);

@@ -47,14 +47,14 @@ export async function removeRoot(root: string): Promise<void> {
  * fails if the page logged something wrong. The app's own output is attached
  * to a failed test.
  */
-async function asPerson(name: string, use: (p: Person) => Promise<void>, info: TestInfo) {
+async function asPerson(name: string, use: (p: Person) => Promise<void>, info: TestInfo, timeZone?: string) {
   const user = await createUser(name);
   const proxy = await Proxy.start(HOMESERVER);
   const root = freshRoot(name);
   let app: App | undefined;
   let me: Person | undefined;
   try {
-    app = await launch({ root, instance: name, proxy });
+    app = await launch({ root, instance: name, proxy, timeZone });
     await signIn(app, proxy, user);
     me = { user, matrix: new Matrix(user), proxy, app, root };
     await use(me);
@@ -72,6 +72,8 @@ async function asPerson(name: string, use: (p: Person) => Promise<void>, info: T
 }
 
 type Fixtures = {
+  /** The time zone the apps run in (`test.use`), instead of the machine's: CI machines are in UTC. */
+  timeZone: string | undefined;
   /** The homeserver's address, and a way to make accounts on it. */
   server: { url: string; createUser: typeof createUser };
   aliceApp: Person;
@@ -79,9 +81,10 @@ type Fixtures = {
 };
 
 export const test = base.extend<Fixtures>({
+  timeZone: [undefined, { option: true }],
   server: async ({}, use) => {
     await use({ url: HOMESERVER, createUser });
   },
-  aliceApp: async ({}, use, info) => asPerson("alice", use, info),
-  bobApp: async ({}, use, info) => asPerson("bob", use, info),
+  aliceApp: async ({ timeZone }, use, info) => asPerson("alice", use, info, timeZone),
+  bobApp: async ({ timeZone }, use, info) => asPerson("bob", use, info, timeZone),
 });

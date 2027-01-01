@@ -32,6 +32,8 @@ export type LaunchOptions = {
   instance: string;
   /** The app is shown this proxy's address as the homeserver, but the login form is up to the test. */
   proxy?: Proxy;
+  /** The time zone the app runs in, e.g. `Europe/Paris`. The machine's when not given. */
+  timeZone?: string;
 };
 
 export type App = {
@@ -117,6 +119,7 @@ async function launchWindows(options: LaunchOptions, asked: LaunchOptions): Prom
     // The window is off screen: it must still be drawn and run as a visible one. The app sets these
     // on its window from `HEARTH_E2E_BROWSER_ARGS` (e2e.rs).
     HEARTH_E2E_BROWSER_ARGS: browserArgs,
+    ...(options.timeZone ? { TZ: options.timeZone } : {}),
   });
   const output: string[] = [];
   const child: ChildProcess = spawn(EXE, [], { env, stdio: ["ignore", "pipe", "pipe"], windowsHide: false });
@@ -252,6 +255,7 @@ async function launchLinux(options: LaunchOptions, asked: LaunchOptions): Promis
       `export HEARTH_E2E_ROOT=${sh(root)} HEARTH_E2E_INSTANCE=${sh(instance)}`,
       `export TMPDIR=${sh(path.join(root, "temp"))} HOME=${sh(home)}`,
       "export TAURI_WEBVIEW_AUTOMATION=true HEARTH_E2E_PAGE_SCRIPT=1 NO_AT_BRIDGE=1 GDK_BACKEND=x11",
+      ...(options.timeZone ? [`export TZ=${sh(options.timeZone)}`] : []),
       `echo $ > ${sh(files.pid)}`,
       `exec ${sh(EXE)} "$@" >> ${sh(files.log)} 2>&1`,
       "",
