@@ -15,6 +15,11 @@ updates:
     groups:
       cargo:
         patterns: ["*"]
+    ignore:
+      # Must be the version webview2-com uses, or the Windows build fails (two copies of
+      # the `Interface` trait). Remove once webview2-com has moved past 0.62.
+      - dependency-name: windows-core
+        versions: [">=0.63"]
   - package-ecosystem: npm
     directory: /
     schedule:
