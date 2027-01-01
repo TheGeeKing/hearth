@@ -30,6 +30,7 @@ import { shiftSpan, type Span } from "./lib/timelineWindow";
 import { formatDay, formatTime } from "./lib/format";
 import Composer, { ReadOnlyNotice } from "./Composer";
 import Message, { firstLinks, flashMessage, type MessageActions } from "./Message";
+import { prefetchPreviews } from "./LinkPreview";
 import DeleteDialog from "./DeleteDialog";
 import Thread from "./Thread";
 import FocusedTimeline from "./FocusedTimeline";
@@ -60,6 +61,11 @@ const EDGE_SCREENS = 2;
 const EDGE_THRESHOLD = 600;
 /** Older messages are fetched this many screens ahead while scrolling back. */
 const FETCH_SCREENS = 3;
+/**
+ * They are also fetched this many rows before they are rendered, and the link
+ * previews in those rows asked for: a homeserver can take seconds to make one.
+ */
+const ROWS_AHEAD = 40;
 /**
  * Rows in the DOM once scrolling stops, or a few more on a tall screen. Loaded
  * history beyond this is kept as plain data and rendered again when the view
@@ -380,8 +386,23 @@ export default function Timeline(props: {
       extendFrame = 0;
       if (gliding) return; // taken up again once it has arrived
       if (extendSpan()) queueExtend();
+      prefetchAhead();
       void maybeLoadOlder();
     });
+  }
+
+  const prefetched = new WeakSet<TimelineItem>();
+  /** Ask for the link previews of the rows that come next when scrolling back. */
+  function prefetchAhead() {
+    if (stick || !previewsOn()) return;
+    const { lo } = span();
+    for (const item of items().slice(Math.max(0, lo - ROWS_AHEAD), lo)) {
+      if (prefetched.has(item)) continue;
+      prefetched.add(item);
+      if (item.type === "event" && item.content.kind === "text") {
+        prefetchPreviews(item.id, firstLinks(item.content.body ?? ""));
+      }
+    }
   }
 
   /**
@@ -707,12 +728,12 @@ export default function Timeline(props: {
   }
 
   /**
-   * Fetch older history once every loaded row above is rendered: well ahead
+   * Fetch older history once few loaded rows are left to render: well ahead
    * while scrolling back, but not just because a room was opened.
    */
   async function maybeLoadOlder() {
     if (left || retryTimer !== undefined) return;
-    if (trimming || loadingOlder() || reachedStart() || span().lo > 0) return;
+    if (trimming || loadingOlder() || reachedStart() || span().lo > (stick ? 0 : ROWS_AHEAD)) return;
     const ahead = stick ? EDGE_THRESHOLD : Math.max(EDGE_THRESHOLD, FETCH_SCREENS * scroller.clientHeight);
     if (distanceFromTop() > ahead) return;
     try {

@@ -52,6 +52,11 @@ export function fetchPreview(url: string) {
 
 const dismissalKey = (eventKey: string, url: string) => `${eventKey}\n${url}`;
 
+/** Ask for the previews of a message that is about to be rendered. */
+export function prefetchPreviews(eventKey: string, urls: string[]) {
+  for (const url of urls) if (!dismissed().has(dismissalKey(eventKey, url))) void fetchPreview(url);
+}
+
 /** The preview to show in a message: one that arrives late waits until it does not push what is being read. */
 function previewFor(url: string, eventKey: string) {
   if (arrived.has(url)) return arrived.get(url)!;
