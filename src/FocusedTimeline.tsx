@@ -9,6 +9,7 @@ import { onSettledAsync } from "./lib/lifecycle";
 import { messageNav } from "./lib/messageNav";
 import { applyDiffsPlain, type ListDiff } from "./lib/listDiff";
 import { captureAnchors, contentShift, drift, type Anchors } from "./lib/scrollAnchor";
+import { watchView } from "./lib/steadyView";
 import { imagesIn } from "./ImageViewer";
 import Message, { flashMessage, type MessageActions } from "./Message";
 import { ArrowDownIcon } from "./icons";
@@ -68,8 +69,10 @@ export default function FocusedTimeline(props: {
     scrollToCorrect(drift(scroller, anchors));
   }
 
+  let steady: ReturnType<typeof watchView> | undefined;
   function onScroll() {
     follow();
+    steady?.scrolled();
     loadNear();
   }
 
@@ -98,6 +101,8 @@ export default function FocusedTimeline(props: {
 
   onSettledAsync(async (cleanup, gone) => {
     cleanup(messageNav(scroller));
+    steady = watchView(scroller);
+    cleanup(steady.stop);
     const resizeObserver = new ResizeObserver(() => scrollToCorrect(drift(scroller, anchors)));
     resizeObserver.observe(list);
     resizeObserver.observe(scroller);

@@ -1,7 +1,8 @@
 // A picture in the timeline: an attachment, a sticker, or a linked GIF.
-import { createSignal, Show } from "solid-js";
+import { createSignal, Show, untrack } from "solid-js";
 import { isAnimatable, mediaUrl, type Media } from "./lib/api";
 import type { FavouriteGif } from "./lib/favouriteGifs";
+import { imageSize, type Size } from "./lib/imageSize";
 import { prefs } from "./lib/prefs";
 import { FavouriteStar } from "./FavouriteStar";
 
@@ -12,8 +13,7 @@ const MAX_VIDEO = { width: 420, height: 320 };
 const STICKER_SIZE = 160;
 
 /** Display size that fits `max` while keeping the aspect ratio. */
-function fitSize(media: Media, max = MAX_IMAGE) {
-  if (!media.width || !media.height) return undefined;
+function fitSize(media: Size, max = MAX_IMAGE) {
   const scale = Math.min(1, max.width / media.width, max.height / media.height);
   return {
     width: `${Math.round(media.width * scale)}px`,
@@ -21,8 +21,13 @@ function fitSize(media: Media, max = MAX_IMAGE) {
   };
 }
 
+/** Room for a picture that came without a size, until it has loaded. */
+const GUESS = { width: 320, height: 240 };
+const STICKER_GUESS = { width: STICKER_SIZE, height: STICKER_SIZE };
+
 /** Room for a video before its poster loads, so the messages do not move when it does. */
-export const videoSize = (media: Media) => fitSize(media, MAX_VIDEO);
+export const videoSize = ({ width, height }: Media) =>
+  fitSize(width && height ? { width, height } : { width: 420, height: 236 }, MAX_VIDEO);
 
 /**
  * A GIF or animated WebP shows a still frame until it should play (see the
@@ -50,6 +55,7 @@ export function Picture(props: {
       ? mediaUrl(m().thumb!, { mime: "image/jpeg" })
       : mediaUrl(m().src, { thumb: boxSize(), still: animatable(), mime: m().mime });
   };
+  const { size, onLoad } = imageSize(() => m().src, m, untrack(() => props.sticker) ? STICKER_GUESS : GUESS);
   return (
     <span
       class="image-wrap"
@@ -64,9 +70,10 @@ export function Picture(props: {
         <img
           src={src()}
           alt={m().filename}
-          style={fitSize(m())}
+          style={fitSize(size())}
           loading="lazy"
           decoding="async"
+          onLoad={onLoad}
           onError={() => props.onError?.()}
         />
       </button>

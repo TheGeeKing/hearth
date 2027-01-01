@@ -1347,7 +1347,7 @@ h2 > .user-link { font-size: inherit; font-weight: inherit; color: inherit; }
 .link-preview-title { display: block; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
 @media (hover: hover) { .link-preview-title:hover { text-decoration: underline; } }
 .link-preview-desc { margin-top: 0.25rem; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-.link-preview-image { display: block; max-width: 100%; max-height: 16rem; margin-top: 0.5rem; border-radius: 4px; }
+.link-preview-image { display: block; object-fit: contain; max-width: 100%; max-height: 16rem; margin-top: 0.5rem; border-radius: 4px; }
 .link-preview-close {
   position: absolute; top: 0.25rem; right: 0.25rem;
   width: 1.5rem; height: 1.5rem; min-height: 0; padding: 0;

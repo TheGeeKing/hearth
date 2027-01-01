@@ -25,6 +25,7 @@ import { isUserMuted } from "./lib/mute";
 import { userName } from "./lib/people";
 import { applyDiffsPlain, type ListDiff } from "./lib/listDiff";
 import { captureAnchors, contentShift, drift, type Anchors } from "./lib/scrollAnchor";
+import { watchView } from "./lib/steadyView";
 import { shiftSpan, type Span } from "./lib/timelineWindow";
 import { formatDay, formatTime } from "./lib/format";
 import Composer, { ReadOnlyNotice } from "./Composer";
@@ -475,6 +476,8 @@ export default function Timeline(props: {
     }
   }
 
+  let steady: ReturnType<typeof watchView> | undefined;
+
   function onScroll() {
     lastScrollAt = Date.now();
     holdRead = false;
@@ -483,6 +486,7 @@ export default function Timeline(props: {
     stick = atPresent() && (headingToPresent || -scroller.scrollTop <= 2);
     if (headingToPresent && scroller.scrollTop === 0) headingToPresent = false;
     followScroll();
+    steady?.scrolled();
     if (!atBottom()) cancelTrim();
     setAway(-scroller.scrollTop > AWAY_THRESHOLD);
     if (atBottom()) {
@@ -923,6 +927,8 @@ export default function Timeline(props: {
   onSettledAsync(async (cleanup, gone) => {
     cleanup(takeRoomKeys({ find: findInRoom, markRead: markReadFromKey }));
     cleanup(messageNav(list));
+    steady = watchView(scroller, () => stick);
+    cleanup(steady.stop);
     cleanup(() => jumpTurn++);
     window.addEventListener("online", retryNow);
     cleanup(() => {

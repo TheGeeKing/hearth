@@ -2,6 +2,8 @@ import { createMemo, createSignal, Loading, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { openLink } from "./lib/share";
 import { linkPreview, mediaUrl, type LinkPreview, type Media } from "./lib/api";
+import { imageSize, type Size } from "./lib/imageSize";
+import { whenSteady } from "./lib/steadyView";
 import { CloseIcon } from "./icons";
 import { Picture } from "./Picture";
 
@@ -30,18 +32,38 @@ function dismiss(key: string) {
 
 // One lookup per URL for the whole session; failures are cached as "no preview".
 const cache = new Map<string, Promise<LinkPreview | null>>();
+/** The ones that have arrived: shown at once, so a message rendered again has its full height. */
+const arrived = new Map<string, LinkPreview | null>();
 export function fetchPreview(url: string) {
   let p = cache.get(url);
   if (!p) {
-    p = linkPreview(url).catch(() => null);
+    const asked = linkPreview(url)
+      .catch(() => null)
+      .then((preview) => {
+        // Not if they were forgotten meanwhile.
+        if (cache.get(url) === asked) arrived.set(url, preview);
+        return preview;
+      });
+    p = asked;
     cache.set(url, p);
   }
   return p;
 }
 
+const dismissalKey = (eventKey: string, url: string) => `${eventKey}\n${url}`;
+
+/** The preview to show in a message: one that arrives late waits until it does not push what is being read. */
+function previewFor(url: string, eventKey: string) {
+  if (arrived.has(url)) return arrived.get(url)!;
+  return fetchPreview(url).then(
+    (p) => new Promise<LinkPreview | null>((show) => (p ? whenSteady(eventKey, () => show(p)) : show(p))),
+  );
+}
+
 /** Forget fetched previews: they came through the previous account's homeserver. */
 export const clearPreviewCache = () => {
   cache.clear();
+  arrived.clear();
   setBroken(new Set<string>());
 };
 
@@ -70,12 +92,31 @@ export function gifOf(url: string, p: LinkPreview): Media | null {
 /** Largest preview image, in CSS pixels and rem (see `.link-preview-image`). */
 const PREVIEW_IMAGE = { px: 400, rem: 16 };
 
+/** Room for an image that came without a size, until it has loaded: most are made for this shape. */
+const PREVIEW_GUESS = { width: 400, height: 210 };
+
 /** Room for the image before it loads, so the messages do not move when it does. */
-function imageSpace(p: LinkPreview) {
-  const { image_width: w, image_height: h } = p;
-  if (!w || !h) return undefined;
+function imageSpace({ width: w, height: h }: Size) {
   const width = Math.min(w, PREVIEW_IMAGE.px, (PREVIEW_IMAGE.px * w) / h);
   return { width: `min(100%, ${width}px, ${(PREVIEW_IMAGE.rem * w) / h}rem)`, "aspect-ratio": `${w} / ${h}` };
+}
+
+function PreviewImage(props: { src: string; preview: LinkPreview }) {
+  const { size, onLoad } = imageSize(
+    () => props.src,
+    () => ({ width: props.preview.image_width, height: props.preview.image_height }),
+    PREVIEW_GUESS,
+  );
+  return (
+    <img
+      class="link-preview-image"
+      src={mediaUrl(props.src, { thumb: PREVIEW_IMAGE.px })}
+      style={imageSpace(size())}
+      alt=""
+      loading="lazy"
+      onLoad={onLoad}
+    />
+  );
 }
 
 /** GIFs whose picture did not load, by address: their link must stay readable. */
@@ -90,8 +131,8 @@ const isBareGif = (url: string, p: LinkPreview) =>
  * `instead` while the link shows as a GIF below. Hiding the GIF brings it back.
  */
 export function LinkText(props: { url: string; eventKey: string; instead?: JSX.Element; children: JSX.Element }) {
-  const shown = () => !dismissed().has(`${props.eventKey}\n${props.url}`) && !broken().has(props.url);
-  const preview = createMemo(() => (shown() ? fetchPreview(props.url) : undefined));
+  const shown = () => !dismissed().has(dismissalKey(props.eventKey, props.url)) && !broken().has(props.url);
+  const preview = createMemo(() => (shown() ? previewFor(props.url, props.eventKey) : undefined));
   const asGif = () => {
     const p = preview();
     return !!p && isBareGif(props.url, p);
@@ -111,9 +152,9 @@ export function LinkPreviewCard(props: {
   eventKey: string;
   onOpenImage?: (media: Media) => void;
 }) {
-  const key = () => `${props.eventKey}\n${props.url}`;
+  const key = () => dismissalKey(props.eventKey, props.url);
   // A preview that cannot be fetched is simply not shown.
-  const preview = createMemo(() => (dismissed().has(key()) ? undefined : fetchPreview(props.url)));
+  const preview = createMemo(() => (dismissed().has(key()) ? undefined : previewFor(props.url, props.eventKey)));
   return (
     <Loading>
     <Show when={!dismissed().has(key()) && preview()}>
@@ -150,15 +191,7 @@ export function LinkPreviewCard(props: {
             {(img) => (
               <Show
                 when={gifOf(props.url, p())}
-                fallback={
-                  <img
-                    class="link-preview-image"
-                    src={mediaUrl(img(), { thumb: PREVIEW_IMAGE.px })}
-                    style={imageSpace(p())}
-                    alt=""
-                    loading="lazy"
-                  />
-                }
+                fallback={<PreviewImage src={img()} preview={p()} />}
               >
                 {(gif) => (
                   <Picture
