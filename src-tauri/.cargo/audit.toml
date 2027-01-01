@@ -16,4 +16,10 @@ ignore = [
     # and zvariant at 5.15.2 or later: this hides the advisories for every version.
     "RUSTSEC-2026-0740",
     "RUSTSEC-2026-0741",
+    # A D-Bus service can deadlock and stop answering calls (zbus). The copies Hearth
+    # compiles have the fix. Only zbus 4.4.0 is still reported: it has no fix, and is in
+    # Cargo.lock for the same reason as above, never compiled.
+    # Remove once keyring 3 is gone. Until then, keep zbus at 5.19.3 / 6.12.0 or later:
+    # this hides the advisory for every version.
+    "RUSTSEC-2026-0752",
 ]
