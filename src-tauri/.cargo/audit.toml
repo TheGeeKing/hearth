@@ -8,4 +8,12 @@ ignore = [
     # Remove once keyring 3 is gone and the advisory lists 5.19.1. Until then, keep
     # zbus at 5.19.1 / 6.9.0 or later: this hides the advisory for every version.
     "RUSTSEC-2026-0724",
+    # One D-Bus message can cut a program off or use up its memory (zbus), and untrusted
+    # data can use up memory or cause a panic (zvariant). The copies Hearth compiles have
+    # the fixes. Only zbus 4.4.0 and zvariant 4.2.0 are still reported: they have no fix,
+    # and are in Cargo.lock for the same reason as above, never compiled.
+    # Remove once keyring 3 is gone. Until then, keep zbus at 5.19.2 / 6.10.0 or later
+    # and zvariant at 5.15.2 or later: this hides the advisories for every version.
+    "RUSTSEC-2026-0740",
+    "RUSTSEC-2026-0741",
 ]
