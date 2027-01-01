@@ -41,6 +41,11 @@ chacha20poly1305 = "0.11"
 keyring = { version = "3", features = ["windows-native", "sync-secret-service", "crypto-rust"] }
 matrix-sdk-base = "0.21.0"
 matrix-sdk-ui = "0.21.0"
+# Not used directly: gives the SDK's jiff a time zone database. Without one it
+# can't look up the system's zone on Windows and Android, and falls back to UTC,
+# so the timeline's date dividers land at UTC midnight instead of local midnight.
+# Bundled on Windows, read from the system on Linux (zoneinfo) and Android (concatenated).
+jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo", "tzdb-concatenated"] }
 ammonia = "4"
 # In-memory full-text index for message search (the SDK's own is exact-word only)
 tantivy = { version = "0.27", default-features = false, features = ["lz4-compression"] }
