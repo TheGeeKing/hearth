@@ -22,7 +22,7 @@
   },
   "license": "GPL-3.0-only",
   "dependencies": {
-    "@fontsource/noto-color-emoji": "^5.3.4",
+    "@fontsource/noto-color-emoji": "^6.0.1",
     "@solidjs/web": "^2.0.6",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-opener": "^2",
@@ -30,7 +30,7 @@
     "@tauri-apps/plugin-updater": "^2.14.1",
     "emojibase-data": "^18.0.0",
     "highlight.js": "^11.13.0",
-    "katex": "^0.19.1",
+    "katex": "^0.19.5",
     "solid-js": "^2.0.6"
   },
   "devDependencies": {
@@ -40,7 +40,7 @@
     "@types/node": "^26.6.12",
     "jsdom": "^31.3.0",
     "typescript": "~7.1.2",
-    "vite": "^8.4.4",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2"
   }
 }
