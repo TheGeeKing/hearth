@@ -89,9 +89,9 @@ webkit2gtk = { version = "3", features = ["v2_40"] }
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
-windows-core = "0.62"
+windows-core = "0.100"
 # Asks Windows which program is the default browser (media.rs).
-windows-sys = { version = "0.61", features = ["Win32_UI_Shell"] }
+windows-sys = { version = "0.101", features = ["Win32_UI_Shell"] }
 
 
 # Mock homeserver, for the tests that run the SDK's real sync and event cache.
