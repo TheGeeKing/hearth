@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.20.2](https://github.com/TheGeeKing/hearth/compare/hearth-v1.20.1...hearth-v1.20.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* **timeline:** stop embeds, pictures and GIFs making the view jump while scrolling back ([#76](https://github.com/TheGeeKing/hearth/issues/76)) ([0d6dc74](https://github.com/TheGeeKing/hearth/commit/0d6dc74861062bd1377028d1373e336fb5117159))
+
 ## [1.20.1](https://github.com/TheGeeKing/hearth/compare/hearth-v1.20.0...hearth-v1.20.1) (2027-01-01)
 
 
