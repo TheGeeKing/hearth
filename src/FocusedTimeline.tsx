@@ -8,7 +8,8 @@ import { formatDay } from "./lib/format";
 import { onSettledAsync } from "./lib/lifecycle";
 import { messageNav } from "./lib/messageNav";
 import { applyDiffsPlain, type ListDiff } from "./lib/listDiff";
-import { captureAnchors, drift } from "./lib/scrollAnchor";
+import { captureAnchors, contentShift, drift, type Anchors } from "./lib/scrollAnchor";
+import { watchView } from "./lib/steadyView";
 import { imagesIn } from "./ImageViewer";
 import Message, { flashMessage, type MessageActions } from "./Message";
 import { ArrowDownIcon } from "./icons";
@@ -40,6 +41,7 @@ export default function FocusedTimeline(props: {
   const [ready, setReady] = createSignal(false);
   const [error, setError] = createSignal("");
   let scroller!: HTMLDivElement;
+  let list!: HTMLDivElement;
 
   /** Which ends are being loaded, or reached. */
   const busy = { back: false, forwards: false };
@@ -48,13 +50,30 @@ export default function FocusedTimeline(props: {
   const find = (eventId: string) =>
     scroller.querySelector<HTMLElement>(`.message[data-event-id="${CSS.escape(eventId)}"]`);
 
+  // What is on screen, to put it back in place when content changes size (see Timeline).
+  let anchors: Anchors = { rows: [], scrollTop: 0 };
+  const capture = () => void (anchors = captureAnchors(scroller));
+  function scrollToCorrect(by: number) {
+    if (Math.abs(by) >= 1) scroller.scrollTop += by;
+    capture();
+  }
+
+  /** Undo what content changing size has moved since `capture`, but not what was scrolled. */
+  const follow = () => scrollToCorrect(contentShift(scroller, anchors));
+
   /** Apply an update without moving what is being read, also when it lands above. */
   function update(diffs: ListDiff<TimelineItem>[]) {
-    const anchors = captureAnchors(scroller);
+    follow();
     setItems((old) => applyDiffsPlain(old, diffs));
     flush();
-    const delta = drift(scroller, anchors);
-    if (delta) scroller.scrollTop += delta;
+    scrollToCorrect(drift(scroller, anchors));
+  }
+
+  let steady: ReturnType<typeof watchView> | undefined;
+  function onScroll() {
+    follow();
+    steady?.scrolled();
+    loadNear();
   }
 
   async function load(end: "back" | "forwards") {
@@ -82,6 +101,12 @@ export default function FocusedTimeline(props: {
 
   onSettledAsync(async (cleanup, gone) => {
     cleanup(messageNav(scroller));
+    steady = watchView(scroller);
+    cleanup(steady.stop);
+    const resizeObserver = new ResizeObserver(() => scrollToCorrect(drift(scroller, anchors)));
+    resizeObserver.observe(list);
+    resizeObserver.observe(scroller);
+    cleanup(() => resizeObserver.disconnect());
     cleanup(() => void closeFocused(view).catch(() => {}));
     const unlisten = await listen<FocusedUpdate>("focused-timeline", (e) => {
       if (e.payload.view !== view || gone()) return;
@@ -97,6 +122,7 @@ export default function FocusedTimeline(props: {
       props.onReady();
       flush(); // it takes its place on screen
       target.scrollIntoView({ block: "center" });
+      capture();
       flashMessage(target);
       scroller.focus({ preventScroll: true });
       requestAnimationFrame(loadNear);
@@ -139,7 +165,8 @@ export default function FocusedTimeline(props: {
 
   return (
     <div class={["focused-timeline", { ready: ready() }]} role="region" aria-label="Older messages">
-      <div class="focused-scroll" ref={scroller} tabindex={-1} onScroll={loadNear}>
+      <div class="focused-scroll" ref={scroller} tabindex={-1} onScroll={onScroll}>
+        <div ref={list}>
         <For each={items()}>
           {(item, index) => (
             <div class="timeline-row" data-key={item.id}>
@@ -161,6 +188,7 @@ export default function FocusedTimeline(props: {
             </div>
           )}
         </For>
+        </div>
         <Show when={error()}>
           <p class="error small center">Could not load more messages: {error()}</p>
         </Show>

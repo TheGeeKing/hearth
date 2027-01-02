@@ -25,10 +25,12 @@ import { isUserMuted } from "./lib/mute";
 import { userName } from "./lib/people";
 import { applyDiffsPlain, type ListDiff } from "./lib/listDiff";
 import { captureAnchors, contentShift, drift, type Anchors } from "./lib/scrollAnchor";
+import { watchView } from "./lib/steadyView";
 import { shiftSpan, type Span } from "./lib/timelineWindow";
 import { formatDay, formatTime } from "./lib/format";
 import Composer, { ReadOnlyNotice } from "./Composer";
 import Message, { firstLinks, flashMessage, type MessageActions } from "./Message";
+import { prefetchPreviews } from "./LinkPreview";
 import DeleteDialog from "./DeleteDialog";
 import Thread from "./Thread";
 import FocusedTimeline from "./FocusedTimeline";
@@ -59,6 +61,11 @@ const EDGE_SCREENS = 2;
 const EDGE_THRESHOLD = 600;
 /** Older messages are fetched this many screens ahead while scrolling back. */
 const FETCH_SCREENS = 3;
+/**
+ * They are also fetched this many rows before they are rendered, and the link
+ * previews in those rows asked for: a homeserver can take seconds to make one.
+ */
+const ROWS_AHEAD = 40;
 /**
  * Rows in the DOM once scrolling stops, or a few more on a tall screen. Loaded
  * history beyond this is kept as plain data and rendered again when the view
@@ -323,9 +330,9 @@ export default function Timeline(props: {
   }
 
   /**
-   * The view scrolled. Content may have changed size since the last frame too,
-   * and this runs before the resize observer: undo that part of the movement
-   * here, or it would be taken for scrolling and stay.
+   * The view scrolled, or its rows are about to change. Content may have changed
+   * size since the last frame too, which the resize observer has yet to see: undo
+   * that part of the movement here, or it would be taken for scrolling and stay.
    */
   function followScroll() {
     if (!stick && !gliding) {
@@ -337,7 +344,7 @@ export default function Timeline(props: {
 
   /** Change the rendered span without moving what is on screen. */
   function moveSpan(next: Span) {
-    captureAnchor();
+    followScroll();
     // Dropping the newest rows means the view no longer follows the bottom.
     if (next.hi < items().length) stick = false;
     setSpan(next);
@@ -379,8 +386,23 @@ export default function Timeline(props: {
       extendFrame = 0;
       if (gliding) return; // taken up again once it has arrived
       if (extendSpan()) queueExtend();
+      prefetchAhead();
       void maybeLoadOlder();
     });
+  }
+
+  const prefetched = new WeakSet<TimelineItem>();
+  /** Ask for the link previews of the rows that come next when scrolling back. */
+  function prefetchAhead() {
+    if (stick || !previewsOn()) return;
+    const { lo } = span();
+    for (const item of items().slice(Math.max(0, lo - ROWS_AHEAD), lo)) {
+      if (prefetched.has(item)) continue;
+      prefetched.add(item);
+      if (item.type === "event" && item.content.kind === "text") {
+        prefetchPreviews(item.id, firstLinks(item.content.body ?? ""));
+      }
+    }
   }
 
   /**
@@ -404,8 +426,9 @@ export default function Timeline(props: {
   function settleLater() {
     clearTimeout(settleTimer);
     settleTimer = window.setTimeout(() => {
+      if (gliding) captureAnchor();
+      else followScroll();
       gliding = false;
-      captureAnchor();
       dropFarRows();
       queueExtend();
     }, SCROLL_IDLE_MS);
@@ -474,6 +497,8 @@ export default function Timeline(props: {
     }
   }
 
+  let steady: ReturnType<typeof watchView> | undefined;
+
   function onScroll() {
     lastScrollAt = Date.now();
     holdRead = false;
@@ -482,6 +507,7 @@ export default function Timeline(props: {
     stick = atPresent() && (headingToPresent || -scroller.scrollTop <= 2);
     if (headingToPresent && scroller.scrollTop === 0) headingToPresent = false;
     followScroll();
+    steady?.scrolled();
     if (!atBottom()) cancelTrim();
     setAway(-scroller.scrollTop > AWAY_THRESHOLD);
     if (atBottom()) {
@@ -702,12 +728,12 @@ export default function Timeline(props: {
   }
 
   /**
-   * Fetch older history once every loaded row above is rendered: well ahead
+   * Fetch older history once few loaded rows are left to render: well ahead
    * while scrolling back, but not just because a room was opened.
    */
   async function maybeLoadOlder() {
     if (left || retryTimer !== undefined) return;
-    if (trimming || loadingOlder() || reachedStart() || span().lo > 0) return;
+    if (trimming || loadingOlder() || reachedStart() || span().lo > (stick ? 0 : ROWS_AHEAD)) return;
     const ahead = stick ? EDGE_THRESHOLD : Math.max(EDGE_THRESHOLD, FETCH_SCREENS * scroller.clientHeight);
     if (distanceFromTop() > ahead) return;
     try {
@@ -922,6 +948,8 @@ export default function Timeline(props: {
   onSettledAsync(async (cleanup, gone) => {
     cleanup(takeRoomKeys({ find: findInRoom, markRead: markReadFromKey }));
     cleanup(messageNav(list));
+    steady = watchView(scroller, () => stick);
+    cleanup(steady.stop);
     cleanup(() => jumpTurn++);
     window.addEventListener("online", retryNow);
     cleanup(() => {
@@ -938,9 +966,13 @@ export default function Timeline(props: {
     const unlistenTimeline = await listen<TimelineUpdate>("timeline", (e) => {
       if (e.payload.room_id !== roomId) return;
       const old = items();
-      captureAnchor();
+      followScroll();
       const follow = atPresent() && -scroller.scrollTop <= AWAY_THRESHOLD;
-      setSpan(shiftSpan(span(), old.length, e.payload.diffs, MAX_ROWS, follow));
+      const next = shiftSpan(span(), old.length, e.payload.diffs, MAX_ROWS, follow);
+      // The view is at the top, waiting for these: the date divider there is often replaced,
+      // and without rows above it there is nothing to scroll by to make up for it.
+      if (!stick && distanceFromTop() < scroller.clientHeight) next.lo = Math.max(0, next.lo - URGENT_ROW_CHUNK);
+      setSpan(next);
       setItems(applyDiffsPlain(old, e.payload.diffs));
       flush(); // everything below is about the new list
       ready = true;

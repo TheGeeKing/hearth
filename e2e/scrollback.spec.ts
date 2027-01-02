@@ -41,13 +41,14 @@ const serve = (page: Page, cmd: string, ms: number, pages: unknown[][] = []) =>
   }, [cmd, ms, pages, GENERAL] as const);
 
 /**
- * Scroll by `step` px a frame, for `frames` frames, and compare each painted frame with the one before.
- * Returns the frames where a message moved by something else, how many were held at an end of the
- * list, and what was on screen at the end.
+ * Scroll by `step` px at most 60 times a second, `frames` times, and compare each painted frame with the one before.
+ * Returns the frames where the view moved by something else (`jumps`), or where a message on screen
+ * was pushed by another one (`pushes`), how many were held at an end of the list, and what was on
+ * screen at the end.
  */
-const scrollBy = (page: Page, step: number, frames: number) =>
-  page.evaluate(([step, frames]) => new Promise<{ jumps: string[]; held: number; first: string }>((done) => {
-    const el = document.querySelector<HTMLElement>(".timeline-scroll")!;
+const scrollBy = (page: Page, step: number, frames: number, scroller = ".timeline-scroll") =>
+  page.evaluate(([step, frames, scroller]) => new Promise<{ jumps: string[]; pushes: string[]; held: number; first: string }>((done) => {
+    const el = document.querySelector<HTMLElement>(scroller)!;
     const onScreen = () => {
       const view = el.getBoundingClientRect();
       const found = new Map<string, number>();
@@ -58,10 +59,12 @@ const scrollBy = (page: Page, step: number, frames: number) =>
       return found;
     };
     const jumps: string[] = [];
+    const pushes: string[] = [];
     let before = onScreen();
     let scrolled = 0;
     let held = 0;
     let frame = 0;
+    let steppedAt = 0;
     // What is painted: a new resize observer is called in the same frame, after the app's own has
     // corrected the view. A task after the frame could see an update that is not laid out yet.
     const nextFrame = () => requestAnimationFrame(() => {
@@ -77,10 +80,17 @@ const scrollBy = (page: Page, step: number, frames: number) =>
       // Rows may be pushed by one that grows on screen: the least moved one stands for the view.
       const off = Math.min(...moves.map((m) => Math.abs(m - scrolled)));
       if (moves.length === 0 || off > 2) jumps.push(`frame ${frame}: ${[...before.keys()][0]} -> ${[...now.keys()][0]}, off by ${off}`);
+      const pushed = Math.max(...moves.map((m) => Math.abs(m - scrolled)));
+      if (pushed > 2) pushes.push(`frame ${frame}: by ${pushed}`);
       before = now;
-      if (++frame > frames) return done({ jumps, held, first: [...now.keys()][0] });
+      if (frame > frames) return done({ jumps, pushes, held, first: [...now.keys()][0] });
       // Not in this frame: it would be painted before the app hears of it.
       setTimeout(() => {
+        scrolled = 0;
+        // A fast screen draws more often: those frames are compared too, but not scrolled in.
+        if (performance.now() - steppedAt < 15) return nextFrame();
+        steppedAt = performance.now();
+        frame++;
         const from = el.scrollTop;
         el.scrollTop += step;
         scrolled = from - el.scrollTop;
@@ -89,7 +99,29 @@ const scrollBy = (page: Page, step: number, frames: number) =>
       });
     };
     nextFrame();
-  }), [step, frames] as const);
+  }), [step, frames, scroller] as const);
+
+/** Pictures of 400x300 that take `ms` to load, whatever is asked for. */
+async function slowPictures(page: Page, ms: number) {
+  await page.addInitScript(() => {
+    (window as any).__TAURI_INTERNALS__.convertFileSrc = (src: string) => `/__media/${encodeURIComponent(src)}`;
+  });
+  await page.route("**/__media/**", async (route) => {
+    await new Promise((r) => setTimeout(r, ms));
+    await route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="teal"/></svg>',
+    });
+  });
+}
+
+/** A picture whose sender did not say how large it is, as some bridges and clients do. */
+const unsized = (n: number, mime: string) =>
+  message(`$m${n}`, ...MAYA, "", {
+    timestamp: NOON + n * 1000,
+    content: { kind: "image", body: "", media: { src: `mxc://x/${n}`, thumb: null, mime, filename: "a", size: 1, width: null, height: null } },
+  });
+const link = (n: number, url: string) => message(`$m${n}`, ...MAYA, url, { timestamp: NOON + n * 1000 });
 
 for (const [name, make] of [["one-line", short], ["mixed", varied]] as const) {
   test(`${name} messages: loaded history scrolls by without a jump, up and down`, async ({ app }) => {
@@ -115,6 +147,18 @@ test("older pages arrive without a jump, and are there before the top is reached
   expect(held).toBe(0);
 });
 
+test("a page that arrives once the top is reached does not move the messages", async ({ app }) => {
+  await openApp(app);
+  await fake.setTimeline(app, GENERAL, [{ type: "dateDivider", id: "divider0", timestamp: NOON }, ...range(400, 440, varied)]);
+  await fake.hold(app, "paginate_back");
+  await serve(app, "paginate_back", 600, range(1, 4, (p) => range(400 - p * 40, 440 - p * 40, varied)));
+  await openRoom(app, "Garden Club", "general");
+  await expect(app.locator('[data-key="$m439"]')).toBeInViewport();
+  const { jumps, held } = await scrollBy(app, -60, 240);
+  expect(held).toBeGreaterThan(0);
+  expect(jumps).toEqual([]);
+});
+
 test("previews that load while scrolling do not move the messages", async ({ app }) => {
   await openApp(app);
   await fake.answer(app, "link_preview", {
@@ -127,6 +171,62 @@ test("previews that load while scrolling do not move the messages", async ({ app
   await openRoom(app, "Garden Club", "general");
   await expect(app.locator('[data-key="$m199"]')).toBeInViewport();
   expect((await scrollBy(app, -25, 150)).jumps).toEqual([]);
+});
+
+const LATE: [string, (n: number) => unknown, Record<string, unknown> | null][] = [
+  ["pictures without a size", (n) => unsized(n, "image/png"), null],
+  ["GIFs without a size", (n) => unsized(n, "image/gif"), null],
+  ["link previews", (n) => link(n, `see https://example.org/${n}`), { site: "Site", title: "A title", description: "words ".repeat(30), image_type: "image/png" }],
+  ["links to a GIF", (n) => link(n, `https://example.org/${n}.gif`), { site: null, title: null, description: null, image_type: "image/gif" }],
+];
+for (const [name, make, preview] of LATE) {
+  const content = (from: number, to: number) => range(from, to, (n) => (n % 5 ? varied(n) : make(n)));
+  /** Everything comes so late that it arrives for messages on screen. */
+  const slowly = async (app: Page) => {
+    await slowPictures(app, 700);
+    await openApp(app);
+    if (!preview) return;
+    await fake.answer(app, "link_preview", { url: "", image: "mxc://x/p", image_width: null, image_height: null, ...preview });
+    await fake.hold(app, "link_preview");
+    await serve(app, "link_preview", 900);
+  };
+
+  test(`${name} that load late push no message while scrolling, up and down`, async ({ app }) => {
+    await slowly(app);
+    await fake.setTimeline(app, GENERAL, content(0, 300));
+    await openRoom(app, "Garden Club", "general");
+    await expect(app.locator('[data-key="$m299"]')).toBeInViewport();
+    for (const step of [-50, 50]) {
+      const { jumps, pushes } = await scrollBy(app, step, 150);
+      expect(jumps).toEqual([]);
+      expect(pushes).toEqual([]);
+    }
+  });
+
+  test(`${name} that load late push no message in the view of older messages`, async ({ app }) => {
+    await slowly(app);
+    await fake.setTimeline(app, GENERAL, range(500, 540, short));
+    await fake.setHistory(app, GENERAL, range(0, 20, (p) => range(480 - p, 481 - p, short)));
+    await fake.setContext(app, "$m101", { around: content(60, 140), before: [content(20, 60)], after: [] });
+    await fake.answer(app, "pinned_messages", [{ event_id: "$m101", sender: MAYA[0], sender_name: MAYA[1], timestamp: NOON, body: "101" }]);
+    await openRoom(app, "Garden Club", "general");
+    await app.locator(".timeline-header").getByTitle("Pinned messages").click();
+    await app.locator(".pinned-jump").click();
+    await expect(app.locator('.focused-scroll [data-key="$m101"]')).toBeInViewport();
+    const { jumps, pushes } = await scrollBy(app, -30, 120, ".focused-scroll");
+    expect(jumps).toEqual([]);
+    expect(pushes).toEqual([]);
+  });
+}
+
+test("a picture without a size takes its real one once it is out of sight", async ({ app }) => {
+  await slowPictures(app, 50);
+  await openApp(app);
+  await fake.setTimeline(app, GENERAL, range(0, 120, (n) => (n === 104 ? unsized(n, "image/png") : varied(n))));
+  await openRoom(app, "Garden Club", "general");
+  await expect(app.locator('[data-key="$m119"]')).toBeInViewport();
+  const picture = app.locator('[data-key="$m104"] img');
+  await expect.poll(() => picture.evaluate((el: HTMLElement) => el.style.width)).toBe("360px");
 });
 
 test("rows far from the view are dropped once scrolling stops", async ({ app }) => {
